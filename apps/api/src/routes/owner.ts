@@ -18,6 +18,7 @@ import {
 import { OwnerService } from '../modules/owner/owner.service.js';
 import { createFloorPlanRouter } from './floorPlan.js';
 import { createSeatBookingRouter } from './seatBooking.js';
+import { createShiftsFeesRouter } from './shiftsFees.js';
 import { AppError } from '../utils/errors.js';
 import type { TenantFileStorage } from '../utils/uploads.js';
 
@@ -113,6 +114,7 @@ export function createOwnerRouter(
 
   router.use(createFloorPlanRouter(prisma, fileStorage));
   router.use(createSeatBookingRouter(prisma));
+  router.use(createShiftsFeesRouter(prisma));
 
   return router;
 }

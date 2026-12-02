@@ -3,6 +3,7 @@ import {
   Armchair,
   Bell,
   Building2,
+  Clock,
   Grid2x2,
   LayoutDashboard,
   LogOut,
@@ -18,6 +19,7 @@ import { FloorPlanBuilderPage } from './owner/FloorPlanBuilderPage';
 import { OwnerBrandingPage } from './owner/OwnerBrandingPage';
 import { OwnerOverviewPage } from './owner/OwnerOverviewPage';
 import { SeatManagementPage } from './owner/SeatManagementPage';
+import { ShiftsFeesPage } from './owner/ShiftsFeesPage';
 
 export function OwnerShellPage() {
   const navigate = useNavigate();
@@ -105,6 +107,10 @@ export function OwnerShellPage() {
             <Armchair className="h-4 w-4" />
             Seats & Bookings
           </NavLink>
+          <NavLink to="/owner/shifts-fees" className={navLinkClass}>
+            <Clock className="h-4 w-4" />
+            Shifts & Fees
+          </NavLink>
           <NavLink to="/owner/settings" className={navLinkClass}>
             <Palette className="h-4 w-4" />
             Branding & Profile
@@ -114,7 +120,6 @@ export function OwnerShellPage() {
               Upcoming Modules
             </p>
             <div className="mt-1 space-y-1 px-3 text-xs text-muted-foreground">
-              <p className="py-1">Shifts & Fees (Phase 8)</p>
               <p className="py-1">Students & Attendance (Phase 9)</p>
               <p className="py-1">Invoices & WhatsApp (Phase 10)</p>
               <p className="py-1">Website & Domains (Phase 11)</p>
@@ -127,6 +132,7 @@ export function OwnerShellPage() {
             <Route index element={<OwnerOverviewPage />} />
             <Route path="floor-plan" element={<FloorPlanBuilderPage />} />
             <Route path="seats" element={<SeatManagementPage />} />
+            <Route path="shifts-fees" element={<ShiftsFeesPage />} />
             <Route path="settings" element={<OwnerBrandingPage />} />
           </Routes>
         </main>
