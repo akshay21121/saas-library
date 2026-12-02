@@ -42,7 +42,7 @@ export function OwnerOverviewPage() {
   const checklistItems = [
     { label: 'Upload library logo & branding', done: setupChecklist.brandingConfigured, to: '/owner/settings' },
     { label: 'Configure shifts & working days (Phase 8)', done: setupChecklist.shiftsConfigured },
-    { label: 'Design floor plan & bookable seats (Phase 6)', done: setupChecklist.floorPlanDesigned },
+    { label: 'Design floor plan & bookable seats', done: setupChecklist.floorPlanDesigned, to: '/owner/floor-plan' },
     { label: 'Create seats & admit students (Phase 7 & 9)', done: setupChecklist.seatsCreated },
     { label: 'Publish your library website (Phase 11)', done: setupChecklist.websitePublished },
   ];

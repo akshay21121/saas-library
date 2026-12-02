@@ -16,6 +16,7 @@ import {
   resolveEffectiveTenant,
 } from '../middleware/auth.js';
 import { OwnerService } from '../modules/owner/owner.service.js';
+import { createFloorPlanRouter } from './floorPlan.js';
 import { AppError } from '../utils/errors.js';
 import type { TenantFileStorage } from '../utils/uploads.js';
 
@@ -108,6 +109,8 @@ export function createOwnerRouter(
     const notification = await ownerService.markNotificationRead(tenantId, req.params.id);
     res.json({ notification });
   });
+
+  router.use(createFloorPlanRouter(prisma, fileStorage));
 
   return router;
 }

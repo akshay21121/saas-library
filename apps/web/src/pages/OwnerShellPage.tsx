@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   Bell,
   Building2,
+  Grid2x2,
   LayoutDashboard,
   LogOut,
   Palette,
@@ -12,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { logoutApi } from '@/lib/api';
 import { fetchOwnerOverview } from '@/lib/ownerApi';
 import { useAuthStore } from '@/store/authStore';
+import { FloorPlanBuilderPage } from './owner/FloorPlanBuilderPage';
 import { OwnerBrandingPage } from './owner/OwnerBrandingPage';
 import { OwnerOverviewPage } from './owner/OwnerOverviewPage';
 
@@ -93,6 +95,10 @@ export function OwnerShellPage() {
             <LayoutDashboard className="h-4 w-4" />
             Overview
           </NavLink>
+          <NavLink to="/owner/floor-plan" className={navLinkClass}>
+            <Grid2x2 className="h-4 w-4" />
+            Floor Plan Builder
+          </NavLink>
           <NavLink to="/owner/settings" className={navLinkClass}>
             <Palette className="h-4 w-4" />
             Branding & Profile
@@ -102,7 +108,6 @@ export function OwnerShellPage() {
               Upcoming Modules
             </p>
             <div className="mt-1 space-y-1 px-3 text-xs text-muted-foreground">
-              <p className="py-1">Floor Plan Builder (Phase 6)</p>
               <p className="py-1">Seats & Bookings (Phase 7)</p>
               <p className="py-1">Shifts & Fees (Phase 8)</p>
               <p className="py-1">Students & Attendance (Phase 9)</p>
@@ -115,6 +120,7 @@ export function OwnerShellPage() {
         <main>
           <Routes>
             <Route index element={<OwnerOverviewPage />} />
+            <Route path="floor-plan" element={<FloorPlanBuilderPage />} />
             <Route path="settings" element={<OwnerBrandingPage />} />
           </Routes>
         </main>
