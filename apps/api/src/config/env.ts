@@ -31,6 +31,7 @@ const envSchema = z
     SMTP_FROM_NAME: z.string().trim().default('LibraryPilot'),
     SMTP_FROM_EMAIL: z.string().email().default('noreply@library.masterdesk.in'),
     SUPPORT_EMAIL: z.string().email().default('support@library.masterdesk.in'),
+    UPLOAD_DIR: z.string().trim().min(1).default('./uploads'),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === 'production' && !data.JWT_ACCESS_SECRET) {

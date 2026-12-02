@@ -80,16 +80,18 @@ export async function apiRequest<T>(
   const { skipAuthRetry, headers, ...rest } = options;
   const token = useAuthStore.getState().accessToken;
 
-  const makeFetch = (authToken: string | null) =>
-    fetch(`${API_BASE}${path}`, {
+  const makeFetch = (authToken: string | null) => {
+    const isFormData = typeof FormData !== 'undefined' && rest.body instanceof FormData;
+    return fetch(`${API_BASE}${path}`, {
       credentials: 'include',
       ...rest,
       headers: {
-        'Content-Type': 'application/json',
+        ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
         ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
         ...(headers ?? {}),
       },
     });
+  };
 
   let response = await makeFetch(token);
 

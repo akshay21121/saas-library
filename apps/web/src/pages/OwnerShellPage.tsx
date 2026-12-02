@@ -1,58 +1,124 @@
-import { Building2, LogOut } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import {
+  Bell,
+  Building2,
+  LayoutDashboard,
+  LogOut,
+  Palette,
+} from 'lucide-react';
+import { NavLink, Route, Routes, useNavigate } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { logoutApi } from '@/lib/api';
+import { fetchOwnerOverview } from '@/lib/ownerApi';
 import { useAuthStore } from '@/store/authStore';
+import { OwnerBrandingPage } from './owner/OwnerBrandingPage';
+import { OwnerOverviewPage } from './owner/OwnerOverviewPage';
 
 export function OwnerShellPage() {
   const navigate = useNavigate();
   const { user } = useAuthStore();
 
+  const overviewQuery = useQuery({
+    queryKey: ['owner-overview'],
+    queryFn: fetchOwnerOverview,
+  });
+
   const isReadOnly = user?.inspection?.readOnly === true;
-  const libraryName = user?.inspection?.tenantName ?? user?.tenantName ?? 'Library Workspace';
+  const libraryName =
+    overviewQuery.data?.library.name ??
+    user?.inspection?.tenantName ??
+    user?.tenantName ??
+    'Library Workspace';
+  const logoUrl = overviewQuery.data?.library.logoUrl;
+  const unreadCount = overviewQuery.data?.metrics.unreadNotifications ?? 0;
 
   const handleLogout = async () => {
     await logoutApi();
     navigate('/login', { replace: true });
   };
 
-  return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b pb-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <Building2 className="h-5 w-5 text-primary" />
-            <h1 className="text-2xl font-bold tracking-tight">{libraryName}</h1>
-            <Badge variant={isReadOnly ? 'warning' : 'secondary'}>
-              {isReadOnly ? 'READ_ONLY_INSPECTION' : user?.role}
-            </Badge>
-          </div>
-          <p className="text-sm text-muted-foreground">
-            Signed in as {user?.name} ({user?.email})
-          </p>
-        </div>
-        <Button variant="outline" size="sm" onClick={handleLogout}>
-          <LogOut className="mr-2 h-4 w-4" />
-          Sign Out
-        </Button>
-      </div>
+  const navLinkClass = ({ isActive }: { isActive: boolean }) =>
+    `flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+      isActive
+        ? 'bg-primary text-primary-foreground'
+        : 'text-slate-700 hover:bg-slate-100'
+    }`;
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Library Owner Workspace</CardTitle>
-          <CardDescription>
-            Phase 5+ will build out Library Branding, Visual Floor Plan Builder, Shifts, Fees,
-            Students, Invoices, and Public Website Builder inside this tenant-isolated workspace.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="text-sm text-muted-foreground">
-          {isReadOnly
-            ? 'Read-only inspection mode is active: all mutation APIs reject changes with 403 READ_ONLY_ACCESS_DENIED.'
-            : 'All requests are scoped strictly to your library tenant on the server.'}
-        </CardContent>
-      </Card>
+  return (
+    <div className="min-h-screen bg-slate-50">
+      <header className="border-b bg-white">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
+          <div className="flex items-center gap-3">
+            {logoUrl ? (
+              <img
+                src={logoUrl}
+                alt={libraryName}
+                className="h-9 w-9 rounded-lg border object-contain p-0.5"
+              />
+            ) : (
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <Building2 className="h-5 w-5" />
+              </div>
+            )}
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-lg font-bold tracking-tight">{libraryName}</h1>
+                <Badge variant={isReadOnly ? 'warning' : 'secondary'}>
+                  {isReadOnly ? 'READ_ONLY_INSPECTION' : user?.role}
+                </Badge>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Signed in as {user?.name} ({user?.email})
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div className="relative flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs text-muted-foreground">
+              <Bell className="h-3.5 w-3.5" />
+              <span>{unreadCount}</span>
+            </div>
+            <Button variant="outline" size="sm" onClick={handleLogout}>
+              <LogOut className="mr-1.5 h-4 w-4" />
+              Sign Out
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <div className="mx-auto grid max-w-7xl gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[230px_1fr]">
+        <aside className="space-y-1">
+          <NavLink to="/owner" end className={navLinkClass}>
+            <LayoutDashboard className="h-4 w-4" />
+            Overview
+          </NavLink>
+          <NavLink to="/owner/settings" className={navLinkClass}>
+            <Palette className="h-4 w-4" />
+            Branding & Profile
+          </NavLink>
+          <div className="pt-4">
+            <p className="px-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Upcoming Modules
+            </p>
+            <div className="mt-1 space-y-1 px-3 text-xs text-muted-foreground">
+              <p className="py-1">Floor Plan Builder (Phase 6)</p>
+              <p className="py-1">Seats & Bookings (Phase 7)</p>
+              <p className="py-1">Shifts & Fees (Phase 8)</p>
+              <p className="py-1">Students & Attendance (Phase 9)</p>
+              <p className="py-1">Invoices & WhatsApp (Phase 10)</p>
+              <p className="py-1">Website & Domains (Phase 11)</p>
+            </div>
+          </div>
+        </aside>
+
+        <main>
+          <Routes>
+            <Route index element={<OwnerOverviewPage />} />
+            <Route path="settings" element={<OwnerBrandingPage />} />
+          </Routes>
+        </main>
+      </div>
     </div>
   );
 }
