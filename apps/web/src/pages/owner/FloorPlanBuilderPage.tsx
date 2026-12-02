@@ -8,6 +8,7 @@ import {
   Hand,
   Image as ImageIcon,
   Layers,
+  List,
   Loader2,
   Maximize2,
   MousePointer,
@@ -21,6 +22,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -36,6 +38,7 @@ import {
   uploadFloorBackgroundApi,
   uploadFloorCustomImageApi,
 } from '@/lib/floorPlanApi';
+import { vacateBookingApi } from '@/lib/seatBookingApi';
 import { useAuthStore } from '@/store/authStore';
 import { useFloorPlanStore } from '@/store/floorPlanStore';
 import { FloorManagerModal } from './floor-plan/FloorManagerModal';
@@ -199,6 +202,22 @@ export function FloorPlanBuilderPage() {
       store.setShifts(res.shifts);
       void queryClient.invalidateQueries({ queryKey: ['floor-plan-workspace', activeFloorId] });
       setBanner({ type: 'success', text: 'Default M / A / E shifts initialized.' });
+    },
+  });
+
+  const vacateMutation = useMutation({
+    mutationFn: (bookingId: string) => vacateBookingApi(bookingId, { status: 'COMPLETED' }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['floor-plan-workspace', activeFloorId] });
+      void queryClient.invalidateQueries({ queryKey: ['owner-seats'] });
+      void queryClient.invalidateQueries({ queryKey: ['owner-overview'] });
+      setBanner({ type: 'success', text: 'Seat vacated and synced with Seat Management.' });
+    },
+    onError: (err) => {
+      setBanner({
+        type: 'error',
+        text: err instanceof ApiClientError ? err.message : 'Unable to vacate seat.',
+      });
     },
   });
 
@@ -492,6 +511,13 @@ export function FloorPlanBuilderPage() {
             <ImageIcon className="mr-1 h-3.5 w-3.5" />
             BG Image
           </Button>
+
+          <Link to="/owner/seats">
+            <Button size="sm" variant="outline" className="h-8 px-2 text-xs">
+              <List className="mr-1 h-3.5 w-3.5" />
+              Seat List
+            </Button>
+          </Link>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -663,6 +689,7 @@ export function FloorPlanBuilderPage() {
             isReadOnly={isReadOnly}
             onConvertChairToSeat={(objectId) => convertChairMutation.mutate(objectId)}
             convertingChair={convertChairMutation.isPending}
+            onVacateBooking={(bookingId) => vacateMutation.mutate(bookingId)}
           />
         </aside>
       </div>

@@ -57,6 +57,7 @@ export interface SeatLiveStatusDto {
     shortLabel: string;
     shiftName: string;
     status: SeatShiftStatus;
+    bookingId?: string;
     studentName?: string;
   }>;
 }

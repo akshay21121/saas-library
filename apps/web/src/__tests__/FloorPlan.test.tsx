@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FloorPlanBuilderPage } from '../pages/owner/FloorPlanBuilderPage';
 import { useAuthStore } from '../store/authStore';
@@ -195,7 +196,9 @@ describe('Phase 6 Floor Plan Store & Builder UI', () => {
 
     render(
       <QueryClientProvider client={queryClient}>
-        <FloorPlanBuilderPage />
+        <MemoryRouter>
+          <FloorPlanBuilderPage />
+        </MemoryRouter>
       </QueryClientProvider>,
     );
 

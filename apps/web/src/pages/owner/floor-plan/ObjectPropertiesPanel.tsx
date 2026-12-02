@@ -15,6 +15,7 @@ import {
   Ungroup,
   Unlock,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -25,12 +26,14 @@ interface ObjectPropertiesPanelProps {
   isReadOnly: boolean;
   onConvertChairToSeat: (objectId: string) => void;
   convertingChair: boolean;
+  onVacateBooking?: (bookingId: string) => void;
 }
 
 export function ObjectPropertiesPanel({
   isReadOnly,
   onConvertChairToSeat,
   convertingChair,
+  onVacateBooking,
 }: ObjectPropertiesPanelProps) {
   const {
     objects,
@@ -177,17 +180,33 @@ export function ObjectPropertiesPanel({
               seatStatus.shifts.map((s) => (
                 <div
                   key={s.shiftId}
-                  className="flex items-center justify-between rounded border bg-white px-2 py-1 text-xs"
+                  className="flex items-center justify-between gap-1 rounded border bg-white px-2 py-1 text-xs"
                 >
-                  <span className="font-medium">
-                    {s.shiftName} ({s.shortLabel})
-                  </span>
-                  <span
-                    className="rounded px-1.5 py-0.5 text-[10px] font-semibold text-white"
-                    style={{ backgroundColor: SEAT_SHIFT_STATUS_COLORS[s.status] }}
-                  >
-                    {s.status}
-                  </span>
+                  <div>
+                    <span className="font-medium">
+                      {s.shiftName} ({s.shortLabel})
+                    </span>
+                    {s.studentName && (
+                      <p className="text-[10px] text-muted-foreground">{s.studentName}</p>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <span
+                      className="rounded px-1.5 py-0.5 text-[10px] font-semibold text-white"
+                      style={{ backgroundColor: SEAT_SHIFT_STATUS_COLORS[s.status] }}
+                    >
+                      {s.status}
+                    </span>
+                    {s.bookingId && onVacateBooking && !isReadOnly && (
+                      <button
+                        type="button"
+                        className="rounded border px-1.5 py-0.5 text-[10px] text-red-700 hover:bg-red-50"
+                        onClick={() => onVacateBooking(s.bookingId!)}
+                      >
+                        Vacate
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))
             ) : (
@@ -195,6 +214,11 @@ export function ObjectPropertiesPanel({
                 No active shifts configured yet.
               </p>
             )}
+            <Link to="/owner/seats" className="block pt-1">
+              <Button size="sm" variant="outline" className="h-7 w-full text-xs">
+                Assign / Manage in Seat List
+              </Button>
+            </Link>
           </div>
         </div>
       )}

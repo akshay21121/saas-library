@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import {
+  Armchair,
   Bell,
   Building2,
   Grid2x2,
@@ -16,6 +17,7 @@ import { useAuthStore } from '@/store/authStore';
 import { FloorPlanBuilderPage } from './owner/FloorPlanBuilderPage';
 import { OwnerBrandingPage } from './owner/OwnerBrandingPage';
 import { OwnerOverviewPage } from './owner/OwnerOverviewPage';
+import { SeatManagementPage } from './owner/SeatManagementPage';
 
 export function OwnerShellPage() {
   const navigate = useNavigate();
@@ -99,6 +101,10 @@ export function OwnerShellPage() {
             <Grid2x2 className="h-4 w-4" />
             Floor Plan Builder
           </NavLink>
+          <NavLink to="/owner/seats" className={navLinkClass}>
+            <Armchair className="h-4 w-4" />
+            Seats & Bookings
+          </NavLink>
           <NavLink to="/owner/settings" className={navLinkClass}>
             <Palette className="h-4 w-4" />
             Branding & Profile
@@ -108,7 +114,6 @@ export function OwnerShellPage() {
               Upcoming Modules
             </p>
             <div className="mt-1 space-y-1 px-3 text-xs text-muted-foreground">
-              <p className="py-1">Seats & Bookings (Phase 7)</p>
               <p className="py-1">Shifts & Fees (Phase 8)</p>
               <p className="py-1">Students & Attendance (Phase 9)</p>
               <p className="py-1">Invoices & WhatsApp (Phase 10)</p>
@@ -121,6 +126,7 @@ export function OwnerShellPage() {
           <Routes>
             <Route index element={<OwnerOverviewPage />} />
             <Route path="floor-plan" element={<FloorPlanBuilderPage />} />
+            <Route path="seats" element={<SeatManagementPage />} />
             <Route path="settings" element={<OwnerBrandingPage />} />
           </Routes>
         </main>

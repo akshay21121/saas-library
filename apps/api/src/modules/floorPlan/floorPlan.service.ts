@@ -26,6 +26,7 @@ export interface SeatShiftAvailability {
   shortLabel: string;
   shiftName: string;
   status: SeatShiftStatus;
+  bookingId?: string;
   studentName?: string;
 }
 
@@ -278,9 +279,17 @@ export class FloorPlanService {
           }),
         ]);
 
-        const bookingMap = new Map<string, { status: 'BOOKED' | 'RESERVED'; studentName?: string }>();
+        const bookingMap = new Map<
+          string,
+          { id: string; status: 'BOOKED' | 'RESERVED'; studentName?: string }
+        >();
+        const now = new Date();
         for (const b of activeBookings) {
+          if (b.status === 'RESERVED' && b.reservedUntil && b.reservedUntil <= now) {
+            continue;
+          }
           bookingMap.set(`${b.seatId}:${b.shiftId}`, {
+            id: b.id,
             status: b.status === 'RESERVED' ? 'RESERVED' : 'BOOKED',
             studentName: b.student?.fullName,
           });
@@ -307,6 +316,7 @@ export class FloorPlanService {
                 shortLabel: shift.shortLabel,
                 shiftName: shift.name,
                 status: booking ? booking.status : 'AVAILABLE',
+                ...(booking ? { bookingId: booking.id } : {}),
                 ...(booking?.studentName ? { studentName: booking.studentName } : {}),
               };
             }),
