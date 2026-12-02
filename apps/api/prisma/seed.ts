@@ -3,6 +3,51 @@ import { getPrismaClient } from '../src/db/prisma.js';
 import { withPlatformContext } from '../src/db/tenantContext.js';
 import { hashPassword } from '../src/modules/auth/password.js';
 
+const DEFAULT_PLANS = [
+  {
+    name: 'Starter',
+    slug: 'starter',
+    description: 'Ideal for single-floor reading rooms up to 60 seats.',
+    monthlyPrice: '999.00',
+    yearlyPrice: '9990.00',
+    currency: 'INR',
+    maxSeats: 60,
+    maxFloors: 1,
+    customDomain: false,
+    whatsappApi: false,
+    sortOrder: 1,
+    features: ['Visual Floor Plan', 'Dynamic Shifts', 'Student & Fee Management', 'Subdomain Website'],
+  },
+  {
+    name: 'Growth',
+    slug: 'growth',
+    description: 'Built for multi-floor study libraries with WhatsApp reminders & custom domain.',
+    monthlyPrice: '1999.00',
+    yearlyPrice: '19990.00',
+    currency: 'INR',
+    maxSeats: 250,
+    maxFloors: 4,
+    customDomain: true,
+    whatsappApi: true,
+    sortOrder: 2,
+    features: ['Up to 250 Seats', '4 Floors', 'Custom Domain + SSL', 'WhatsApp Reminders', 'PDF Receipts'],
+  },
+  {
+    name: 'Enterprise',
+    slug: 'enterprise',
+    description: 'Unlimited capacity for large library complexes.',
+    monthlyPrice: '3999.00',
+    yearlyPrice: '39990.00',
+    currency: 'INR',
+    maxSeats: 2000,
+    maxFloors: 15,
+    customDomain: true,
+    whatsappApi: true,
+    sortOrder: 3,
+    features: ['Up to 2000 Seats', '15 Floors', 'Priority Support', 'Custom Domain + SSL', 'Full Analytics'],
+  },
+];
+
 async function main() {
   const email = process.env.SUPREME_ADMIN_EMAIL?.trim().toLowerCase();
   const password = process.env.SUPREME_ADMIN_PASSWORD;
@@ -18,6 +63,26 @@ async function main() {
   const passwordHash = await hashPassword(password);
 
   const admin = await withPlatformContext(async (tx) => {
+    for (const plan of DEFAULT_PLANS) {
+      await tx.subscriptionPlan.upsert({
+        where: { slug: plan.slug },
+        update: {
+          name: plan.name,
+          description: plan.description,
+          monthlyPrice: plan.monthlyPrice,
+          yearlyPrice: plan.yearlyPrice,
+          maxSeats: plan.maxSeats,
+          maxFloors: plan.maxFloors,
+          customDomain: plan.customDomain,
+          whatsappApi: plan.whatsappApi,
+          sortOrder: plan.sortOrder,
+          features: plan.features,
+          isActive: true,
+        },
+        create: plan,
+      });
+    }
+
     return tx.user.upsert({
       where: { email },
       update: {
@@ -38,7 +103,7 @@ async function main() {
     });
   }, prisma);
 
-  console.log(`Seeded Supreme Admin: ${admin.email} (${admin.id})`);
+  console.log(`Seeded Supreme Admin (${admin.email}) and ${DEFAULT_PLANS.length} subscription plans.`);
   await prisma.$disconnect();
 }
 

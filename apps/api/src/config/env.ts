@@ -20,6 +20,17 @@ const envSchema = z
     JWT_ACCESS_TTL_SECONDS: z.coerce.number().int().min(60).max(86400).default(900),
     REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
     ACCOUNT_TOKEN_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(48),
+    SMTP_HOST: z.string().trim().optional(),
+    SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+    SMTP_SECURE: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
+    SMTP_USER: z.string().trim().optional(),
+    SMTP_PASS: z.string().optional(),
+    SMTP_FROM_NAME: z.string().trim().default('LibraryPilot'),
+    SMTP_FROM_EMAIL: z.string().email().default('noreply@library.masterdesk.in'),
+    SUPPORT_EMAIL: z.string().email().default('support@library.masterdesk.in'),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === 'production' && !data.JWT_ACCESS_SECRET) {

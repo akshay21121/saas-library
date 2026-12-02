@@ -12,12 +12,19 @@ import {
 import { createErrorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { createHostResolverMiddleware } from './middleware/hostResolver.js';
 import { createSecurityMiddleware } from './middleware/security.js';
+import { EmailService, type EmailTransport } from './modules/email/email.service.js';
+import { createAdminRouter } from './routes/admin.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createHealthRouter } from './routes/health.js';
 
-export function createApp(customEnv?: AppEnv, customPrisma?: PrismaClient): Express {
+export function createApp(
+  customEnv?: AppEnv,
+  customPrisma?: PrismaClient,
+  customEmailTransport?: EmailTransport,
+): Express {
   const env = customEnv ?? loadEnv();
   const prisma = customPrisma ?? getPrismaClient();
+  const emailService = new EmailService(env, prisma, customEmailTransport);
   const app = express();
 
   app.set('trust proxy', env.TRUST_PROXY_HOPS);
@@ -32,16 +39,10 @@ export function createApp(customEnv?: AppEnv, customPrisma?: PrismaClient): Expr
 
   app.use('/api/v1/health', createHealthRouter(env));
   app.use('/api/v1/auth', createAuthRouter(env, prisma));
+  app.use('/api/v1/admin', createAdminRouter(env, prisma, emailService));
 
   const requireAuth = createRequireAuth(env, prisma);
   const readOnlyGuard = enforceReadOnlyInspection(prisma);
-
-  const adminRouter = Router();
-  adminRouter.use(requireAuth, requireRole('SUPREME_ADMIN'));
-  adminRouter.get('/session', (req, res) => {
-    res.json({ ok: true, userId: req.auth!.userId, role: req.auth!.role });
-  });
-  app.use('/api/v1/admin', adminRouter);
 
   const ownerRouter = Router();
   ownerRouter.use(
