@@ -4,9 +4,9 @@
   "private": true,
   "description": "LibraryPilot - Multi-Tenant Library SaaS Platform",
   "scripts": {
-    "dev": "pnpm -r --parallel dev",
-    "dev:api": "pnpm --filter @librarypilot/api dev",
-    "dev:web": "pnpm --filter @librarypilot/web dev",
+    "dev": "pnpm --filter @librarypilot/shared build && pnpm -r --parallel dev",
+    "dev:api": "pnpm --filter @librarypilot/shared build && pnpm --filter @librarypilot/api dev",
+    "dev:web": "pnpm --filter @librarypilot/shared build && pnpm --filter @librarypilot/web dev",
     "build": "pnpm --filter @librarypilot/shared build && pnpm -r --filter=!@librarypilot/shared build",
     "typecheck": "pnpm --filter @librarypilot/shared build && pnpm -r typecheck",
     "test": "pnpm --filter @librarypilot/shared build && pnpm -r test",

@@ -35,6 +35,7 @@ Commercial multi-tenant SaaS platform for independent study libraries.
    ```bash
    pnpm dev
    ```
+   *(Automatically builds `@librarypilot/shared` first, then starts the API and Web dev servers.)*
    - API runs on `http://localhost:4000` (`GET /api/v1/health`)
    - Web app runs on `http://localhost:5173`
 
