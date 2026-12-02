@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import {
   ERROR_CODES,
+  doShiftsOverlap,
   type AppRole,
   type ConvertChairToSeatInput,
   type CreateFloorInput,
@@ -279,24 +280,29 @@ export class FloorPlanService {
           }),
         ]);
 
-        const bookingMap = new Map<
+        const shiftById = new Map(shifts.map((s) => [s.id, s]));
+        const bookingsBySeat = new Map<
           string,
-          { id: string; status: 'BOOKED' | 'RESERVED'; studentName?: string }
+          Array<{ id: string; shiftId: string; status: 'BOOKED' | 'RESERVED'; studentName?: string }>
         >();
         const now = new Date();
         for (const b of activeBookings) {
           if (b.status === 'RESERVED' && b.reservedUntil && b.reservedUntil <= now) {
             continue;
           }
-          bookingMap.set(`${b.seatId}:${b.shiftId}`, {
+          const list = bookingsBySeat.get(b.seatId) ?? [];
+          list.push({
             id: b.id,
+            shiftId: b.shiftId,
             status: b.status === 'RESERVED' ? 'RESERVED' : 'BOOKED',
             studentName: b.student?.fullName,
           });
+          bookingsBySeat.set(b.seatId, list);
         }
 
         const seatStatuses: Record<string, SeatLiveStatusDto> = {};
         for (const seat of seats) {
+          const seatBookings = bookingsBySeat.get(seat.id) ?? [];
           seatStatuses[seat.id] = {
             seatId: seat.id,
             seatNumber: seat.seatNumber,
@@ -310,7 +316,13 @@ export class FloorPlanService {
                   status: 'INACTIVE',
                 };
               }
-              const booking = bookingMap.get(`${seat.id}:${shift.id}`);
+              const exact = seatBookings.find((b) => b.shiftId === shift.id);
+              const booking = exact
+                ? exact
+                : seatBookings.find((b) => {
+                    const bs = shiftById.get(b.shiftId);
+                    return bs ? doShiftsOverlap(shift, bs) : false;
+                  });
               return {
                 shiftId: shift.id,
                 shortLabel: shift.shortLabel,

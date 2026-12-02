@@ -1,6 +1,7 @@
 import type { PrismaClient } from '@prisma/client';
 import {
   ERROR_CODES,
+  doShiftsOverlap,
   type AppRole,
   type AttendanceSummaryQuery,
   type CheckInOutAttendanceInput,
@@ -515,23 +516,24 @@ export class StudentsAttendanceService {
         }
 
         if (assignSeat && input.seatId && input.shiftId) {
-          const [seat, shift, conflictingBookings] = await Promise.all([
+          const [seat, shift, conflictingBookings, tenantShifts] = await Promise.all([
             tx.seat.findFirst({
               where: { id: input.seatId, tenantId },
               select: { id: true, status: true, seatNumber: true },
             }),
             tx.shift.findFirst({
               where: { id: input.shiftId, tenantId, isActive: true },
-              select: { id: true, name: true },
             }),
             tx.booking.findMany({
               where: {
                 tenantId,
                 seatId: input.seatId,
-                shiftId: input.shiftId,
                 status: { in: ['BOOKED', 'RESERVED'] },
               },
-              select: { id: true, status: true, reservedUntil: true },
+              select: { id: true, shiftId: true, status: true, reservedUntil: true },
+            }),
+            tx.shift.findMany({
+              where: { tenantId },
             }),
           ]);
 
@@ -548,11 +550,18 @@ export class StudentsAttendanceService {
           if (!shift) {
             throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Selected active shift not found');
           }
-          if (conflictingBookings.some(isBookingCurrentlyActive)) {
+          const shiftById = new Map(tenantShifts.map((s) => [s.id, s]));
+          const activeConflict = conflictingBookings.find((b) => {
+            if (!isBookingCurrentlyActive(b)) return false;
+            if (b.shiftId === shift.id) return true;
+            const bs = shiftById.get(b.shiftId);
+            return bs ? doShiftsOverlap(shift, bs) : false;
+          });
+          if (activeConflict) {
             throw new AppError(
               409,
               ERROR_CODES.CONFLICT,
-              `Seat #${seat.seatNumber} is already booked for ${shift.name}`,
+              `Seat #${seat.seatNumber} is already booked for ${shift.name} or an overlapping shift`,
             );
           }
         }

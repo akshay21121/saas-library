@@ -492,6 +492,60 @@ describe('Phase 7 Seat Management, Bookings & Floor Plan Sync', () => {
     expect(inactiveBook.status).toBe(409);
   });
 
+  it('prevents double-booking overlapping shifts (Full Day vs Morning) on the same seat and reflects overlap in seat status', async () => {
+    const fullDayId = randomUUID();
+    db.shifts.set(fullDayId, {
+      id: fullDayId,
+      tenantId,
+      name: 'Full Day',
+      shortLabel: 'F',
+      startTime: '06:00',
+      endTime: '22:00',
+      isActive: true,
+      sortOrder: 2,
+    });
+
+    const seatRes = await request(app)
+      .post('/api/v1/owner/seats')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ seatNumber: 10, status: 'ACTIVE' });
+    expect(seatRes.status).toBe(201);
+    const seatId = seatRes.body.seat.id as string;
+
+    const fullDayBook = await request(app)
+      .post('/api/v1/owner/bookings')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        seatId,
+        shiftId: fullDayId,
+        quickStudent: { fullName: 'Full Day Student', mobile: '9333333333' },
+        bookingStatus: 'BOOKED',
+        startDate: '2026-12-03',
+      });
+    expect(fullDayBook.status).toBe(201);
+
+    // Attempting to book Morning (06:00-12:00) on same seat overlaps Full Day (06:00-22:00)
+    const morningOverlap = await request(app)
+      .post('/api/v1/owner/bookings')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        seatId,
+        shiftId: shiftMorningId,
+        quickStudent: { fullName: 'Overlap Student', mobile: '9444444444' },
+        bookingStatus: 'BOOKED',
+        startDate: '2026-12-03',
+      });
+    expect(morningOverlap.status).toBe(409);
+
+    // Seat list reflects both Morning and Evening as BOOKED due to Full Day overlap
+    const listRes = await request(app)
+      .get('/api/v1/owner/seats')
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(listRes.status).toBe(200);
+    const seat10 = listRes.body.seats.find((s: any) => s.id === seatId);
+    expect(seat10.shifts.every((cell: any) => cell.status === 'BOOKED')).toBe(true);
+  });
+
   it('rejects seat & booking mutations during Supreme Admin Read-Only Inspection with 403 READ_ONLY_ACCESS_DENIED', async () => {
     const inspectStart = await request(app)
       .post('/api/v1/auth/inspection/start')

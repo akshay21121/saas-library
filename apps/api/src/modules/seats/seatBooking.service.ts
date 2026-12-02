@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import {
   ERROR_CODES,
+  doShiftsOverlap,
   type AppRole,
   type AssignSeatBookingInput,
   type BulkCreateSeatsInput,
@@ -46,6 +47,75 @@ function isBookingCurrentlyActive(booking: {
   return false;
 }
 
+interface ShiftTimingLike {
+  id: string;
+  name: string;
+  startTime: string;
+  endTime: string;
+  workingDays?: number[];
+}
+
+async function assertNoSeatShiftConflict(params: {
+  tx: Prisma.TransactionClient;
+  tenantId: string;
+  seatId: string;
+  seatNumber: number;
+  targetShift: ShiftTimingLike;
+  excludeBookingId?: string;
+}) {
+  const { tx, tenantId, seatId, seatNumber, targetShift, excludeBookingId } = params;
+  const now = new Date();
+
+  await tx.booking.updateMany({
+    where: {
+      tenantId,
+      seatId,
+      status: 'RESERVED',
+      reservedUntil: { lte: now },
+    },
+    data: { status: 'CANCELLED' },
+  });
+
+  const [seatBookings, tenantShifts] = await Promise.all([
+    tx.booking.findMany({
+      where: {
+        tenantId,
+        seatId,
+        status: { in: ['BOOKED', 'RESERVED'] },
+      },
+    }),
+    tx.shift.findMany({
+      where: { tenantId },
+    }),
+  ]);
+
+  const shiftById = new Map<string, ShiftTimingLike>(
+    tenantShifts.map((s) => [s.id, s]),
+  );
+
+  for (const existing of seatBookings) {
+    if (excludeBookingId && existing.id === excludeBookingId) continue;
+    if (!isBookingCurrentlyActive(existing)) continue;
+
+    if (existing.shiftId === targetShift.id) {
+      throw new AppError(
+        409,
+        ERROR_CODES.CONFLICT,
+        `Seat #${seatNumber} is already ${existing.status.toLowerCase()} for ${targetShift.name}`,
+      );
+    }
+
+    const existingShift = shiftById.get(existing.shiftId);
+    if (existingShift && doShiftsOverlap(targetShift, existingShift)) {
+      throw new AppError(
+        409,
+        ERROR_CODES.CONFLICT,
+        `Seat #${seatNumber} is already ${existing.status.toLowerCase()} for overlapping shift "${existingShift.name}" (${existingShift.startTime}–${existingShift.endTime})`,
+      );
+    }
+  }
+}
+
 export class SeatBookingService {
   constructor(private readonly prisma: PrismaClient = getPrismaClient()) {}
 
@@ -88,23 +158,26 @@ export class SeatBookingService {
           }),
         ]);
 
-        const activeBookingMap = new Map<
-          string,
-          {
-            id: string;
-            status: 'BOOKED' | 'RESERVED';
-            studentId: string;
-            studentName: string;
-            studentMobile: string;
-            startDate: Date;
-            reservedUntil: Date | null;
-          }
-        >();
+        interface ActiveBookingCellInfo {
+          id: string;
+          shiftId: string;
+          status: 'BOOKED' | 'RESERVED';
+          studentId: string;
+          studentName: string;
+          studentMobile: string;
+          startDate: Date;
+          reservedUntil: Date | null;
+        }
+
+        const shiftById = new Map(shifts.map((s) => [s.id, s]));
+        const bookingsBySeat = new Map<string, ActiveBookingCellInfo[]>();
 
         for (const b of bookings) {
           if (!isBookingCurrentlyActive(b)) continue;
-          activeBookingMap.set(`${b.seatId}:${b.shiftId}`, {
+          const list = bookingsBySeat.get(b.seatId) ?? [];
+          list.push({
             id: b.id,
+            shiftId: b.shiftId,
             status: b.status === 'RESERVED' ? 'RESERVED' : 'BOOKED',
             studentId: b.studentId,
             studentName: b.student.fullName,
@@ -112,9 +185,11 @@ export class SeatBookingService {
             startDate: b.startDate,
             reservedUntil: b.reservedUntil,
           });
+          bookingsBySeat.set(b.seatId, list);
         }
 
         const enriched = seats.map((seat) => {
+          const seatActiveBookings = bookingsBySeat.get(seat.id) ?? [];
           const shiftCells = shifts.map((shift) => {
             if (seat.status !== 'ACTIVE') {
               return {
@@ -130,18 +205,26 @@ export class SeatBookingService {
                 reservedUntil: null,
               };
             }
-            const active = activeBookingMap.get(`${seat.id}:${shift.id}`);
+
+            const exact = seatActiveBookings.find((b) => b.shiftId === shift.id);
+            const overlapping = exact
+              ? exact
+              : seatActiveBookings.find((b) => {
+                  const bookedShift = shiftById.get(b.shiftId);
+                  return bookedShift ? doShiftsOverlap(shift, bookedShift) : false;
+                });
+
             return {
               shiftId: shift.id,
               shiftName: shift.name,
               shortLabel: shift.shortLabel,
-              status: (active ? active.status : 'AVAILABLE') as SeatShiftStatus,
-              bookingId: active?.id ?? null,
-              studentId: active?.studentId ?? null,
-              studentName: active?.studentName ?? null,
-              studentMobile: active?.studentMobile ?? null,
-              startDate: active?.startDate ?? null,
-              reservedUntil: active?.reservedUntil ?? null,
+              status: (overlapping ? overlapping.status : 'AVAILABLE') as SeatShiftStatus,
+              bookingId: overlapping?.id ?? null,
+              studentId: overlapping?.studentId ?? null,
+              studentName: overlapping?.studentName ?? null,
+              studentMobile: overlapping?.studentMobile ?? null,
+              startDate: overlapping?.startDate ?? null,
+              reservedUntil: overlapping?.reservedUntil ?? null,
             };
           });
 
@@ -459,34 +542,14 @@ export class SeatBookingService {
           throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Active shift not found');
         }
 
-        // Expire any timed-out temporary reservations on this seat+shift first
         const now = new Date();
-        await tx.booking.updateMany({
-          where: {
-            tenantId,
-            seatId: seat.id,
-            shiftId: shift.id,
-            status: 'RESERVED',
-            reservedUntil: { lte: now },
-          },
-          data: { status: 'CANCELLED' },
+        await assertNoSeatShiftConflict({
+          tx,
+          tenantId,
+          seatId: seat.id,
+          seatNumber: seat.seatNumber,
+          targetShift: shift,
         });
-
-        const existingConflict = await tx.booking.findFirst({
-          where: {
-            tenantId,
-            seatId: seat.id,
-            shiftId: shift.id,
-            status: { in: ['BOOKED', 'RESERVED'] },
-          },
-        });
-        if (existingConflict) {
-          throw new AppError(
-            409,
-            ERROR_CODES.CONFLICT,
-            `Seat #${seat.seatNumber} is already ${existingConflict.status.toLowerCase()} for ${shift.name}`,
-          );
-        }
 
         let resolvedStudentId = input.studentId;
         if (resolvedStudentId) {
@@ -658,32 +721,14 @@ export class SeatBookingService {
         }
 
         const now = new Date();
-        await tx.booking.updateMany({
-          where: {
-            tenantId,
-            seatId: targetSeat.id,
-            shiftId: targetShift.id,
-            status: 'RESERVED',
-            reservedUntil: { lte: now },
-          },
-          data: { status: 'CANCELLED' },
+        await assertNoSeatShiftConflict({
+          tx,
+          tenantId,
+          seatId: targetSeat.id,
+          seatNumber: targetSeat.seatNumber,
+          targetShift,
+          excludeBookingId: source.id,
         });
-
-        const targetConflict = await tx.booking.findFirst({
-          where: {
-            tenantId,
-            seatId: targetSeat.id,
-            shiftId: targetShift.id,
-            status: { in: ['BOOKED', 'RESERVED'] },
-          },
-        });
-        if (targetConflict) {
-          throw new AppError(
-            409,
-            ERROR_CODES.CONFLICT,
-            `Target Seat #${targetSeat.seatNumber} (${targetShift.name}) is already occupied`,
-          );
-        }
 
         await tx.booking.update({
           where: { id: source.id },

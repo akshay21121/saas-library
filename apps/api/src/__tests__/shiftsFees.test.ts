@@ -311,21 +311,21 @@ describe('Phase 8 Custom Shifts & Fee Structures API', () => {
     adminToken = adminLogin.body.accessToken;
   });
 
-  it('creates custom & overnight shifts, blocks overlapping shifts, and syncs live to seats', async () => {
-    // Reject overlap with existing 06:00-12:00 shift
-    const overlapRes = await request(app)
+  it('creates composite Full Day & overnight shifts, blocks duplicate names, and syncs live to seats', async () => {
+    // Reject duplicate shift name
+    const dupRes = await request(app)
       .post('/api/v1/owner/shifts')
       .set('Authorization', `Bearer ${ownerToken}`)
       .send({
-        name: 'Mid-Morning',
-        shortLabel: 'MM',
-        startTime: '10:00',
-        endTime: '14:00',
+        name: 'Morning',
+        shortLabel: 'M2',
+        startTime: '06:00',
+        endTime: '11:00',
         workingDays: [1, 2, 3],
       });
-    expect(overlapRes.status).toBe(409);
+    expect(dupRes.status).toBe(409);
 
-    // Adjacent 18:00-22:00 shift succeeds
+    // Adjacent 18:00-23:00 shift succeeds
     const eveningRes = await request(app)
       .post('/api/v1/owner/shifts')
       .set('Authorization', `Bearer ${ownerToken}`)
@@ -333,35 +333,50 @@ describe('Phase 8 Custom Shifts & Fee Structures API', () => {
         name: 'Evening',
         shortLabel: 'E',
         startTime: '18:00',
-        endTime: '22:00',
+        endTime: '23:00',
         workingDays: [1, 2, 3, 4, 5, 6, 7],
         sortOrder: 2,
       });
     expect(eveningRes.status).toBe(201);
     expect(eveningRes.body.shift.isOvernight).toBe(false);
 
-    // Adjacent overnight 22:00-06:00 shift succeeds and marks isOvernight = true
+    // Composite Full Day 06:00-23:00 shift spanning Morning/Afternoon/Evening succeeds
+    const fullDayRes = await request(app)
+      .post('/api/v1/owner/shifts')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        name: 'Full Day',
+        shortLabel: 'F',
+        startTime: '06:00',
+        endTime: '23:00',
+        workingDays: [1, 2, 3, 4, 5, 6, 7],
+        sortOrder: 3,
+      });
+    expect(fullDayRes.status).toBe(201);
+    expect(fullDayRes.body.shift.isOvernight).toBe(false);
+
+    // Overnight 23:00-06:00 shift succeeds and marks isOvernight = true
     const nightRes = await request(app)
       .post('/api/v1/owner/shifts')
       .set('Authorization', `Bearer ${ownerToken}`)
       .send({
         name: 'Night Owl',
         shortLabel: 'N',
-        startTime: '22:00',
+        startTime: '23:00',
         endTime: '06:00',
         workingDays: [1, 2, 3, 4, 5, 6, 7],
-        sortOrder: 3,
+        sortOrder: 4,
       });
     expect(nightRes.status).toBe(201);
     expect(nightRes.body.shift.isOvernight).toBe(true);
 
-    // Seat endpoint reflects 4 active shifts dynamically
+    // Seat endpoint reflects 5 active shifts dynamically
     const seatsRes = await request(app)
       .get('/api/v1/owner/seats')
       .set('Authorization', `Bearer ${ownerToken}`);
     expect(seatsRes.status).toBe(200);
-    expect(seatsRes.body.shifts).toHaveLength(4);
-    expect(seatsRes.body.seats[0].shifts).toHaveLength(4);
+    expect(seatsRes.body.shifts).toHaveLength(5);
+    expect(seatsRes.body.seats[0].shifts).toHaveLength(5);
   });
 
   it('protects active bookings from shift deactivation, timing changes, and deletion', async () => {

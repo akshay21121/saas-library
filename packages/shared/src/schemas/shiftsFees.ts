@@ -17,7 +17,7 @@ export function isOvernightShiftTimes(startTime: string, endTime: string): boole
 interface ShiftIntervalInput {
   startTime: string;
   endTime: string;
-  workingDays: number[];
+  workingDays?: number[];
 }
 
 /**
@@ -31,8 +31,9 @@ export function doShiftsOverlap(a: ShiftIntervalInput, b: ShiftIntervalInput): b
     const overnight = endMin <= startMin;
     const intervals: Array<[number, number]> = [];
     const WEEK = 7 * 1440;
+    const days = s.workingDays && s.workingDays.length > 0 ? s.workingDays : [1, 2, 3, 4, 5, 6, 7];
 
-    for (const day of s.workingDays) {
+    for (const day of days) {
       const offset = (day - 1) * 1440;
       const absStart = offset + startMin;
       const absEnd = overnight ? offset + 1440 + endMin : offset + endMin;

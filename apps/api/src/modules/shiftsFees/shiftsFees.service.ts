@@ -1,7 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
 import {
   ERROR_CODES,
-  doShiftsOverlap,
   isOvernightShiftTimes,
   type AppRole,
   type CreateFeeStructureInput,
@@ -149,33 +148,6 @@ export class ShiftsFeesService {
         const workingDays = normalizeDays(input.workingDays);
         const isOvernight = isOvernightShiftTimes(input.startTime, input.endTime);
 
-        if (input.isActive) {
-          const conflicting = existingShifts.find(
-            (s) =>
-              s.isActive &&
-              doShiftsOverlap(
-                {
-                  startTime: input.startTime,
-                  endTime: input.endTime,
-                  workingDays,
-                },
-                {
-                  startTime: s.startTime,
-                  endTime: s.endTime,
-                  workingDays: s.workingDays,
-                },
-              ),
-          );
-
-          if (conflicting) {
-            throw new AppError(
-              409,
-              ERROR_CODES.CONFLICT,
-              `Shift overlaps with active shift "${conflicting.name}" (${conflicting.startTime}–${conflicting.endTime}).`,
-            );
-          }
-        }
-
         const shift = await tx.shift.create({
           data: {
             tenantId,
@@ -302,34 +274,6 @@ export class ShiftsFeesService {
             ERROR_CODES.CONFLICT,
             `Another shift named "${nextName}" already exists.`,
           );
-        }
-
-        if (nextActive) {
-          const conflicting = allShifts.find(
-            (s) =>
-              s.id !== shiftId &&
-              s.isActive &&
-              doShiftsOverlap(
-                {
-                  startTime: nextStartTime,
-                  endTime: nextEndTime,
-                  workingDays: nextDays,
-                },
-                {
-                  startTime: s.startTime,
-                  endTime: s.endTime,
-                  workingDays: s.workingDays,
-                },
-              ),
-          );
-
-          if (conflicting) {
-            throw new AppError(
-              409,
-              ERROR_CODES.CONFLICT,
-              `Shift overlaps with active shift "${conflicting.name}" (${conflicting.startTime}–${conflicting.endTime}).`,
-            );
-          }
         }
 
         const isOvernight = isOvernightShiftTimes(nextStartTime, nextEndTime);
