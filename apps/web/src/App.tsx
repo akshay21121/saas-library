@@ -1,11 +1,18 @@
 import { useQuery } from '@tanstack/react-query';
 import { Building2, Globe, ShieldCheck } from 'lucide-react';
 import { Link, Route, Routes } from 'react-router-dom';
+import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { fetchApiHealth } from '@/lib/api';
 import { getClientHostClassification } from '@/lib/host';
+import { ActivateAccountPage } from '@/pages/ActivateAccountPage';
+import { AdminShellPage } from '@/pages/AdminShellPage';
+import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage';
+import { LoginPage } from '@/pages/LoginPage';
+import { OwnerShellPage } from '@/pages/OwnerShellPage';
+import { ResetPasswordPage } from '@/pages/ResetPasswordPage';
 
 function PlatformLandingShell() {
   const hostInfo = getClientHostClassification();
@@ -34,6 +41,11 @@ function PlatformLandingShell() {
             </div>
           </div>
           <nav className="flex items-center gap-3">
+            <Link to="/login">
+              <Button variant="outline" size="sm">
+                Sign In
+              </Button>
+            </Link>
             <Link to="/admin">
               <Button variant="outline" size="sm">
                 Supreme Admin
@@ -48,7 +60,7 @@ function PlatformLandingShell() {
 
       <main className="mx-auto max-w-6xl space-y-6 px-4 py-10 sm:px-6">
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="secondary">Phase 1 Foundation</Badge>
+          <Badge variant="secondary">Phase 3 Auth & RBAC</Badge>
           <Badge variant="outline">
             <Globe className="mr-1.5 h-3.5 w-3.5" />
             Host Mode: {hostInfo.kind}
@@ -95,8 +107,8 @@ function PlatformLandingShell() {
               <CardDescription>Floor plans, shifts, students, fees & website</CardDescription>
             </CardHeader>
             <CardContent className="text-sm text-muted-foreground">
-              Isolated tenant workspace ready for Phase 2 PostgreSQL RLS and Phase 6 Konva floor
-              plan studio.
+              Isolated tenant workspace backed by PostgreSQL Row-Level Security and Argon2id
+              authentication.
             </CardContent>
           </Card>
         </div>
@@ -105,53 +117,46 @@ function PlatformLandingShell() {
   );
 }
 
-function RoleShellPlaceholder({ title, description }: { title: string; description: string }) {
-  return (
-    <div className="mx-auto max-w-3xl px-4 py-12">
-      <Card>
-        <CardHeader>
-          <CardTitle>{title}</CardTitle>
-          <CardDescription>{description}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Link to="/">
-            <Button variant="outline">Back to Home</Button>
-          </Link>
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
-
 export function App() {
   return (
     <Routes>
       <Route path="/" element={<PlatformLandingShell />} />
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/activate" element={<ActivateAccountPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route
         path="/admin/*"
         element={
-          <RoleShellPlaceholder
-            title="Supreme Admin Portal"
-            description="Authentication and library provisioning will be wired in Phases 3 and 4."
-          />
+          <ProtectedRoute allowedRole="SUPREME_ADMIN">
+            <AdminShellPage />
+          </ProtectedRoute>
         }
       />
       <Route
         path="/owner/*"
         element={
-          <RoleShellPlaceholder
-            title="Library Owner Dashboard"
-            description="Tenant authentication and owner workspace will be wired in Phases 3 and 5."
-          />
+          <ProtectedRoute allowedRole="LIBRARY_OWNER" allowInspection>
+            <OwnerShellPage />
+          </ProtectedRoute>
         }
       />
       <Route
         path="*"
         element={
-          <RoleShellPlaceholder
-            title="Page Not Found"
-            description="The requested route does not exist."
-          />
+          <div className="mx-auto max-w-3xl px-4 py-12">
+            <Card>
+              <CardHeader>
+                <CardTitle>Page Not Found</CardTitle>
+                <CardDescription>The requested route does not exist.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Link to="/">
+                  <Button variant="outline">Back to Home</Button>
+                </Link>
+              </CardContent>
+            </Card>
+          </div>
         }
       />
     </Routes>
