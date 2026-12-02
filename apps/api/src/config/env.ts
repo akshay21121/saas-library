@@ -9,6 +9,8 @@ const envSchema = z.object({
   CORS_ALLOWED_ORIGINS: z
     .string()
     .default('http://localhost:5173,https://library.masterdesk.in'),
+  DATABASE_URL: z.string().url().optional(),
+  REDIS_URL: z.string().optional(),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

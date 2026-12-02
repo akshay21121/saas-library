@@ -1,0 +1,1093 @@
+generator client {
+  provider   = "prisma-client-js"
+  engineType = "binary"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum AppRole {
+  SUPREME_ADMIN
+  LIBRARY_OWNER
+}
+
+enum TenantStatus {
+  ACTIVE
+  TRIAL
+  SUSPENDED
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+  EXPIRED
+}
+
+enum BillingCycle {
+  MONTHLY
+  QUARTERLY
+  YEARLY
+}
+
+enum DomainVerificationStatus {
+  PENDING
+  VERIFIED
+  FAILED
+}
+
+enum SslStatus {
+  PENDING
+  PROVISIONING
+  ACTIVE
+  FAILED
+}
+
+enum FloorPlanObjectType {
+  BOOKABLE_SEAT
+  NORMAL_CHAIR
+  SINGLE_TABLE
+  DOUBLE_TABLE
+  FOUR_PERSON_TABLE
+  WALL
+  DOOR
+  WINDOW
+  BOOKSHELF
+  RECEPTION_DESK
+  WASHROOM
+  AC
+  FAN
+  CCTV
+  COMPUTER
+  PILLAR
+  STAIRS
+  PLANT
+  CUSTOM_RECTANGLE
+  CUSTOM_CIRCLE
+  CUSTOM_LINE
+  TEXT_LABEL
+  CUSTOM_IMAGE
+}
+
+enum SeatStatus {
+  ACTIVE
+  INACTIVE
+  MAINTENANCE
+}
+
+enum BookingStatus {
+  BOOKED
+  RESERVED
+  CANCELLED
+  COMPLETED
+}
+
+enum FeeDurationType {
+  MONTHLY
+  WEEKLY
+  DAILY
+  CUSTOM
+}
+
+enum AdmissionStatus {
+  ACTIVE
+  COMPLETED
+  CANCELLED
+  SUSPENDED
+}
+
+enum InvoiceStatus {
+  DRAFT
+  UNPAID
+  PARTIAL
+  PAID
+  OVERDUE
+  VOID
+}
+
+enum PaymentMethod {
+  CASH
+  UPI
+  CARD
+  BANK_TRANSFER
+  OTHER
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  DEMO_SCHEDULED
+  CONVERTED
+  REJECTED
+}
+
+enum DeliveryStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  READ
+  FAILED
+}
+
+enum AccountTokenType {
+  OWNER_ACTIVATION
+  PASSWORD_RESET
+}
+
+// ============================================================================
+// PLATFORM, TENANTS & AUTHENTICATION
+// ============================================================================
+
+model Tenant {
+  id               String       @id @default(uuid()) @db.Uuid
+  name             String       @db.VarChar(160)
+  subdomainSlug    String       @unique @map("subdomain_slug") @db.VarChar(63)
+  ownerName        String       @map("owner_name") @db.VarChar(120)
+  ownerEmail       String       @map("owner_email") @db.VarChar(255)
+  ownerMobile      String       @map("owner_mobile") @db.VarChar(30)
+  address          String?      @db.Text
+  country          String       @default("India") @db.VarChar(80)
+  state            String?      @db.VarChar(80)
+  city             String?      @db.VarChar(80)
+  postalCode       String?      @map("postal_code") @db.VarChar(20)
+  status           TenantStatus @default(TRIAL)
+  registrationDate DateTime     @default(now()) @map("registration_date")
+  suspendedAt      DateTime?    @map("suspended_at")
+  suspensionReason String?      @map("suspension_reason") @db.Text
+  createdAt        DateTime     @default(now()) @map("created_at")
+  updatedAt        DateTime     @updatedAt @map("updated_at")
+
+  users               User[]
+  branches            Branch[]
+  subscriptions       Subscription[]
+  tenantDomains       TenantDomain[]
+  customDomains       CustomDomain[]
+  librarySetting      LibrarySetting?
+  floors              Floor[]
+  floorPlans          FloorPlan[]
+  floorPlanVersions   FloorPlanVersion[]
+  floorPlanObjects    FloorPlanObject[]
+  seats               Seat[]
+  shifts              Shift[]
+  bookings            Booking[]
+  students            Student[]
+  admissions          Admission[]
+  feeStructures       FeeStructure[]
+  invoices            Invoice[]
+  invoiceItems        InvoiceItem[]
+  payments            Payment[]
+  receipts            Receipt[]
+  attendanceRecords   Attendance[]
+  expenses            Expense[]
+  websiteSetting      WebsiteSetting?
+  websitePages        WebsitePage[]
+  websiteSections     WebsiteSection[]
+  websiteSliders      WebsiteSlider[]
+  websiteOffers       WebsiteOffer[]
+  websiteFaqs         WebsiteFaq[]
+  websiteGallery      WebsiteGalleryItem[]
+  websiteTestimonials WebsiteTestimonial[]
+  emailLogs           EmailLog[]
+  whatsappLogs        WhatsappLog[]
+  notifications       Notification[]
+  auditLogs           AuditLog[]
+
+  @@index([status])
+  @@index([ownerEmail])
+  @@map("tenants")
+}
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  tenantId     String?   @map("tenant_id") @db.Uuid
+  role         AppRole
+  name         String    @db.VarChar(120)
+  email        String    @unique @db.VarChar(255)
+  mobile       String?   @db.VarChar(30)
+  passwordHash String?   @map("password_hash") @db.Text
+  isActive     Boolean   @default(false) @map("is_active")
+  activatedAt  DateTime? @map("activated_at")
+  lastLoginAt  DateTime? @map("last_login_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  tenant        Tenant?        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sessions      AuthSession[]
+  accountTokens AccountToken[]
+  auditLogs     AuditLog[]
+  notifications Notification[]
+  enquiryNotes  EnquiryNote[]
+
+  @@index([tenantId])
+  @@index([role])
+  @@map("users")
+}
+
+model AuthSession {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  tokenFamily      String    @map("token_family") @db.Uuid
+  refreshTokenHash String    @map("refresh_token_hash") @db.VarChar(128)
+  userAgent        String?   @map("user_agent") @db.VarChar(512)
+  ipAddress        String?   @map("ip_address") @db.VarChar(64)
+  expiresAt        DateTime  @map("expires_at")
+  revokedAt        DateTime? @map("revoked_at")
+  replacedById     String?   @map("replaced_by_id") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([tokenFamily])
+  @@index([refreshTokenHash])
+  @@map("auth_sessions")
+}
+
+model AccountToken {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  type      AccountTokenType
+  tokenHash String           @unique @map("token_hash") @db.VarChar(128)
+  expiresAt DateTime         @map("expires_at")
+  usedAt    DateTime?        @map("used_at")
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+  @@map("account_tokens")
+}
+
+model Branch {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  name      String   @db.VarChar(120)
+  code      String   @db.VarChar(30)
+  address   String?  @db.Text
+  city      String?  @db.VarChar(80)
+  isDefault Boolean  @default(false) @map("is_default")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  floors Floor[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@map("branches")
+}
+
+// ============================================================================
+// SUBSCRIPTIONS & DOMAINS
+// ============================================================================
+
+model SubscriptionPlan {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String   @unique @db.VarChar(80)
+  slug         String   @unique @db.VarChar(60)
+  description  String?  @db.Text
+  monthlyPrice Decimal  @map("monthly_price") @db.Decimal(12, 2)
+  yearlyPrice  Decimal  @map("yearly_price") @db.Decimal(12, 2)
+  currency     String   @default("INR") @db.VarChar(10)
+  maxSeats     Int      @default(100) @map("max_seats")
+  maxFloors    Int      @default(3) @map("max_floors")
+  customDomain Boolean  @default(false) @map("custom_domain")
+  whatsappApi  Boolean  @default(false) @map("whatsapp_api")
+  features     Json     @default("[]")
+  isActive     Boolean  @default(true) @map("is_active")
+  sortOrder    Int      @default(0) @map("sort_order")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  subscriptions Subscription[]
+
+  @@map("subscription_plans")
+}
+
+model Subscription {
+  id           String             @id @default(uuid()) @db.Uuid
+  tenantId     String             @map("tenant_id") @db.Uuid
+  planId       String             @map("plan_id") @db.Uuid
+  status       SubscriptionStatus @default(TRIALING)
+  billingCycle BillingCycle       @default(MONTHLY) @map("billing_cycle")
+  amount       Decimal            @default(0) @db.Decimal(12, 2)
+  currency     String             @default("INR") @db.VarChar(10)
+  trialDays    Int                @default(14) @map("trial_days")
+  trialEndsAt  DateTime?          @map("trial_ends_at")
+  startsAt     DateTime           @default(now()) @map("starts_at")
+  endsAt       DateTime?          @map("ends_at")
+  cancelledAt  DateTime?          @map("cancelled_at")
+  createdAt    DateTime           @default(now()) @map("created_at")
+  updatedAt    DateTime           @updatedAt @map("updated_at")
+
+  tenant Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  plan   SubscriptionPlan @relation(fields: [planId], references: [id])
+
+  @@index([tenantId])
+  @@index([status])
+  @@map("subscriptions")
+}
+
+model TenantDomain {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  hostname  String   @unique @db.VarChar(255)
+  isPrimary Boolean  @default(true) @map("is_primary")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("tenant_domains")
+}
+
+model CustomDomain {
+  id                 String                   @id @default(uuid()) @db.Uuid
+  tenantId           String                   @map("tenant_id") @db.Uuid
+  hostname           String                   @unique @db.VarChar(255)
+  verificationToken  String                   @map("verification_token") @db.VarChar(128)
+  verificationStatus DomainVerificationStatus @default(PENDING) @map("verification_status")
+  sslStatus          SslStatus                @default(PENDING) @map("ssl_status")
+  isPrimary          Boolean                  @default(false) @map("is_primary")
+  verifiedAt         DateTime?                @map("verified_at")
+  lastCheckedAt      DateTime?                @map("last_checked_at")
+  lastError          String?                  @map("last_error") @db.Text
+  createdAt          DateTime                 @default(now()) @map("created_at")
+  updatedAt          DateTime                 @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([verificationStatus])
+  @@map("custom_domains")
+}
+
+model LibrarySetting {
+  id                  String   @id @default(uuid()) @db.Uuid
+  tenantId            String   @unique @map("tenant_id") @db.Uuid
+  libraryDisplayName  String   @map("library_display_name") @db.VarChar(160)
+  logoUrl             String?  @map("logo_url") @db.VarChar(512)
+  signatureUrl        String?  @map("signature_url") @db.VarChar(512)
+  stampUrl            String?  @map("stamp_url") @db.VarChar(512)
+  address             String?  @db.Text
+  contactNumber       String?  @map("contact_number") @db.VarChar(30)
+  email               String?  @db.VarChar(255)
+  gstin               String?  @db.VarChar(30)
+  receiptHeader       String?  @map("receipt_header") @db.Text
+  receiptFooter       String?  @map("receipt_footer") @db.Text
+  currency            String   @default("INR") @db.VarChar(10)
+  timezone            String   @default("Asia/Kolkata") @db.VarChar(64)
+  directoryListed     Boolean  @default(false) @map("directory_listed")
+  adminDirectoryAllow Boolean  @default(true) @map("admin_directory_allow")
+  whatsappEnabled     Boolean  @default(false) @map("whatsapp_enabled")
+  whatsappPhoneId     String?  @map("whatsapp_phone_id") @db.VarChar(120)
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("library_settings")
+}
+
+// ============================================================================
+// FLOOR PLAN BUILDER, SEATS, SHIFTS & BOOKINGS
+// ============================================================================
+
+model Floor {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  branchId  String   @map("branch_id") @db.Uuid
+  name      String   @db.VarChar(80)
+  level     Int      @default(0)
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant     Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch     Branch      @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  floorPlans FloorPlan[]
+  seats      Seat[]
+
+  @@unique([tenantId, branchId, name])
+  @@index([tenantId])
+  @@map("floors")
+}
+
+model FloorPlan {
+  id                 String    @id @default(uuid()) @db.Uuid
+  tenantId           String    @map("tenant_id") @db.Uuid
+  floorId            String    @map("floor_id") @db.Uuid
+  canvasWidth        Int       @default(1600) @map("canvas_width")
+  canvasHeight       Int       @default(1000) @map("canvas_height")
+  gridSize           Int       @default(20) @map("grid_size")
+  snapToGrid         Boolean   @default(true) @map("snap_to_grid")
+  backgroundImageUrl String?   @map("background_image_url") @db.VarChar(512)
+  backgroundOpacity  Float     @default(0.4) @map("background_opacity")
+  publishedVersionId String?   @map("published_version_id") @db.Uuid
+  publishedAt        DateTime? @map("published_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  tenant   Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  floor    Floor              @relation(fields: [floorId], references: [id], onDelete: Cascade)
+  versions FloorPlanVersion[]
+  objects  FloorPlanObject[]
+
+  @@unique([tenantId, floorId])
+  @@index([tenantId])
+  @@map("floor_plans")
+}
+
+model FloorPlanVersion {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  floorPlanId   String   @map("floor_plan_id") @db.Uuid
+  versionNumber Int      @map("version_number")
+  snapshot      Json
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  floorPlan FloorPlan @relation(fields: [floorPlanId], references: [id], onDelete: Cascade)
+
+  @@unique([floorPlanId, versionNumber])
+  @@index([tenantId])
+  @@map("floor_plan_versions")
+}
+
+model FloorPlanObject {
+  id          String              @id @default(uuid()) @db.Uuid
+  tenantId    String              @map("tenant_id") @db.Uuid
+  floorPlanId String              @map("floor_plan_id") @db.Uuid
+  seatId      String?             @unique @map("seat_id") @db.Uuid
+  type        FloorPlanObjectType
+  name        String              @db.VarChar(120)
+  x           Float               @default(0)
+  y           Float               @default(0)
+  width       Float               @default(80)
+  height      Float               @default(80)
+  rotation    Float               @default(0)
+  color       String?             @db.VarChar(32)
+  borderColor String?             @map("border_color") @db.VarChar(32)
+  layerIndex  Int                 @default(0) @map("layer_index")
+  isLocked    Boolean             @default(false) @map("is_locked")
+  groupId     String?             @map("group_id") @db.Uuid
+  metadata    Json                @default("{}")
+  createdAt   DateTime            @default(now()) @map("created_at")
+  updatedAt   DateTime            @updatedAt @map("updated_at")
+
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  floorPlan FloorPlan @relation(fields: [floorPlanId], references: [id], onDelete: Cascade)
+  seat      Seat?     @relation(fields: [seatId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([floorPlanId])
+  @@map("floor_plan_objects")
+}
+
+model Seat {
+  id         String     @id @default(uuid()) @db.Uuid
+  tenantId   String     @map("tenant_id") @db.Uuid
+  floorId    String?    @map("floor_id") @db.Uuid
+  seatNumber Int        @map("seat_number")
+  label      String?    @db.VarChar(40)
+  status     SeatStatus @default(ACTIVE)
+  notes      String?    @db.Text
+  createdAt  DateTime   @default(now()) @map("created_at")
+  updatedAt  DateTime   @updatedAt @map("updated_at")
+
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  floor           Floor?           @relation(fields: [floorId], references: [id], onDelete: SetNull)
+  floorPlanObject FloorPlanObject?
+  bookings        Booking[]
+  feeStructures   FeeStructure[]
+
+  @@unique([tenantId, seatNumber])
+  @@index([tenantId, status])
+  @@map("seats")
+}
+
+model Shift {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  name        String   @db.VarChar(80)
+  shortLabel  String   @map("short_label") @db.VarChar(8)
+  startTime   String   @map("start_time") @db.VarChar(5)
+  endTime     String   @map("end_time") @db.VarChar(5)
+  isOvernight Boolean  @default(false) @map("is_overnight")
+  workingDays Int[]    @default([1, 2, 3, 4, 5, 6, 7]) @map("working_days")
+  isActive    Boolean  @default(true) @map("is_active")
+  sortOrder   Int      @default(0) @map("sort_order")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  bookings      Booking[]
+  feeStructures FeeStructure[]
+  attendance    Attendance[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId, isActive])
+  @@map("shifts")
+}
+
+model Booking {
+  id            String        @id @default(uuid()) @db.Uuid
+  tenantId      String        @map("tenant_id") @db.Uuid
+  seatId        String        @map("seat_id") @db.Uuid
+  shiftId       String        @map("shift_id") @db.Uuid
+  studentId     String        @map("student_id") @db.Uuid
+  admissionId   String?       @map("admission_id") @db.Uuid
+  status        BookingStatus @default(BOOKED)
+  startDate     DateTime      @map("start_date") @db.Date
+  endDate       DateTime?     @map("end_date") @db.Date
+  reservedUntil DateTime?     @map("reserved_until")
+  notes         String?       @db.Text
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  seat      Seat       @relation(fields: [seatId], references: [id], onDelete: Restrict)
+  shift     Shift      @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  student   Student    @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  admission Admission? @relation(fields: [admissionId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([tenantId, seatId, shiftId, status])
+  @@index([tenantId, studentId])
+  @@map("bookings")
+}
+
+// ============================================================================
+// STUDENTS, ADMISSIONS, FEES, INVOICES, PAYMENTS & ATTENDANCE
+// ============================================================================
+
+model Student {
+  id              String    @id @default(uuid()) @db.Uuid
+  tenantId        String    @map("tenant_id") @db.Uuid
+  fullName        String    @map("full_name") @db.VarChar(140)
+  mobile          String    @db.VarChar(30)
+  email           String?   @db.VarChar(255)
+  guardianName    String?   @map("guardian_name") @db.VarChar(140)
+  guardianMobile  String?   @map("guardian_mobile") @db.VarChar(30)
+  address         String?   @db.Text
+  idProofType     String?   @map("id_proof_type") @db.VarChar(60)
+  idProofNumber   String?   @map("id_proof_number") @db.VarChar(80)
+  photoUrl        String?   @map("photo_url") @db.VarChar(512)
+  examPreparing   String?   @map("exam_preparing") @db.VarChar(120)
+  isActive        Boolean   @default(true) @map("is_active")
+  joinedAt        DateTime  @default(now()) @map("joined_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  tenant            Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  admissions        Admission[]
+  bookings          Booking[]
+  invoices          Invoice[]
+  payments          Payment[]
+  attendanceRecords Attendance[]
+  whatsappLogs      WhatsappLog[]
+
+  @@index([tenantId])
+  @@index([tenantId, mobile])
+  @@map("students")
+}
+
+model FeeStructure {
+  id              String          @id @default(uuid()) @db.Uuid
+  tenantId        String          @map("tenant_id") @db.Uuid
+  name            String          @db.VarChar(120)
+  shiftId         String?         @map("shift_id") @db.Uuid
+  seatId          String?         @map("seat_id") @db.Uuid
+  durationType    FeeDurationType @default(MONTHLY) @map("duration_type")
+  durationDays    Int?            @map("duration_days")
+  baseAmount      Decimal         @map("base_amount") @db.Decimal(12, 2)
+  admissionFee    Decimal         @default(0) @map("admission_fee") @db.Decimal(12, 2)
+  securityDeposit Decimal         @default(0) @map("security_deposit") @db.Decimal(12, 2)
+  lateFeePerDay   Decimal         @default(0) @map("late_fee_per_day") @db.Decimal(12, 2)
+  isActive        Boolean         @default(true) @map("is_active")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  tenant     Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  shift      Shift?      @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  seat       Seat?       @relation(fields: [seatId], references: [id], onDelete: SetNull)
+  admissions Admission[]
+
+  @@index([tenantId])
+  @@map("fee_structures")
+}
+
+model Admission {
+  id             String          @id @default(uuid()) @db.Uuid
+  tenantId       String          @map("tenant_id") @db.Uuid
+  studentId      String          @map("student_id") @db.Uuid
+  feeStructureId String?         @map("fee_structure_id") @db.Uuid
+  admissionNo    String          @map("admission_no") @db.VarChar(40)
+  status         AdmissionStatus @default(ACTIVE)
+  startDate      DateTime        @map("start_date") @db.Date
+  endDate        DateTime?       @map("end_date") @db.Date
+  discountAmount Decimal         @default(0) @map("discount_amount") @db.Decimal(12, 2)
+  notes          String?         @db.Text
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+
+  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  student      Student       @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  feeStructure FeeStructure? @relation(fields: [feeStructureId], references: [id], onDelete: SetNull)
+  bookings     Booking[]
+  invoices     Invoice[]
+
+  @@unique([tenantId, admissionNo])
+  @@index([tenantId])
+  @@map("admissions")
+}
+
+model Invoice {
+  id            String        @id @default(uuid()) @db.Uuid
+  tenantId      String        @map("tenant_id") @db.Uuid
+  studentId     String        @map("student_id") @db.Uuid
+  admissionId   String?       @map("admission_id") @db.Uuid
+  invoiceNumber String        @map("invoice_number") @db.VarChar(50)
+  issueDate     DateTime      @default(now()) @map("issue_date")
+  dueDate       DateTime      @map("due_date")
+  subtotal      Decimal       @db.Decimal(12, 2)
+  discountTotal Decimal       @default(0) @map("discount_total") @db.Decimal(12, 2)
+  lateFeeTotal  Decimal       @default(0) @map("late_fee_total") @db.Decimal(12, 2)
+  extraCharges  Decimal       @default(0) @map("extra_charges") @db.Decimal(12, 2)
+  totalAmount   Decimal       @map("total_amount") @db.Decimal(12, 2)
+  paidAmount    Decimal       @default(0) @map("paid_amount") @db.Decimal(12, 2)
+  status        InvoiceStatus @default(UNPAID)
+  notes         String?       @db.Text
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  tenant    Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  student   Student       @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  admission Admission?    @relation(fields: [admissionId], references: [id], onDelete: SetNull)
+  items     InvoiceItem[]
+  payments  Payment[]
+
+  @@unique([tenantId, invoiceNumber])
+  @@index([tenantId, status])
+  @@index([tenantId, dueDate])
+  @@map("invoices")
+}
+
+model InvoiceItem {
+  id          String  @id @default(uuid()) @db.Uuid
+  tenantId    String  @map("tenant_id") @db.Uuid
+  invoiceId   String  @map("invoice_id") @db.Uuid
+  description String  @db.VarChar(255)
+  quantity    Int     @default(1)
+  unitPrice   Decimal @map("unit_price") @db.Decimal(12, 2)
+  totalPrice  Decimal @map("total_price") @db.Decimal(12, 2)
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([invoiceId])
+  @@map("invoice_items")
+}
+
+model Payment {
+  id            String        @id @default(uuid()) @db.Uuid
+  tenantId      String        @map("tenant_id") @db.Uuid
+  invoiceId     String        @map("invoice_id") @db.Uuid
+  studentId     String        @map("student_id") @db.Uuid
+  amount        Decimal       @db.Decimal(12, 2)
+  method        PaymentMethod
+  status        PaymentStatus @default(SUCCESS)
+  referenceNo   String?       @map("reference_no") @db.VarChar(120)
+  paidAt        DateTime      @default(now()) @map("paid_at")
+  notes         String?       @db.Text
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  invoice Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  student Student  @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  receipt Receipt?
+
+  @@index([tenantId])
+  @@index([tenantId, paidAt])
+  @@map("payments")
+}
+
+model Receipt {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  paymentId     String   @unique @map("payment_id") @db.Uuid
+  receiptNumber String   @map("receipt_number") @db.VarChar(50)
+  issuedAt      DateTime @default(now()) @map("issued_at")
+  pdfUrl        String?  @map("pdf_url") @db.VarChar(512)
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, receiptNumber])
+  @@index([tenantId])
+  @@map("receipts")
+}
+
+model Attendance {
+  id         String           @id @default(uuid()) @db.Uuid
+  tenantId   String           @map("tenant_id") @db.Uuid
+  studentId  String           @map("student_id") @db.Uuid
+  shiftId    String?          @map("shift_id") @db.Uuid
+  date       DateTime         @db.Date
+  status     AttendanceStatus @default(PRESENT)
+  checkInAt  DateTime?        @map("check_in_at")
+  checkOutAt DateTime?        @map("check_out_at")
+  notes      String?          @db.Text
+  createdAt  DateTime         @default(now()) @map("created_at")
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  shift   Shift?  @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, studentId, shiftId, date])
+  @@index([tenantId, date])
+  @@map("attendance")
+}
+
+model Expense {
+  id          String        @id @default(uuid()) @db.Uuid
+  tenantId    String        @map("tenant_id") @db.Uuid
+  category    String        @db.VarChar(80)
+  title       String        @db.VarChar(160)
+  amount      Decimal       @db.Decimal(12, 2)
+  expenseDate DateTime      @map("expense_date") @db.Date
+  method      PaymentMethod @default(CASH)
+  notes       String?       @db.Text
+  createdAt   DateTime      @default(now()) @map("created_at")
+  updatedAt   DateTime      @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, expenseDate])
+  @@map("expenses")
+}
+
+// ============================================================================
+// TENANT PUBLIC WEBSITE BUILDER & CMS
+// ============================================================================
+
+model WebsiteSetting {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @unique @map("tenant_id") @db.Uuid
+  templateKey    String    @default("modern") @map("template_key") @db.VarChar(50)
+  primaryColor   String    @default("#2563eb") @map("primary_color") @db.VarChar(20)
+  accentColor    String    @default("#0f172a") @map("accent_color") @db.VarChar(20)
+  tagline        String?   @db.VarChar(200)
+  aboutText      String?   @map("about_text") @db.Text
+  facilities     Json      @default("[]")
+  openingHours   String?   @map("opening_hours") @db.VarChar(200)
+  googleMapsUrl  String?   @map("google_maps_url") @db.Text
+  whatsappNumber String?   @map("whatsapp_number") @db.VarChar(30)
+  seoTitle       String?   @map("seo_title") @db.VarChar(160)
+  seoDescription String?   @map("seo_description") @db.Text
+  isPublished    Boolean   @default(false) @map("is_published")
+  publishedAt    DateTime? @map("published_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("website_settings")
+}
+
+model WebsitePage {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  title       String   @db.VarChar(160)
+  slug        String   @db.VarChar(120)
+  isHome      Boolean  @default(false) @map("is_home")
+  isPublished Boolean  @default(true) @map("is_published")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  tenant   Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sections WebsiteSection[]
+
+  @@unique([tenantId, slug])
+  @@index([tenantId])
+  @@map("website_pages")
+}
+
+model WebsiteSection {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  pageId    String   @map("page_id") @db.Uuid
+  type      String   @db.VarChar(60)
+  title     String?  @db.VarChar(160)
+  content   Json     @default("{}")
+  sortOrder Int      @default(0) @map("sort_order")
+  isEnabled Boolean  @default(true) @map("is_enabled")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  page   WebsitePage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([pageId, sortOrder])
+  @@map("website_sections")
+}
+
+model WebsiteSlider {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  title     String   @db.VarChar(160)
+  subtitle  String?  @db.VarChar(255)
+  imageUrl  String   @map("image_url") @db.VarChar(512)
+  ctaLabel  String?  @map("cta_label") @db.VarChar(60)
+  ctaUrl    String?  @map("cta_url") @db.VarChar(512)
+  sortOrder Int      @default(0) @map("sort_order")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("website_sliders")
+}
+
+model WebsiteOffer {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  title       String    @db.VarChar(160)
+  description String?   @db.Text
+  badgeText   String?   @map("badge_text") @db.VarChar(40)
+  startsAt    DateTime? @map("starts_at")
+  expiresAt   DateTime? @map("expires_at")
+  isActive    Boolean   @default(true) @map("is_active")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, isActive])
+  @@map("website_offers")
+}
+
+model WebsiteFaq {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  question  String   @db.VarChar(255)
+  answer    String   @db.Text
+  sortOrder Int      @default(0) @map("sort_order")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("website_faqs")
+}
+
+model WebsiteGalleryItem {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  title     String?  @db.VarChar(120)
+  imageUrl  String   @map("image_url") @db.VarChar(512)
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("website_gallery")
+}
+
+model WebsiteTestimonial {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  author    String   @db.VarChar(120)
+  role      String?  @db.VarChar(120)
+  quote     String   @db.Text
+  rating    Int      @default(5)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("website_testimonials")
+}
+
+// ============================================================================
+// MAIN SAAS CMS, ENQUIRIES, LOGS & AUDIT
+// ============================================================================
+
+model SaasCmsPage {
+  id          String   @id @default(uuid()) @db.Uuid
+  slug        String   @unique @db.VarChar(120)
+  title       String   @db.VarChar(160)
+  content     Json     @default("{}")
+  seoTitle    String?  @map("seo_title") @db.VarChar(160)
+  seoDesc     String?  @map("seo_desc") @db.Text
+  isPublished Boolean  @default(false) @map("is_published")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("saas_cms_pages")
+}
+
+model SaasBlogPost {
+  id          String    @id @default(uuid()) @db.Uuid
+  slug        String    @unique @db.VarChar(160)
+  title       String    @db.VarChar(200)
+  excerpt     String?   @db.Text
+  body        String    @db.Text
+  coverUrl    String?   @map("cover_url") @db.VarChar(512)
+  isPublished Boolean   @default(false) @map("is_published")
+  publishedAt DateTime? @map("published_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@map("saas_blog_posts")
+}
+
+model Enquiry {
+  id           String     @id @default(uuid()) @db.Uuid
+  ownerName    String     @map("owner_name") @db.VarChar(120)
+  libraryName  String     @map("library_name") @db.VarChar(160)
+  mobile       String     @db.VarChar(30)
+  email        String     @db.VarChar(255)
+  city         String     @db.VarChar(80)
+  country      String     @db.VarChar(80)
+  seatCount    Int        @map("seat_count")
+  message      String?    @db.Text
+  status       LeadStatus @default(NEW)
+  followUpDate DateTime?  @map("follow_up_date")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  notes EnquiryNote[]
+
+  @@index([status])
+  @@index([createdAt])
+  @@map("enquiries")
+}
+
+model EnquiryNote {
+  id        String   @id @default(uuid()) @db.Uuid
+  enquiryId String   @map("enquiry_id") @db.Uuid
+  authorId  String?  @map("author_id") @db.Uuid
+  note      String   @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+
+  enquiry Enquiry @relation(fields: [enquiryId], references: [id], onDelete: Cascade)
+  author  User?   @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([enquiryId])
+  @@map("enquiry_notes")
+}
+
+model EmailLog {
+  id             String         @id @default(uuid()) @db.Uuid
+  tenantId       String?        @map("tenant_id") @db.Uuid
+  recipient      String         @db.VarChar(255)
+  subject        String         @db.VarChar(255)
+  template       String         @db.VarChar(80)
+  status         DeliveryStatus @default(QUEUED)
+  providerMsgId  String?        @map("provider_msg_id") @db.VarChar(255)
+  errorMessage   String?        @map("error_message") @db.Text
+  sentAt         DateTime?      @map("sent_at")
+  createdAt      DateTime       @default(now()) @map("created_at")
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([status])
+  @@map("email_logs")
+}
+
+model WhatsappLog {
+  id             String         @id @default(uuid()) @db.Uuid
+  tenantId       String         @map("tenant_id") @db.Uuid
+  studentId      String?        @map("student_id") @db.Uuid
+  recipient      String         @db.VarChar(30)
+  templateName   String         @map("template_name") @db.VarChar(120)
+  idempotencyKey String         @unique @map("idempotency_key") @db.VarChar(128)
+  status         DeliveryStatus @default(QUEUED)
+  wamid          String?        @db.VarChar(160)
+  attempts       Int            @default(0)
+  errorMessage   String?        @map("error_message") @db.Text
+  sentAt         DateTime?      @map("sent_at")
+  deliveredAt    DateTime?      @map("delivered_at")
+  readAt         DateTime?      @map("read_at")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  student Student? @relation(fields: [studentId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, status])
+  @@index([wamid])
+  @@map("whatsapp_logs")
+}
+
+model Notification {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String?   @map("tenant_id") @db.Uuid
+  userId    String?   @map("user_id") @db.Uuid
+  title     String    @db.VarChar(160)
+  body      String    @db.Text
+  isRead    Boolean   @default(false) @map("is_read")
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, isRead])
+  @@index([userId, isRead])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String?  @map("tenant_id") @db.Uuid
+  actorId    String?  @map("actor_id") @db.Uuid
+  actorRole  AppRole? @map("actor_role")
+  action     String   @db.VarChar(120)
+  entityType String   @map("entity_type") @db.VarChar(80)
+  entityId   String?  @map("entity_id") @db.VarChar(120)
+  ipAddress  String?  @map("ip_address") @db.VarChar(64)
+  metadata   Json     @default("{}")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  actor  User?   @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, createdAt])
+  @@index([actorId, createdAt])
+  @@map("audit_logs")
+}
