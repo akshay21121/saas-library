@@ -117,8 +117,8 @@ export function CreateLibraryModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-      <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-xl border bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b px-6 py-4">
+      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border bg-white shadow-xl">
+        <div className="flex shrink-0 items-center justify-between border-b px-6 py-4">
           <div>
             <h2 className="text-lg font-semibold">Create New Library Tenant</h2>
             <p className="text-xs text-muted-foreground">
@@ -131,7 +131,8 @@ export function CreateLibraryModal({
           </Button>
         </div>
 
-        <form onSubmit={onSubmit} className="space-y-5 p-6" noValidate>
+        <form onSubmit={onSubmit} className="flex flex-1 flex-col overflow-hidden" noValidate>
+          <div className="flex-1 space-y-5 overflow-y-auto p-6">
           {serverError && (
             <div
               role="alert"
@@ -152,18 +153,24 @@ export function CreateLibraryModal({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="subdomainSlug">Subdomain Slug *</Label>
+              <Label htmlFor="subdomainSlug">Subdomain Slug * (slug only, e.g. apex)</Label>
               <div className="flex gap-2">
-                <Input
-                  id="subdomainSlug"
-                  placeholder="apex"
-                  {...form.register('subdomainSlug', {
-                    onChange: () => {
-                      setSlugEditedManually(true);
-                      setSlugCheck({ checking: false });
-                    },
-                  })}
-                />
+                <div className="flex flex-1 items-center rounded-md border border-input focus-within:ring-2 focus-within:ring-ring">
+                  <Input
+                    id="subdomainSlug"
+                    placeholder="apex"
+                    className="border-0 shadow-none focus-visible:ring-0"
+                    {...form.register('subdomainSlug', {
+                      onChange: () => {
+                        setSlugEditedManually(true);
+                        setSlugCheck({ checking: false });
+                      },
+                    })}
+                  />
+                  <span className="shrink-0 border-l bg-slate-50 px-2.5 py-2 text-xs text-muted-foreground">
+                    .{MAIN_SAAS_DOMAIN}
+                  </span>
+                </div>
                 <Button type="button" variant="outline" size="sm" onClick={handleCheckSlug}>
                   {slugCheck.checking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Check'}
                 </Button>
@@ -176,11 +183,12 @@ export function CreateLibraryModal({
                   <CheckCircle2 className="h-3.5 w-3.5" /> Available
                 </p>
               )}
-              {slugCheck.available === false && (
-                <p className="text-xs text-red-600">{slugCheck.reason}</p>
-              )}
-              {form.formState.errors.subdomainSlug && (
+              {form.formState.errors.subdomainSlug ? (
                 <p className="text-xs text-red-600">{form.formState.errors.subdomainSlug.message}</p>
+              ) : (
+                slugCheck.available === false && (
+                  <p className="text-xs text-red-600">{slugCheck.reason}</p>
+                )
               )}
             </div>
 
@@ -289,8 +297,9 @@ export function CreateLibraryModal({
               )}
             </div>
           </div>
+          </div>
 
-          <div className="flex justify-end gap-2 border-t pt-4">
+          <div className="flex shrink-0 justify-end gap-2 border-t bg-slate-50 px-6 py-4">
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
