@@ -10,6 +10,7 @@
     "build": "pnpm --filter @librarypilot/shared build && pnpm -r --filter=!@librarypilot/shared build",
     "typecheck": "pnpm --filter @librarypilot/shared build && pnpm -r typecheck",
     "test": "pnpm --filter @librarypilot/shared build && pnpm -r test",
+    "prepare": "pnpm --filter @librarypilot/shared build",
     "format": "prettier --write ."
   },
   "devDependencies": {
