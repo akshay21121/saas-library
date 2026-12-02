@@ -16,6 +16,8 @@ export function normalizeHostname(rawHost: string | undefined | null): string {
   return withoutPort.toLowerCase().replace(/\.+$/, '');
 }
 
+const IPV4_REGEX = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+
 export function classifyHost(
   rawHost: string | undefined | null,
   mainDomain: string = MAIN_SAAS_DOMAIN,
@@ -23,7 +25,7 @@ export function classifyHost(
   const host = normalizeHostname(rawHost);
   const normalizedMain = normalizeHostname(mainDomain);
 
-  if (!host || host === 'localhost' || host === '127.0.0.1' || host === '::1') {
+  if (!host || host === 'localhost' || host === '127.0.0.1' || host === '::1' || IPV4_REGEX.test(host)) {
     return { kind: 'LOCAL_DEV', host: host || 'localhost', slug: null };
   }
 

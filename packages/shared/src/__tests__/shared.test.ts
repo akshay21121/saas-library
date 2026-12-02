@@ -74,5 +74,10 @@ describe('classifyHost', () => {
       host: 'localhost',
       slug: null,
     });
+    expect(classifyHost('100.53.134.35:5173')).toEqual({
+      kind: 'LOCAL_DEV',
+      host: '100.53.134.35',
+      slug: null,
+    });
   });
 });
