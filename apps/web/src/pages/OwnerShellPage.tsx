@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   LogOut,
   Palette,
+  Users,
 } from 'lucide-react';
 import { NavLink, Route, Routes, useNavigate } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
@@ -20,6 +21,7 @@ import { OwnerBrandingPage } from './owner/OwnerBrandingPage';
 import { OwnerOverviewPage } from './owner/OwnerOverviewPage';
 import { SeatManagementPage } from './owner/SeatManagementPage';
 import { ShiftsFeesPage } from './owner/ShiftsFeesPage';
+import { StudentsAttendancePage } from './owner/StudentsAttendancePage';
 
 export function OwnerShellPage() {
   const navigate = useNavigate();
@@ -111,6 +113,10 @@ export function OwnerShellPage() {
             <Clock className="h-4 w-4" />
             Shifts & Fees
           </NavLink>
+          <NavLink to="/owner/students" className={navLinkClass}>
+            <Users className="h-4 w-4" />
+            Students & Attendance
+          </NavLink>
           <NavLink to="/owner/settings" className={navLinkClass}>
             <Palette className="h-4 w-4" />
             Branding & Profile
@@ -120,7 +126,6 @@ export function OwnerShellPage() {
               Upcoming Modules
             </p>
             <div className="mt-1 space-y-1 px-3 text-xs text-muted-foreground">
-              <p className="py-1">Students & Attendance (Phase 9)</p>
               <p className="py-1">Invoices & WhatsApp (Phase 10)</p>
               <p className="py-1">Website & Domains (Phase 11)</p>
             </div>
@@ -133,6 +138,7 @@ export function OwnerShellPage() {
             <Route path="floor-plan" element={<FloorPlanBuilderPage />} />
             <Route path="seats" element={<SeatManagementPage />} />
             <Route path="shifts-fees" element={<ShiftsFeesPage />} />
+            <Route path="students" element={<StudentsAttendancePage />} />
             <Route path="settings" element={<OwnerBrandingPage />} />
           </Routes>
         </main>

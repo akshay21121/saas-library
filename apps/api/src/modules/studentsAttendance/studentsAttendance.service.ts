@@ -1,0 +1,1074 @@
+import type { PrismaClient } from '@prisma/client';
+import {
+  ERROR_CODES,
+  type AppRole,
+  type AttendanceSummaryQuery,
+  type CheckInOutAttendanceInput,
+  type CreateAdmissionInput,
+  type CreateStudentInput,
+  type GetAttendanceQuery,
+  type ListStudentsQuery,
+  type MarkAttendanceInput,
+  type UpdateAdmissionInput,
+  type UpdateStudentInput,
+} from '@librarypilot/shared';
+import { getPrismaClient } from '../../db/prisma.js';
+import { withTenantContext } from '../../db/tenantContext.js';
+import { AppError } from '../../utils/errors.js';
+import type { TenantFileStorage } from '../../utils/uploads.js';
+
+export interface StudentsAttendanceActor {
+  userId: string;
+  role: AppRole;
+  ipAddress?: string;
+}
+
+function parseUtcDateOnly(dateStr?: string): { date: Date; iso: string } {
+  const iso = dateStr ?? new Date().toISOString().slice(0, 10);
+  const date = new Date(`${iso}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime())) {
+    throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Invalid date value');
+  }
+  return { date, iso };
+}
+
+function isBookingCurrentlyActive(booking: {
+  status: string;
+  reservedUntil: Date | null;
+}): boolean {
+  if (booking.status === 'BOOKED') return true;
+  if (booking.status === 'RESERVED') {
+    if (!booking.reservedUntil) return true;
+    return booking.reservedUntil > new Date();
+  }
+  return false;
+}
+
+export class StudentsAttendanceService {
+  constructor(
+    private readonly fileStorage: TenantFileStorage,
+    private readonly prisma: PrismaClient = getPrismaClient(),
+  ) {}
+
+  async listStudents(tenantId: string, query: ListStudentsQuery, readOnly: boolean) {
+    return withTenantContext(
+      tenantId,
+      async (tx) => {
+        const [students, bookings, admissions, shifts, feeStructures, seats] =
+          await Promise.all([
+            tx.student.findMany({
+              where: { tenantId },
+              orderBy: { createdAt: 'desc' },
+            }),
+            tx.booking.findMany({
+              where: { tenantId, status: { in: ['BOOKED', 'RESERVED'] } },
+              include: {
+                seat: { select: { id: true, seatNumber: true, label: true } },
+                shift: { select: { id: true, name: true, shortLabel: true } },
+              },
+            }),
+            tx.admission.findMany({
+              where: { tenantId },
+              orderBy: { createdAt: 'desc' },
+              include: {
+                feeStructure: {
+                  select: { id: true, name: true, durationType: true, baseAmount: true },
+                },
+              },
+            }),
+            tx.shift.findMany({
+              where: { tenantId, isActive: true },
+              orderBy: [{ sortOrder: 'asc' }, { startTime: 'asc' }],
+            }),
+            tx.feeStructure.findMany({
+              where: { tenantId, isActive: true },
+              orderBy: { createdAt: 'desc' },
+            }),
+            tx.seat.findMany({
+              where: { tenantId, status: 'ACTIVE' },
+              orderBy: { seatNumber: 'asc' },
+              select: { id: true, seatNumber: true, label: true },
+            }),
+          ]);
+
+        const bookingsByStudent = new Map<string, typeof bookings>();
+        for (const booking of bookings) {
+          if (!isBookingCurrentlyActive(booking)) continue;
+          const list = bookingsByStudent.get(booking.studentId) ?? [];
+          list.push(booking);
+          bookingsByStudent.set(booking.studentId, list);
+        }
+
+        const admissionsByStudent = new Map<string, (typeof admissions)[number]>();
+        for (const admission of admissions) {
+          if (admission.status === 'ACTIVE' && !admissionsByStudent.has(admission.studentId)) {
+            admissionsByStudent.set(admission.studentId, admission);
+          }
+        }
+
+        const enriched = students
+          .map((student) => {
+            const studentBookings = bookingsByStudent.get(student.id) ?? [];
+            const activeAdmission = admissionsByStudent.get(student.id) ?? null;
+
+            return {
+              ...student,
+              activeBookings: studentBookings.map((b) => ({
+                id: b.id,
+                seatId: b.seatId,
+                seatNumber: b.seat?.seatNumber ?? null,
+                seatLabel: b.seat?.label ?? null,
+                shiftId: b.shiftId,
+                shiftName: b.shift?.name ?? '',
+                shiftShortLabel: b.shift?.shortLabel ?? '',
+                status: b.status,
+                startDate: b.startDate,
+              })),
+              activeAdmission: activeAdmission
+                ? {
+                    id: activeAdmission.id,
+                    admissionNo: activeAdmission.admissionNo,
+                    status: activeAdmission.status,
+                    startDate: activeAdmission.startDate,
+                    endDate: activeAdmission.endDate,
+                    discountAmount: Number(activeAdmission.discountAmount),
+                    feeStructureName: activeAdmission.feeStructure?.name ?? null,
+                  }
+                : null,
+            };
+          })
+          .filter((student) => {
+            if (query.status === 'ACTIVE' && !student.isActive) return false;
+            if (query.status === 'INACTIVE' && student.isActive) return false;
+            if (
+              query.shiftId &&
+              !student.activeBookings.some((b) => b.shiftId === query.shiftId)
+            ) {
+              return false;
+            }
+            if (query.search) {
+              const q = query.search.toLowerCase();
+              const fields = [
+                student.fullName,
+                student.mobile,
+                student.email ?? '',
+                student.examPreparing ?? '',
+                student.idProofNumber ?? '',
+                student.activeAdmission?.admissionNo ?? '',
+              ];
+              if (!fields.some((f) => f.toLowerCase().includes(q))) {
+                return false;
+              }
+            }
+            return true;
+          });
+
+        return {
+          students: enriched,
+          shifts,
+          feeStructures: feeStructures.map((f) => ({
+            id: f.id,
+            name: f.name,
+            durationType: f.durationType,
+            durationDays: f.durationDays,
+            baseAmount: Number(f.baseAmount),
+            shiftId: f.shiftId,
+            seatId: f.seatId,
+          })),
+          seats,
+        };
+      },
+      { readOnly, client: this.prisma },
+    );
+  }
+
+  async getStudentProfile(tenantId: string, studentId: string, readOnly: boolean) {
+    return withTenantContext(
+      tenantId,
+      async (tx) => {
+        const student = await tx.student.findFirst({
+          where: { id: studentId, tenantId },
+        });
+        if (!student) {
+          throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Student not found');
+        }
+
+        const [admissions, bookings, attendanceRecords, invoices, payments] =
+          await Promise.all([
+            tx.admission.findMany({
+              where: { tenantId, studentId },
+              orderBy: { createdAt: 'desc' },
+              include: {
+                feeStructure: {
+                  select: {
+                    id: true,
+                    name: true,
+                    durationType: true,
+                    baseAmount: true,
+                  },
+                },
+              },
+            }),
+            tx.booking.findMany({
+              where: { tenantId, studentId },
+              orderBy: { createdAt: 'desc' },
+              include: {
+                seat: { select: { id: true, seatNumber: true, label: true } },
+                shift: { select: { id: true, name: true, shortLabel: true } },
+              },
+            }),
+            tx.attendance.findMany({
+              where: { tenantId, studentId },
+              orderBy: { date: 'desc' },
+              take: 30,
+              include: {
+                shift: { select: { id: true, name: true, shortLabel: true } },
+              },
+            }),
+            tx.invoice.findMany({
+              where: { tenantId, studentId },
+              orderBy: { issueDate: 'desc' },
+              select: {
+                id: true,
+                invoiceNumber: true,
+                totalAmount: true,
+                paidAmount: true,
+                status: true,
+                dueDate: true,
+              },
+            }),
+            tx.payment.findMany({
+              where: { tenantId, studentId },
+              orderBy: { paidAt: 'desc' },
+              select: {
+                id: true,
+                amount: true,
+                method: true,
+                status: true,
+                paidAt: true,
+                referenceNo: true,
+              },
+            }),
+          ]);
+
+        const attendanceSummary = {
+          present: attendanceRecords.filter((r) => r.status === 'PRESENT').length,
+          absent: attendanceRecords.filter((r) => r.status === 'ABSENT').length,
+          late: attendanceRecords.filter((r) => r.status === 'LATE').length,
+        };
+
+        return {
+          student,
+          admissions: admissions.map((a) => ({
+            ...a,
+            discountAmount: Number(a.discountAmount),
+            feeStructure: a.feeStructure
+              ? {
+                  ...a.feeStructure,
+                  baseAmount: Number(a.feeStructure.baseAmount),
+                }
+              : null,
+          })),
+          bookings,
+          attendanceRecords,
+          attendanceSummary,
+          invoices: invoices.map((i) => ({
+            ...i,
+            totalAmount: Number(i.totalAmount),
+            paidAmount: Number(i.paidAmount),
+          })),
+          payments: payments.map((p) => ({
+            ...p,
+            amount: Number(p.amount),
+          })),
+        };
+      },
+      { readOnly, client: this.prisma },
+    );
+  }
+
+  async createStudent(
+    tenantId: string,
+    input: CreateStudentInput,
+    actor: StudentsAttendanceActor,
+  ) {
+    return withTenantContext(
+      tenantId,
+      async (tx) => {
+        const joinedAt = input.joinedAt ? new Date(input.joinedAt) : new Date();
+        if (Number.isNaN(joinedAt.getTime())) {
+          throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Invalid join date');
+        }
+
+        const student = await tx.student.create({
+          data: {
+            tenantId,
+            fullName: input.fullName.trim(),
+            mobile: input.mobile.trim(),
+            email: input.email?.trim() || null,
+            guardianName: input.guardianName?.trim() || null,
+            guardianMobile: input.guardianMobile?.trim() || null,
+            address: input.address?.trim() || null,
+            idProofType: input.idProofType?.trim() || null,
+            idProofNumber: input.idProofNumber?.trim() || null,
+            examPreparing: input.examPreparing?.trim() || null,
+            isActive: input.isActive,
+            joinedAt,
+          },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            tenantId,
+            actorId: actor.userId,
+            actorRole: actor.role,
+            action: 'STUDENT_CREATED',
+            entityType: 'Student',
+            entityId: student.id,
+            ipAddress: actor.ipAddress?.slice(0, 64),
+            metadata: { fullName: student.fullName, mobile: student.mobile },
+          },
+        });
+
+        return student;
+      },
+      { client: this.prisma },
+    );
+  }
+
+  async updateStudent(
+    tenantId: string,
+    studentId: string,
+    input: UpdateStudentInput,
+    actor: StudentsAttendanceActor,
+  ) {
+    return withTenantContext(
+      tenantId,
+      async (tx) => {
+        const existing = await tx.student.findFirst({
+          where: { id: studentId, tenantId },
+        });
+        if (!existing) {
+          throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Student not found');
+        }
+
+        if (input.isActive === false && existing.isActive) {
+          const bookings = await tx.booking.findMany({
+            where: { tenantId, studentId, status: { in: ['BOOKED', 'RESERVED'] } },
+            select: { id: true, status: true, reservedUntil: true },
+          });
+          if (bookings.some(isBookingCurrentlyActive)) {
+            throw new AppError(
+              409,
+              ERROR_CODES.CONFLICT,
+              'Cannot deactivate student while they hold an active seat booking. Vacate their seat first.',
+            );
+          }
+        }
+
+        const updated = await tx.student.update({
+          where: { id: studentId },
+          data: {
+            ...(input.fullName !== undefined ? { fullName: input.fullName.trim() } : {}),
+            ...(input.mobile !== undefined ? { mobile: input.mobile.trim() } : {}),
+            ...(input.email !== undefined ? { email: input.email?.trim() || null } : {}),
+            ...(input.guardianName !== undefined
+              ? { guardianName: input.guardianName?.trim() || null }
+              : {}),
+            ...(input.guardianMobile !== undefined
+              ? { guardianMobile: input.guardianMobile?.trim() || null }
+              : {}),
+            ...(input.address !== undefined ? { address: input.address?.trim() || null } : {}),
+            ...(input.idProofType !== undefined
+              ? { idProofType: input.idProofType?.trim() || null }
+              : {}),
+            ...(input.idProofNumber !== undefined
+              ? { idProofNumber: input.idProofNumber?.trim() || null }
+              : {}),
+            ...(input.examPreparing !== undefined
+              ? { examPreparing: input.examPreparing?.trim() || null }
+              : {}),
+            ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+          },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            tenantId,
+            actorId: actor.userId,
+            actorRole: actor.role,
+            action: 'STUDENT_UPDATED',
+            entityType: 'Student',
+            entityId: studentId,
+            ipAddress: actor.ipAddress?.slice(0, 64),
+            metadata: { fullName: updated.fullName, isActive: updated.isActive },
+          },
+        });
+
+        return updated;
+      },
+      { client: this.prisma },
+    );
+  }
+
+  async uploadStudentPhoto(
+    tenantId: string,
+    studentId: string,
+    buffer: Buffer,
+    actor: StudentsAttendanceActor,
+  ) {
+    const existing = await withTenantContext(
+      tenantId,
+      async (tx) =>
+        tx.student.findFirst({
+          where: { id: studentId, tenantId },
+          select: { id: true },
+        }),
+      { readOnly: true, client: this.prisma },
+    );
+    if (!existing) {
+      throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Student not found');
+    }
+
+    const stored = await this.fileStorage.saveTenantImage({
+      tenantId,
+      category: 'student-photo',
+      buffer,
+    });
+
+    return withTenantContext(
+      tenantId,
+      async (tx) => {
+        const student = await tx.student.update({
+          where: { id: studentId },
+          data: { photoUrl: stored.publicUrl },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            tenantId,
+            actorId: actor.userId,
+            actorRole: actor.role,
+            action: 'STUDENT_PHOTO_UPDATED',
+            entityType: 'Student',
+            entityId: studentId,
+            ipAddress: actor.ipAddress?.slice(0, 64),
+            metadata: { photoUrl: stored.publicUrl },
+          },
+        });
+
+        return { student, photoUrl: stored.publicUrl };
+      },
+      { client: this.prisma },
+    );
+  }
+
+  async createAdmission(
+    tenantId: string,
+    studentId: string,
+    input: CreateAdmissionInput,
+    actor: StudentsAttendanceActor,
+  ) {
+    return withTenantContext(
+      tenantId,
+      async (tx) => {
+        const student = await tx.student.findFirst({
+          where: { id: studentId, tenantId },
+        });
+        if (!student) {
+          throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Student not found');
+        }
+        if (!student.isActive) {
+          throw new AppError(
+            409,
+            ERROR_CODES.CONFLICT,
+            'Cannot create an admission for an inactive student.',
+          );
+        }
+
+        if (input.feeStructureId) {
+          const fee = await tx.feeStructure.findFirst({
+            where: { id: input.feeStructureId, tenantId },
+            select: { id: true },
+          });
+          if (!fee) {
+            throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Fee structure not found');
+          }
+        }
+
+        const startDate = new Date(input.startDate);
+        if (Number.isNaN(startDate.getTime())) {
+          throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Invalid start date');
+        }
+        const endDate = input.endDate ? new Date(input.endDate) : null;
+        if (endDate && Number.isNaN(endDate.getTime())) {
+          throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Invalid end date');
+        }
+
+        const assignSeat = Boolean(input.seatId && input.shiftId);
+        if ((input.seatId && !input.shiftId) || (!input.seatId && input.shiftId)) {
+          throw new AppError(
+            400,
+            ERROR_CODES.VALIDATION_ERROR,
+            'Select both seat and shift to assign a seat during admission',
+          );
+        }
+
+        if (assignSeat && input.seatId && input.shiftId) {
+          const [seat, shift, conflictingBookings] = await Promise.all([
+            tx.seat.findFirst({
+              where: { id: input.seatId, tenantId },
+              select: { id: true, status: true, seatNumber: true },
+            }),
+            tx.shift.findFirst({
+              where: { id: input.shiftId, tenantId, isActive: true },
+              select: { id: true, name: true },
+            }),
+            tx.booking.findMany({
+              where: {
+                tenantId,
+                seatId: input.seatId,
+                shiftId: input.shiftId,
+                status: { in: ['BOOKED', 'RESERVED'] },
+              },
+              select: { id: true, status: true, reservedUntil: true },
+            }),
+          ]);
+
+          if (!seat) {
+            throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Selected seat not found');
+          }
+          if (seat.status !== 'ACTIVE') {
+            throw new AppError(
+              409,
+              ERROR_CODES.CONFLICT,
+              `Seat #${seat.seatNumber} is currently ${seat.status.toLowerCase()}`,
+            );
+          }
+          if (!shift) {
+            throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Selected active shift not found');
+          }
+          if (conflictingBookings.some(isBookingCurrentlyActive)) {
+            throw new AppError(
+              409,
+              ERROR_CODES.CONFLICT,
+              `Seat #${seat.seatNumber} is already booked for ${shift.name}`,
+            );
+          }
+        }
+
+        const existingAdmissions = await tx.admission.findMany({
+          where: { tenantId },
+          select: { admissionNo: true },
+        });
+        const existingSet = new Set(existingAdmissions.map((a) => a.admissionNo));
+        const year = new Date().getUTCFullYear();
+        let seq = existingAdmissions.length + 1;
+        let admissionNo = `ADM-${year}-${String(seq).padStart(4, '0')}`;
+        while (existingSet.has(admissionNo)) {
+          seq += 1;
+          admissionNo = `ADM-${year}-${String(seq).padStart(4, '0')}`;
+        }
+
+        const admission = await tx.admission.create({
+          data: {
+            tenantId,
+            studentId,
+            feeStructureId: input.feeStructureId ?? null,
+            admissionNo,
+            status: 'ACTIVE',
+            startDate,
+            endDate,
+            discountAmount: input.discountAmount,
+            notes: input.notes?.trim() || null,
+          },
+          include: {
+            feeStructure: {
+              select: { id: true, name: true, durationType: true, baseAmount: true },
+            },
+          },
+        });
+
+        let booking = null;
+        if (assignSeat && input.seatId && input.shiftId) {
+          booking = await tx.booking.create({
+            data: {
+              tenantId,
+              seatId: input.seatId,
+              shiftId: input.shiftId,
+              studentId,
+              admissionId: admission.id,
+              status: 'BOOKED',
+              startDate,
+              endDate,
+              notes: input.notes?.trim() || null,
+            },
+          });
+        }
+
+        await tx.auditLog.create({
+          data: {
+            tenantId,
+            actorId: actor.userId,
+            actorRole: actor.role,
+            action: 'ADMISSION_CREATED',
+            entityType: 'Admission',
+            entityId: admission.id,
+            ipAddress: actor.ipAddress?.slice(0, 64),
+            metadata: {
+              studentId,
+              admissionNo: admission.admissionNo,
+              bookingId: booking?.id ?? null,
+            },
+          },
+        });
+
+        return {
+          admission: {
+            ...admission,
+            discountAmount: Number(admission.discountAmount),
+            feeStructure: admission.feeStructure
+              ? {
+                  ...admission.feeStructure,
+                  baseAmount: Number(admission.feeStructure.baseAmount),
+                }
+              : null,
+          },
+          booking,
+        };
+      },
+      { client: this.prisma },
+    );
+  }
+
+  async updateAdmission(
+    tenantId: string,
+    admissionId: string,
+    input: UpdateAdmissionInput,
+    actor: StudentsAttendanceActor,
+  ) {
+    return withTenantContext(
+      tenantId,
+      async (tx) => {
+        const existing = await tx.admission.findFirst({
+          where: { id: admissionId, tenantId },
+        });
+        if (!existing) {
+          throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Admission not found');
+        }
+
+        let nextEndDate: Date | null | undefined;
+        if (input.endDate === null) {
+          nextEndDate = null;
+        } else if (input.endDate !== undefined) {
+          nextEndDate = new Date(input.endDate);
+          if (Number.isNaN(nextEndDate.getTime())) {
+            throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Invalid end date');
+          }
+        }
+
+        const updated = await tx.admission.update({
+          where: { id: admissionId },
+          data: {
+            ...(input.status !== undefined ? { status: input.status } : {}),
+            ...(nextEndDate !== undefined ? { endDate: nextEndDate } : {}),
+            ...(input.discountAmount !== undefined
+              ? { discountAmount: input.discountAmount }
+              : {}),
+            ...(input.notes !== undefined ? { notes: input.notes?.trim() || null } : {}),
+          },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            tenantId,
+            actorId: actor.userId,
+            actorRole: actor.role,
+            action: 'ADMISSION_UPDATED',
+            entityType: 'Admission',
+            entityId: admissionId,
+            ipAddress: actor.ipAddress?.slice(0, 64),
+            metadata: { status: updated.status },
+          },
+        });
+
+        return {
+          ...updated,
+          discountAmount: Number(updated.discountAmount),
+        };
+      },
+      { client: this.prisma },
+    );
+  }
+
+  async getAttendance(tenantId: string, query: GetAttendanceQuery, readOnly: boolean) {
+    return withTenantContext(
+      tenantId,
+      async (tx) => {
+        const { date, iso } = parseUtcDateOnly(query.date);
+
+        const [students, shifts, bookings, attendanceRows] = await Promise.all([
+          tx.student.findMany({
+            where: { tenantId },
+            orderBy: { fullName: 'asc' },
+          }),
+          tx.shift.findMany({
+            where: { tenantId, isActive: true },
+            orderBy: [{ sortOrder: 'asc' }, { startTime: 'asc' }],
+          }),
+          tx.booking.findMany({
+            where: { tenantId, status: { in: ['BOOKED', 'RESERVED'] } },
+            include: {
+              seat: { select: { id: true, seatNumber: true } },
+              shift: { select: { id: true, name: true, shortLabel: true } },
+            },
+          }),
+          tx.attendance.findMany({
+            where: {
+              tenantId,
+              date,
+              ...(query.shiftId ? { shiftId: query.shiftId } : {}),
+            },
+          }),
+        ]);
+
+        const bookingsByStudent = new Map<
+          string,
+          Array<{ seatNumber: number | null; shiftId: string; shiftShortLabel: string }>
+        >();
+        for (const b of bookings) {
+          if (!isBookingCurrentlyActive(b)) continue;
+          const list = bookingsByStudent.get(b.studentId) ?? [];
+          list.push({
+            seatNumber: b.seat?.seatNumber ?? null,
+            shiftId: b.shiftId,
+            shiftShortLabel: b.shift?.shortLabel ?? '',
+          });
+          bookingsByStudent.set(b.studentId, list);
+        }
+
+        const attendanceByStudent = new Map<string, (typeof attendanceRows)[number]>();
+        for (const row of attendanceRows) {
+          const matchesShift = query.shiftId ? row.shiftId === query.shiftId : row.shiftId === null;
+          if (matchesShift || !attendanceByStudent.has(row.studentId)) {
+            attendanceByStudent.set(row.studentId, row);
+          }
+        }
+
+        const rows = students
+          .filter((s) => s.isActive || attendanceByStudent.has(s.id))
+          .filter((s) => {
+            if (!query.search) return true;
+            const q = query.search.toLowerCase();
+            return (
+              s.fullName.toLowerCase().includes(q) ||
+              s.mobile.toLowerCase().includes(q)
+            );
+          })
+          .map((student) => {
+            const record = attendanceByStudent.get(student.id) ?? null;
+            const studentBookings = bookingsByStudent.get(student.id) ?? [];
+            const assignedOnShift = query.shiftId
+              ? studentBookings.some((b) => b.shiftId === query.shiftId)
+              : studentBookings.length > 0;
+
+            return {
+              studentId: student.id,
+              fullName: student.fullName,
+              mobile: student.mobile,
+              photoUrl: student.photoUrl,
+              activeBookings: studentBookings,
+              assignedOnShift,
+              attendance: record
+                ? {
+                    id: record.id,
+                    status: record.status,
+                    shiftId: record.shiftId,
+                    checkInAt: record.checkInAt,
+                    checkOutAt: record.checkOutAt,
+                    notes: record.notes,
+                  }
+                : null,
+            };
+          });
+
+        const stats = {
+          present: rows.filter((r) => r.attendance?.status === 'PRESENT').length,
+          absent: rows.filter((r) => r.attendance?.status === 'ABSENT').length,
+          late: rows.filter((r) => r.attendance?.status === 'LATE').length,
+          unmarked: rows.filter((r) => !r.attendance).length,
+          total: rows.length,
+        };
+
+        return {
+          date: iso,
+          shiftId: query.shiftId ?? null,
+          shifts,
+          rows,
+          stats,
+        };
+      },
+      { readOnly, client: this.prisma },
+    );
+  }
+
+  async markAttendance(
+    tenantId: string,
+    input: MarkAttendanceInput,
+    actor: StudentsAttendanceActor,
+  ) {
+    return withTenantContext(
+      tenantId,
+      async (tx) => {
+        const { date, iso } = parseUtcDateOnly(input.date);
+        const shiftId = input.shiftId ?? null;
+
+        if (shiftId) {
+          const shift = await tx.shift.findFirst({
+            where: { id: shiftId, tenantId },
+            select: { id: true },
+          });
+          if (!shift) {
+            throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Shift not found');
+          }
+        }
+
+        const studentIds = Array.from(new Set(input.records.map((r) => r.studentId)));
+        const validStudents = await tx.student.findMany({
+          where: { tenantId, id: { in: studentIds } },
+          select: { id: true },
+        });
+        if (validStudents.length !== studentIds.length) {
+          throw new AppError(404, ERROR_CODES.NOT_FOUND, 'One or more students not found');
+        }
+
+        const now = new Date();
+        const saved = [];
+
+        for (const item of input.records) {
+          const existing = await tx.attendance.findFirst({
+            where: {
+              tenantId,
+              studentId: item.studentId,
+              shiftId,
+              date,
+            },
+          });
+
+          if (existing) {
+            const updated = await tx.attendance.update({
+              where: { id: existing.id },
+              data: {
+                status: item.status,
+                notes: item.notes?.trim() || null,
+                checkInAt:
+                  item.status === 'ABSENT'
+                    ? null
+                    : (existing.checkInAt ?? now),
+              },
+            });
+            saved.push(updated);
+          } else {
+            const created = await tx.attendance.create({
+              data: {
+                tenantId,
+                studentId: item.studentId,
+                shiftId,
+                date,
+                status: item.status,
+                checkInAt: item.status === 'ABSENT' ? null : now,
+                notes: item.notes?.trim() || null,
+              },
+            });
+            saved.push(created);
+          }
+        }
+
+        await tx.auditLog.create({
+          data: {
+            tenantId,
+            actorId: actor.userId,
+            actorRole: actor.role,
+            action: 'ATTENDANCE_MARKED',
+            entityType: 'Attendance',
+            entityId: shiftId ?? studentIds[0],
+            ipAddress: actor.ipAddress?.slice(0, 64),
+            metadata: { date: iso, shiftId, count: saved.length },
+          },
+        });
+
+        return { count: saved.length, records: saved };
+      },
+      { client: this.prisma },
+    );
+  }
+
+  async checkInOut(
+    tenantId: string,
+    input: CheckInOutAttendanceInput,
+    actor: StudentsAttendanceActor,
+  ) {
+    return withTenantContext(
+      tenantId,
+      async (tx) => {
+        const { date, iso } = parseUtcDateOnly(input.date);
+        const shiftId = input.shiftId ?? null;
+
+        const student = await tx.student.findFirst({
+          where: { id: input.studentId, tenantId },
+          select: { id: true, fullName: true },
+        });
+        if (!student) {
+          throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Student not found');
+        }
+
+        if (shiftId) {
+          const shift = await tx.shift.findFirst({
+            where: { id: shiftId, tenantId },
+            select: { id: true },
+          });
+          if (!shift) {
+            throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Shift not found');
+          }
+        }
+
+        const existing = await tx.attendance.findFirst({
+          where: {
+            tenantId,
+            studentId: input.studentId,
+            shiftId,
+            date,
+          },
+        });
+
+        const now = new Date();
+        let record;
+
+        if (input.action === 'CHECK_IN') {
+          if (existing) {
+            record = await tx.attendance.update({
+              where: { id: existing.id },
+              data: {
+                status: existing.status === 'ABSENT' ? 'PRESENT' : existing.status,
+                checkInAt: existing.checkInAt ?? now,
+              },
+            });
+          } else {
+            record = await tx.attendance.create({
+              data: {
+                tenantId,
+                studentId: input.studentId,
+                shiftId,
+                date,
+                status: 'PRESENT',
+                checkInAt: now,
+              },
+            });
+          }
+        } else {
+          if (!existing || !existing.checkInAt) {
+            throw new AppError(
+              400,
+              ERROR_CODES.VALIDATION_ERROR,
+              'Student must be checked in before checking out.',
+            );
+          }
+          record = await tx.attendance.update({
+            where: { id: existing.id },
+            data: { checkOutAt: now },
+          });
+        }
+
+        await tx.auditLog.create({
+          data: {
+            tenantId,
+            actorId: actor.userId,
+            actorRole: actor.role,
+            action:
+              input.action === 'CHECK_IN' ? 'ATTENDANCE_CHECK_IN' : 'ATTENDANCE_CHECK_OUT',
+            entityType: 'Attendance',
+            entityId: record.id,
+            ipAddress: actor.ipAddress?.slice(0, 64),
+            metadata: { studentId: input.studentId, date: iso, shiftId },
+          },
+        });
+
+        return record;
+      },
+      { client: this.prisma },
+    );
+  }
+
+  async getAttendanceSummary(
+    tenantId: string,
+    query: AttendanceSummaryQuery,
+    readOnly: boolean,
+  ) {
+    return withTenantContext(
+      tenantId,
+      async (tx) => {
+        const month = query.month ?? new Date().toISOString().slice(0, 7);
+        const [yearStr, monthStr] = month.split('-');
+        const yearNum = Number(yearStr);
+        const monthNum = Number(monthStr);
+        const startDate = new Date(Date.UTC(yearNum, monthNum - 1, 1));
+        const endDate = new Date(Date.UTC(yearNum, monthNum, 1));
+
+        const [students, records] = await Promise.all([
+          tx.student.findMany({
+            where: { tenantId, isActive: true },
+            orderBy: { fullName: 'asc' },
+            select: { id: true, fullName: true, mobile: true },
+          }),
+          tx.attendance.findMany({
+            where: {
+              tenantId,
+              date: { gte: startDate, lt: endDate },
+              ...(query.shiftId ? { shiftId: query.shiftId } : {}),
+            },
+          }),
+        ]);
+
+        const byStudent = new Map<
+          string,
+          { present: number; absent: number; late: number }
+        >();
+        for (const r of records) {
+          const agg = byStudent.get(r.studentId) ?? {
+            present: 0,
+            absent: 0,
+            late: 0,
+          };
+          if (r.status === 'PRESENT') agg.present += 1;
+          else if (r.status === 'ABSENT') agg.absent += 1;
+          else if (r.status === 'LATE') agg.late += 1;
+          byStudent.set(r.studentId, agg);
+        }
+
+        const studentsSummary = students.map((st) => {
+          const counts = byStudent.get(st.id) ?? { present: 0, absent: 0, late: 0 };
+          const totalMarked = counts.present + counts.absent + counts.late;
+          const attendancePercent =
+            totalMarked > 0
+              ? Math.round(((counts.present + counts.late) / totalMarked) * 100)
+              : 0;
+          return {
+            studentId: st.id,
+            fullName: st.fullName,
+            mobile: st.mobile,
+            ...counts,
+            totalMarked,
+            attendancePercent,
+          };
+        });
+
+        return {
+          month,
+          shiftId: query.shiftId ?? null,
+          students: studentsSummary,
+        };
+      },
+      { readOnly, client: this.prisma },
+    );
+  }
+}

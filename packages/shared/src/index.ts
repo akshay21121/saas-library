@@ -6,4 +6,5 @@ export * from './schemas/owner.js';
 export * from './schemas/floorPlan.js';
 export * from './schemas/seatBooking.js';
 export * from './schemas/shiftsFees.js';
+export * from './schemas/studentsAttendance.js';
 export * from './domain/host.js';
