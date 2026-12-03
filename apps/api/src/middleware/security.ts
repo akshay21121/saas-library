@@ -32,6 +32,7 @@ export function createSecurityMiddleware(env: AppEnv) {
         if (
           classification.kind === 'TENANT_SUBDOMAIN' ||
           classification.kind === 'SAAS_MAIN' ||
+          classification.kind === 'CUSTOM_DOMAIN' ||
           (env.NODE_ENV !== 'production' && classification.kind === 'LOCAL_DEV')
         ) {
           callback(null, true);

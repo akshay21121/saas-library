@@ -57,7 +57,7 @@ export function createApp(
   app.use(createHostResolverMiddleware(env.MAIN_SAAS_DOMAIN));
 
   app.use('/api/v1/health', createHealthRouter(env));
-  app.use('/api/v1/auth', createAuthRouter(env, prisma));
+  app.use('/api/v1/auth', createAuthRouter(env, prisma, emailService));
   app.use('/api/v1/admin', createAdminRouter(env, prisma, emailService));
   app.use(
     '/api/v1/owner',

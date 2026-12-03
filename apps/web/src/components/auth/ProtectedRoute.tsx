@@ -9,12 +9,14 @@ import { useAuthStore } from '@/store/authStore';
 interface ProtectedRouteProps {
   allowedRole: AppRole;
   allowInspection?: boolean;
+  unauthenticatedFallback?: ReactNode;
   children: ReactNode;
 }
 
 export function ProtectedRoute({
   allowedRole,
   allowInspection = false,
+  unauthenticatedFallback,
   children,
 }: ProtectedRouteProps) {
   const navigate = useNavigate();
@@ -38,6 +40,9 @@ export function ProtectedRoute({
   }
 
   if (!user) {
+    if (unauthenticatedFallback) {
+      return <>{unauthenticatedFallback}</>;
+    }
     return <Navigate to="/login" replace />;
   }
 

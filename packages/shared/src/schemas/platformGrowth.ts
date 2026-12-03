@@ -19,6 +19,8 @@ export const upsertCmsPageSchema = z.object({
     .min(1)
     .max(120),
   title: z.string().trim().min(2).max(160),
+  pageType: z.enum(['HOME_CONFIG', 'SECTION', 'CUSTOM_PAGE']).default('CUSTOM_PAGE'),
+  sortOrder: z.coerce.number().int().min(0).max(500).default(0),
   content: z.record(z.unknown()).default({}),
   seoTitle: z.string().trim().max(160).nullable().optional(),
   seoDesc: z.string().trim().max(500).nullable().optional(),
@@ -53,10 +55,12 @@ export const createEnquirySchema = z.object({
   libraryName: z.string().trim().min(2, 'Library name is required').max(160),
   mobile: z.string().trim().min(7, 'Valid mobile is required').max(30),
   email: z.string().trim().email('Valid email is required'),
+  state: z.string().trim().max(80).optional(),
   city: z.string().trim().min(2, 'City is required').max(80),
   country: z.string().trim().min(2).max(80).default('India'),
   seatCount: z.coerce.number().int().min(1).max(10000).default(50),
   message: z.string().trim().max(2000).optional(),
+  honeypot: z.string().max(0, 'Invalid submission').optional(),
 });
 
 export const listEnquiriesQuerySchema = z.object({

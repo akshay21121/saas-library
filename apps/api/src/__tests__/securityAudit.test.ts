@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../app.js';
 import { loadEnv } from '../config/env.js';
 import { hashPassword } from '../modules/auth/password.js';
+import { signAccessToken } from '../modules/auth/tokens.js';
 import { LocalTenantFileStorage } from '../utils/uploads.js';
 
 const testEnv = loadEnv({
@@ -81,6 +82,7 @@ function createSecurityAuditPrisma() {
     } as unknown as PrismaClient,
     tenants,
     users,
+    sessions,
     shifts,
   };
 }
@@ -120,12 +122,35 @@ describe('Phase 15 Security & Isolation Audit', () => {
       isActive: true,
     });
 
-    ownerAToken = (
-      await request(app).post('/api/v1/auth/login').send({ email: 'a@apex.com', password: 'PassA123!' })
-    ).body.accessToken;
-    adminToken = (
-      await request(app).post('/api/v1/auth/login').send({ email: 'admin@librarypilot.in', password: 'AdminPass123!' })
-    ).body.accessToken;
+    const ownerASid = randomUUID();
+    db.sessions.set(ownerASid, {
+      id: ownerASid,
+      userId: 'u-a',
+      tokenFamily: randomUUID(),
+      refreshTokenHash: ownerASid,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      revokedAt: null,
+      replacedById: null,
+    });
+    ownerAToken = await signAccessToken(
+      { sub: 'u-a', role: 'LIBRARY_OWNER', tenantId: tenantA, sid: ownerASid },
+      testEnv,
+    );
+
+    const adminSid = randomUUID();
+    db.sessions.set(adminSid, {
+      id: adminSid,
+      userId: 'u-admin',
+      tokenFamily: randomUUID(),
+      refreshTokenHash: adminSid,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      revokedAt: null,
+      replacedById: null,
+    });
+    adminToken = await signAccessToken(
+      { sub: 'u-admin', role: 'SUPREME_ADMIN', tenantId: null, sid: adminSid },
+      testEnv,
+    );
   });
 
   it('ignores client-supplied tenantId overrides and blocks cross-role & path-traversal access', async () => {

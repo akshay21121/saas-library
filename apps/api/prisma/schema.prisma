@@ -204,10 +204,12 @@ model Tenant {
   websiteSections     WebsiteSection[]
   websiteSliders      WebsiteSlider[]
   websiteOffers       WebsiteOffer[]
-  websiteFaqs         WebsiteFaq[]
-  websiteGallery      WebsiteGalleryItem[]
-  websiteTestimonials WebsiteTestimonial[]
-  emailLogs           EmailLog[]
+  websiteFaqs          WebsiteFaq[]
+  websiteGallery       WebsiteGalleryItem[]
+  websiteTestimonials  WebsiteTestimonial[]
+  websiteAnnouncements WebsiteAnnouncement[]
+  loginOtpChallenges   LoginOtpChallenge[]
+  emailLogs            EmailLog[]
   whatsappLogs        WhatsappLog[]
   notifications       Notification[]
   auditLogs           AuditLog[]
@@ -231,10 +233,11 @@ model User {
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
 
-  tenant        Tenant?        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  sessions      AuthSession[]
-  accountTokens AccountToken[]
-  auditLogs     AuditLog[]
+  tenant             Tenant?             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sessions           AuthSession[]
+  accountTokens      AccountToken[]
+  loginOtpChallenges LoginOtpChallenge[]
+  auditLogs          AuditLog[]
   notifications Notification[]
   enquiryNotes  EnquiryNote[]
 
@@ -276,6 +279,33 @@ model AccountToken {
 
   @@index([userId, type])
   @@map("account_tokens")
+}
+
+model LoginOtpChallenge {
+  id                 String    @id @default(uuid()) @db.Uuid
+  userId             String    @map("user_id") @db.Uuid
+  tenantId           String?   @map("tenant_id") @db.Uuid
+  role               AppRole
+  challengeTokenHash String    @unique @map("challenge_token_hash") @db.VarChar(128)
+  otpHash            String    @map("otp_hash") @db.VarChar(128)
+  attempts           Int       @default(0)
+  maxAttempts        Int       @default(5) @map("max_attempts")
+  resendCount        Int       @default(0) @map("resend_count")
+  lastSentAt         DateTime  @default(now()) @map("last_sent_at")
+  expiresAt          DateTime  @map("expires_at")
+  usedAt             DateTime? @map("used_at")
+  invalidatedAt      DateTime? @map("invalidated_at")
+  hostname           String?   @db.VarChar(255)
+  ipAddress          String?   @map("ip_address") @db.VarChar(64)
+  userAgent          String?   @map("user_agent") @db.VarChar(512)
+  createdAt          DateTime  @default(now()) @map("created_at")
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([expiresAt])
+  @@map("login_otp_challenges")
 }
 
 model Branch {
@@ -810,6 +840,7 @@ model WebsiteSetting {
   whatsappNumber String?   @map("whatsapp_number") @db.VarChar(30)
   seoTitle       String?   @map("seo_title") @db.VarChar(160)
   seoDescription String?   @map("seo_description") @db.Text
+  socialImageUrl String?   @map("social_image_url") @db.VarChar(512)
   isPublished    Boolean   @default(false) @map("is_published")
   publishedAt    DateTime? @map("published_at")
   createdAt      DateTime  @default(now()) @map("created_at")
@@ -941,6 +972,22 @@ model WebsiteTestimonial {
   @@map("website_testimonials")
 }
 
+model WebsiteAnnouncement {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  title     String   @db.VarChar(160)
+  body      String   @db.Text
+  badgeText String?  @map("badge_text") @db.VarChar(40)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, isActive])
+  @@map("website_announcements")
+}
+
 // ============================================================================
 // MAIN SAAS CMS, ENQUIRIES, LOGS & AUDIT
 // ============================================================================
@@ -949,6 +996,8 @@ model SaasCmsPage {
   id          String   @id @default(uuid()) @db.Uuid
   slug        String   @unique @db.VarChar(120)
   title       String   @db.VarChar(160)
+  pageType    String   @default("CUSTOM_PAGE") @map("page_type") @db.VarChar(40)
+  sortOrder   Int      @default(0) @map("sort_order")
   content     Json     @default("{}")
   seoTitle    String?  @map("seo_title") @db.VarChar(160)
   seoDesc     String?  @map("seo_desc") @db.Text
@@ -975,24 +1024,28 @@ model SaasBlogPost {
 }
 
 model Enquiry {
-  id           String     @id @default(uuid()) @db.Uuid
-  ownerName    String     @map("owner_name") @db.VarChar(120)
-  libraryName  String     @map("library_name") @db.VarChar(160)
-  mobile       String     @db.VarChar(30)
-  email        String     @db.VarChar(255)
-  city         String     @db.VarChar(80)
-  country      String     @db.VarChar(80)
-  seatCount    Int        @map("seat_count")
-  message      String?    @db.Text
-  status       LeadStatus @default(NEW)
-  followUpDate DateTime?  @map("follow_up_date")
-  createdAt    DateTime   @default(now()) @map("created_at")
-  updatedAt    DateTime   @updatedAt @map("updated_at")
+  id              String     @id @default(uuid()) @db.Uuid
+  referenceNumber String     @unique @map("reference_number") @db.VarChar(40)
+  ownerName       String     @map("owner_name") @db.VarChar(120)
+  libraryName     String     @map("library_name") @db.VarChar(160)
+  mobile          String     @db.VarChar(30)
+  email           String     @db.VarChar(255)
+  state           String?    @db.VarChar(80)
+  city            String     @db.VarChar(80)
+  country         String     @db.VarChar(80)
+  seatCount       Int        @map("seat_count")
+  message         String?    @db.Text
+  status          LeadStatus @default(NEW)
+  followUpDate    DateTime?  @map("follow_up_date")
+  createdAt       DateTime   @default(now()) @map("created_at")
+  updatedAt       DateTime   @updatedAt @map("updated_at")
 
   notes EnquiryNote[]
 
   @@index([status])
   @@index([createdAt])
+  @@index([email, createdAt])
+  @@index([mobile, createdAt])
   @@map("enquiries")
 }
 

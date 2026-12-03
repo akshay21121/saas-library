@@ -6,6 +6,7 @@ import { createApp } from '../app.js';
 import { loadEnv } from '../config/env.js';
 import type { EmailMessage, EmailTransport } from '../modules/email/email.service.js';
 import { hashPassword } from '../modules/auth/password.js';
+import { signAccessToken } from '../modules/auth/tokens.js';
 
 const testEnv = loadEnv({
   NODE_ENV: 'test',
@@ -343,10 +344,20 @@ describe('Phase 4 Supreme Admin Library Provisioning & Email Delivery', () => {
       activatedAt: new Date(),
     });
 
-    const loginRes = await request(app)
-      .post('/api/v1/auth/login')
-      .send({ email: 'admin@library.masterdesk.in', password: 'AdminPass123' });
-    adminToken = loginRes.body.accessToken as string;
+    const adminSid = randomUUID();
+    db.sessions.set(adminSid, {
+      id: adminSid,
+      userId: adminId,
+      tokenFamily: randomUUID(),
+      refreshTokenHash: adminSid,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      revokedAt: null,
+      replacedById: null,
+    });
+    adminToken = await signAccessToken(
+      { sub: adminId, role: 'SUPREME_ADMIN', tenantId: null, sid: adminSid },
+      testEnv,
+    );
   });
 
   it('rejects reserved subdomain slugs and validates available slugs', async () => {

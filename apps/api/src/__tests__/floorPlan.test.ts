@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../app.js';
 import { loadEnv } from '../config/env.js';
 import { hashPassword } from '../modules/auth/password.js';
+import { signAccessToken } from '../modules/auth/tokens.js';
 import { LocalTenantFileStorage } from '../utils/uploads.js';
 
 const testEnv = loadEnv({
@@ -276,6 +277,7 @@ function createInMemoryFloorPlanPrisma() {
     seats,
     shifts,
     bookings,
+    sessions,
     auditLogs,
   };
 }
@@ -358,17 +360,35 @@ describe('Phase 6 Visual Floor Plan Builder APIs', () => {
       activatedAt: new Date(),
     });
 
-    ownerToken = (
-      await request(app)
-        .post('/api/v1/auth/login')
-        .send({ email: 'owner@apex.com', password: 'OwnerPass123' })
-    ).body.accessToken;
+    const ownerSid = randomUUID();
+    db.sessions.set(ownerSid, {
+      id: ownerSid,
+      userId: ownerId,
+      tokenFamily: randomUUID(),
+      refreshTokenHash: ownerSid,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      revokedAt: null,
+      replacedById: null,
+    });
+    ownerToken = await signAccessToken(
+      { sub: ownerId, role: 'LIBRARY_OWNER', tenantId, sid: ownerSid },
+      testEnv,
+    );
 
-    adminToken = (
-      await request(app)
-        .post('/api/v1/auth/login')
-        .send({ email: 'admin@library.masterdesk.in', password: 'AdminPass123' })
-    ).body.accessToken;
+    const adminSid = randomUUID();
+    db.sessions.set(adminSid, {
+      id: adminSid,
+      userId: adminId,
+      tokenFamily: randomUUID(),
+      refreshTokenHash: adminSid,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      revokedAt: null,
+      replacedById: null,
+    });
+    adminToken = await signAccessToken(
+      { sub: adminId, role: 'SUPREME_ADMIN', tenantId: null, sid: adminSid },
+      testEnv,
+    );
   });
 
   it('creates sequential numeric bookable seats (1, 2, ...) and converts normal chairs without duplicate seat records', async () => {

@@ -21,16 +21,27 @@ export interface WebsiteWorkspaceDto {
     whatsappNumber: string | null;
     seoTitle: string | null;
     seoDescription: string | null;
+    socialImageUrl?: string | null;
     isPublished: boolean;
   } | null;
   sections: Array<{
     id: string;
     type: string;
     title: string | null;
+    content?: Record<string, unknown>;
     sortOrder: number;
     isEnabled: boolean;
   }>;
-  sliders: Array<{ id: string; title: string; subtitle: string | null; imageUrl: string }>;
+  sliders: Array<{
+    id: string;
+    title: string;
+    subtitle: string | null;
+    imageUrl: string;
+    ctaLabel?: string | null;
+    ctaUrl?: string | null;
+    sortOrder?: number;
+    isActive?: boolean;
+  }>;
   offers: Array<{
     id: string;
     title: string;
@@ -40,8 +51,16 @@ export interface WebsiteWorkspaceDto {
     expiresAt: string | null;
   }>;
   faqs: Array<{ id: string; question: string; answer: string }>;
-  gallery: Array<{ id: string; title: string | null; imageUrl: string }>;
+  gallery: Array<{ id: string; title: string | null; imageUrl: string; sortOrder?: number }>;
   testimonials: Array<{ id: string; author: string; role: string | null; quote: string; rating: number }>;
+  announcements?: Array<{
+    id: string;
+    title: string;
+    body: string;
+    badgeText: string | null;
+    isActive: boolean;
+    createdAt: string;
+  }>;
   tenantDomains: Array<{ id: string; hostname: string; isPrimary: boolean }>;
   customDomains: Array<{
     id: string;
@@ -81,6 +100,13 @@ export interface PublicTenantSiteDto {
   faqs: WebsiteWorkspaceDto['faqs'];
   gallery: WebsiteWorkspaceDto['gallery'];
   testimonials: WebsiteWorkspaceDto['testimonials'];
+  announcements?: WebsiteWorkspaceDto['announcements'];
+  stats?: {
+    totalSeats: number;
+    totalShifts: number;
+    activeMembersCount: number;
+    openSlotsAcrossShifts: number;
+  };
   pricing: Array<{
     id: string;
     name: string;
@@ -152,10 +178,19 @@ export interface OwnerSubscriptionReportsDto {
 export interface PublicSaasHomeDto {
   domain: string;
   supportEmail: string;
+  homeContent?: Record<string, any>;
+  seo?: {
+    title?: string;
+    description?: string;
+    socialImageUrl?: string | null;
+  };
+  featuredLibraries?: PublicDirectoryLibraryDto[];
   pages: Array<{
     id: string;
     slug: string;
     title: string;
+    pageType?: string;
+    sortOrder?: number;
     content: Record<string, unknown>;
     isPublished: boolean;
   }>;
@@ -199,10 +234,12 @@ export interface PublicDirectoryLibraryDto {
 
 export interface AdminEnquiryDto {
   id: string;
+  referenceNumber?: string;
   ownerName: string;
   libraryName: string;
   mobile: string;
   email: string;
+  state?: string | null;
   city: string;
   country: string;
   seatCount: number;
@@ -281,6 +318,121 @@ export async function deleteWebsiteFaqApi(id: string) {
   return apiRequest(`/owner/website/faqs/${id}`, { method: 'DELETE' });
 }
 
+export async function addWebsiteSliderApi(input: {
+  title: string;
+  subtitle?: string;
+  imageUrl: string;
+  ctaLabel?: string;
+  ctaUrl?: string;
+  sortOrder?: number;
+  isActive?: boolean;
+}) {
+  return apiRequest('/owner/website/sliders', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deleteWebsiteSliderApi(id: string) {
+  return apiRequest(`/owner/website/sliders/${id}`, { method: 'DELETE' });
+}
+
+export async function addWebsiteAnnouncementApi(input: {
+  title: string;
+  body: string;
+  badgeText?: string;
+  isActive?: boolean;
+}) {
+  return apiRequest('/owner/website/announcements', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deleteWebsiteAnnouncementApi(id: string) {
+  return apiRequest(`/owner/website/announcements/${id}`, { method: 'DELETE' });
+}
+
+export async function addWebsiteGalleryItemApi(input: {
+  title: string;
+  imageUrl: string;
+  sortOrder?: number;
+}) {
+  return apiRequest('/owner/website/gallery', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deleteWebsiteGalleryItemApi(id: string) {
+  return apiRequest(`/owner/website/gallery/${id}`, { method: 'DELETE' });
+}
+
+export async function addWebsiteTestimonialApi(input: {
+  author: string;
+  role?: string;
+  quote: string;
+  rating?: number;
+}) {
+  return apiRequest('/owner/website/testimonials', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deleteWebsiteTestimonialApi(id: string) {
+  return apiRequest(`/owner/website/testimonials/${id}`, { method: 'DELETE' });
+}
+
+export async function createWebsiteSectionApi(input: {
+  type: string;
+  title?: string;
+  content?: Record<string, unknown>;
+  sortOrder?: number;
+  isEnabled?: boolean;
+}) {
+  return apiRequest('/owner/website/sections', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateWebsiteSectionApi(
+  id: string,
+  input: {
+    type?: string;
+    title?: string | null;
+    content?: Record<string, unknown>;
+    sortOrder?: number;
+    isEnabled?: boolean;
+  },
+) {
+  return apiRequest(`/owner/website/sections/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deleteWebsiteSectionApi(id: string) {
+  return apiRequest(`/owner/website/sections/${id}`, { method: 'DELETE' });
+}
+
+export async function reorderWebsiteSectionsApi(sectionIds: string[]) {
+  return apiRequest('/owner/website/sections/reorder', {
+    method: 'POST',
+    body: JSON.stringify({ sectionIds }),
+  });
+}
+
+export async function uploadWebsiteMediaApi(file: File): Promise<{ imageUrl: string }> {
+  const formData = new FormData();
+  formData.append('file', file);
+  return apiRequest<{ imageUrl: string }>('/owner/website/media', {
+    method: 'POST',
+    body: formData,
+  });
+}
+
 export async function addCustomDomainApi(input: AddCustomDomainInput) {
   return apiRequest('/owner/domains', {
     method: 'POST',
@@ -346,7 +498,9 @@ export async function fetchPublicDirectoryApi(params: {
   );
 }
 
-export async function submitPublicEnquiryApi(input: CreateEnquiryInput) {
+export async function submitPublicEnquiryApi(
+  input: CreateEnquiryInput,
+): Promise<{ enquiry: AdminEnquiryDto & { referenceNumber?: string } }> {
   return apiRequest('/public/enquiries', {
     method: 'POST',
     body: JSON.stringify(input),
@@ -397,12 +551,46 @@ export async function sendAdminEnquiryEmailApi(
 }
 
 export async function fetchAdminCmsApi(): Promise<{
-  pages: Array<{ id: string; slug: string; title: string; isPublished: boolean; content: Record<string, unknown> }>;
-  posts: Array<{ id: string; slug: string; title: string; excerpt: string | null; body: string; isPublished: boolean }>;
+  pages: Array<{
+    id: string;
+    slug: string;
+    title: string;
+    pageType?: string;
+    sortOrder?: number;
+    isPublished: boolean;
+    content: Record<string, unknown>;
+  }>;
+  posts: Array<{
+    id: string;
+    slug: string;
+    title: string;
+    excerpt: string | null;
+    body: string;
+    isPublished: boolean;
+  }>;
 }> {
   const [pagesRes, postsRes] = await Promise.all([
-    apiRequest<{ pages: Array<{ id: string; slug: string; title: string; isPublished: boolean; content: Record<string, unknown> }> }>('/admin/cms/pages'),
-    apiRequest<{ posts: Array<{ id: string; slug: string; title: string; excerpt: string | null; body: string; isPublished: boolean }> }>('/admin/cms/blog'),
+    apiRequest<{
+      pages: Array<{
+        id: string;
+        slug: string;
+        title: string;
+        pageType?: string;
+        sortOrder?: number;
+        isPublished: boolean;
+        content: Record<string, unknown>;
+      }>;
+    }>('/admin/cms/pages'),
+    apiRequest<{
+      posts: Array<{
+        id: string;
+        slug: string;
+        title: string;
+        excerpt: string | null;
+        body: string;
+        isPublished: boolean;
+      }>;
+    }>('/admin/cms/blog'),
   ]);
   return { pages: pagesRes.pages, posts: postsRes.posts };
 }
@@ -410,6 +598,8 @@ export async function fetchAdminCmsApi(): Promise<{
 export async function upsertAdminCmsPageApi(input: {
   slug: string;
   title: string;
+  pageType?: string;
+  sortOrder?: number;
   content: Record<string, unknown>;
   isPublished: boolean;
 }) {
@@ -428,6 +618,22 @@ export async function createAdminBlogPostApi(input: {
 }) {
   return apiRequest('/admin/cms/blog', {
     method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateAdminBlogPostApi(
+  id: string,
+  input: {
+    slug?: string;
+    title?: string;
+    excerpt?: string | null;
+    body?: string;
+    isPublished?: boolean;
+  },
+) {
+  return apiRequest(`/admin/cms/blog/${id}`, {
+    method: 'PATCH',
     body: JSON.stringify(input),
   });
 }

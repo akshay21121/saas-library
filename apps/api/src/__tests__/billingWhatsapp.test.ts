@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../app.js';
 import { loadEnv } from '../config/env.js';
 import { hashPassword } from '../modules/auth/password.js';
+import { signAccessToken } from '../modules/auth/tokens.js';
 import type { WhatsappTransport } from '../modules/whatsapp/whatsapp.service.js';
 
 const testEnv = loadEnv({
@@ -268,6 +269,7 @@ function createInMemoryBillingPrisma() {
     prisma,
     tenants,
     users,
+    sessions,
     librarySettings,
     students,
     invoices,
@@ -350,17 +352,35 @@ describe('Phase 10 Billing, Receipts PDF, Expenses & Meta WhatsApp Cloud API', (
       isActive: true,
     });
 
-    ownerToken = (
-      await request(app)
-        .post('/api/v1/auth/login')
-        .send({ email: 'owner@apex.com', password: 'OwnerPass123!' })
-    ).body.accessToken;
+    const ownerSid = randomUUID();
+    db.sessions.set(ownerSid, {
+      id: ownerSid,
+      userId: ownerId,
+      tokenFamily: randomUUID(),
+      refreshTokenHash: ownerSid,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      revokedAt: null,
+      replacedById: null,
+    });
+    ownerToken = await signAccessToken(
+      { sub: ownerId, role: 'LIBRARY_OWNER', tenantId, sid: ownerSid },
+      testEnv,
+    );
 
-    adminToken = (
-      await request(app)
-        .post('/api/v1/auth/login')
-        .send({ email: 'supreme@librarypilot.in', password: 'AdminPass123!' })
-    ).body.accessToken;
+    const adminSid = randomUUID();
+    db.sessions.set(adminSid, {
+      id: adminSid,
+      userId: adminId,
+      tokenFamily: randomUUID(),
+      refreshTokenHash: adminSid,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      revokedAt: null,
+      replacedById: null,
+    });
+    adminToken = await signAccessToken(
+      { sub: adminId, role: 'SUPREME_ADMIN', tenantId: null, sid: adminSid },
+      testEnv,
+    );
   });
 
   it('creates invoice, records partial & full payments, issues receipt, and generates PDF documents', async () => {

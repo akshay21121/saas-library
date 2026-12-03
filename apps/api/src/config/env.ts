@@ -28,6 +28,7 @@ const envSchema = z
       .transform((v) => v === 'true'),
     SMTP_USER: z.string().trim().optional(),
     SMTP_PASS: z.string().optional(),
+    SMTP_PASSWORD: z.string().optional(),
     SMTP_FROM_NAME: z.string().trim().default('LibraryPilot'),
     SMTP_FROM_EMAIL: z.string().email().default('noreply@library.masterdesk.in'),
     SUPPORT_EMAIL: z.string().email().default('support@library.masterdesk.in'),
@@ -48,6 +49,7 @@ const envSchema = z
 
 export type AppEnv = z.infer<typeof envSchema> & {
   resolvedJwtSecret: string;
+  resolvedSmtpPassword: string | undefined;
 };
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
@@ -61,5 +63,6 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     resolvedJwtSecret:
       parsed.data.JWT_ACCESS_SECRET ??
       'dev-only-insecure-secret-change-in-production-librarypilot',
+    resolvedSmtpPassword: parsed.data.SMTP_PASSWORD ?? parsed.data.SMTP_PASS,
   };
 }

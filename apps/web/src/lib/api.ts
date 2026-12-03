@@ -5,7 +5,9 @@ import {
   type ForgotPasswordInput,
   type HealthResponse,
   type LoginInput,
+  type ResendLoginOtpInput,
   type ResetPasswordInput,
+  type VerifyLoginOtpInput,
 } from '@librarypilot/shared';
 import { useAuthStore } from '@/store/authStore';
 
@@ -23,9 +25,34 @@ export class ApiClientError extends Error {
   }
 }
 
-interface AuthResponsePayload {
+export interface AuthResponsePayload {
   accessToken: string;
   user: AuthUser;
+}
+
+export interface OtpChallengePayload {
+  otpRequired: true;
+  challengeToken: string;
+  maskedEmail: string;
+  expiresInSeconds: number;
+  resendCooldownSeconds: number;
+  role: string;
+  libraryName?: string | null;
+}
+
+export interface PublicAuthContextDto {
+  hostKind: string;
+  isMainDomain: boolean;
+  isTenantHost: boolean;
+  library: {
+    id: string;
+    name: string;
+    subdomainSlug: string;
+    logoUrl: string | null;
+    primaryColor: string;
+    accentColor: string;
+    tagline: string | null;
+  } | null;
 }
 
 let refreshPromise: Promise<AuthResponsePayload | null> | null = null;
@@ -120,8 +147,57 @@ export async function fetchApiHealth(): Promise<HealthResponse> {
   return healthResponseSchema.parse(json);
 }
 
-export async function loginApi(input: LoginInput): Promise<AuthResponsePayload> {
-  return apiRequest<AuthResponsePayload>('/auth/login', {
+export async function fetchPublicAuthContextApi(
+  slug?: string,
+): Promise<PublicAuthContextDto> {
+  const qs = slug ? `?slug=${encodeURIComponent(slug)}` : '';
+  return apiRequest<PublicAuthContextDto>(`/public/auth-context${qs}`, {
+    skipAuthRetry: true,
+  });
+}
+
+export async function loginApi(
+  input: LoginInput & { portal?: 'admin' | 'owner'; tenantSlug?: string },
+): Promise<OtpChallengePayload> {
+  return apiRequest<OtpChallengePayload>('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(input),
+    skipAuthRetry: true,
+  });
+}
+
+export async function adminLoginApi(input: LoginInput): Promise<OtpChallengePayload> {
+  return apiRequest<OtpChallengePayload>('/auth/admin/login', {
+    method: 'POST',
+    body: JSON.stringify(input),
+    skipAuthRetry: true,
+  });
+}
+
+export async function ownerLoginApi(
+  input: LoginInput & { tenantSlug?: string },
+): Promise<OtpChallengePayload> {
+  return apiRequest<OtpChallengePayload>('/auth/owner/login', {
+    method: 'POST',
+    body: JSON.stringify(input),
+    skipAuthRetry: true,
+  });
+}
+
+export async function verifyLoginOtpApi(
+  input: VerifyLoginOtpInput,
+): Promise<AuthResponsePayload> {
+  return apiRequest<AuthResponsePayload>('/auth/login/verify-otp', {
+    method: 'POST',
+    body: JSON.stringify(input),
+    skipAuthRetry: true,
+  });
+}
+
+export async function resendLoginOtpApi(
+  input: ResendLoginOtpInput,
+): Promise<OtpChallengePayload> {
+  return apiRequest<OtpChallengePayload>('/auth/login/resend-otp', {
     method: 'POST',
     body: JSON.stringify(input),
     skipAuthRetry: true,

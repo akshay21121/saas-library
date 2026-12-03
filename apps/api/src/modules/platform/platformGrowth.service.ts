@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
+import crypto from 'node:crypto';
 import {
   ERROR_CODES,
   type CreateBlogPostInput,
@@ -14,6 +15,7 @@ import { getPrismaClient } from '../../db/prisma.js';
 import { withPlatformContext, withTenantContext } from '../../db/tenantContext.js';
 import { AppError } from '../../utils/errors.js';
 import type { EmailService } from '../email/email.service.js';
+import { DEFAULT_SAAS_HOME_CONTENT } from './defaultSaasContent.js';
 
 export class PlatformGrowthService {
   constructor(
@@ -39,6 +41,8 @@ export class PlatformGrowthService {
         where: { slug: input.slug },
         update: {
           title: input.title,
+          pageType: input.pageType ?? 'CUSTOM_PAGE',
+          sortOrder: input.sortOrder ?? 0,
           content: input.content as Prisma.InputJsonValue,
           seoTitle: input.seoTitle ?? null,
           seoDesc: input.seoDesc ?? null,
@@ -47,6 +51,8 @@ export class PlatformGrowthService {
         create: {
           slug: input.slug,
           title: input.title,
+          pageType: input.pageType ?? 'CUSTOM_PAGE',
+          sortOrder: input.sortOrder ?? 0,
           content: input.content as Prisma.InputJsonValue,
           seoTitle: input.seoTitle ?? null,
           seoDesc: input.seoDesc ?? null,
@@ -165,11 +171,30 @@ export class PlatformGrowthService {
         }),
       ]);
 
+      const homePage = pages.find((p) => p.slug === 'home');
+      const homeContent =
+        homePage && typeof homePage.content === 'object' && homePage.content !== null
+          ? {
+              ...DEFAULT_SAAS_HOME_CONTENT,
+              ...(homePage.content as Record<string, unknown>),
+            }
+          : DEFAULT_SAAS_HOME_CONTENT;
+
+      const directory = await this.listPublicDirectory({});
+
       return {
         domain: this.env.MAIN_SAAS_DOMAIN,
         supportEmail: this.env.SUPPORT_EMAIL,
-        pages,
+        homeContent,
+        seo: {
+          title: homePage?.seoTitle ?? 'LibraryPilot — Multi-Tenant Study Library Management SaaS',
+          description:
+            homePage?.seoDesc ??
+            'Manage Seats, Students, Fees, Attendance and Your Own Library Website – All From One Powerful Platform.',
+        },
+        pages: pages.filter((p) => p.slug !== 'home'),
         posts,
+        featuredLibraries: directory.libraries.slice(0, 6),
         plans: plans.map((p) => ({
           id: p.id,
           name: p.name,
@@ -307,13 +332,49 @@ export class PlatformGrowthService {
   }
 
   async submitPublicEnquiry(input: CreateEnquiryInput) {
-    return withPlatformContext(async (tx) => {
+    if (input.honeypot && input.honeypot.trim().length > 0) {
+      throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Invalid submission rejected');
+    }
+
+    const result = await withPlatformContext(async (tx) => {
+      // Prevent repeated rapid duplicate submissions for same email/mobile within 2 minutes
+      const existingRecent = await tx.enquiry.findMany({
+        orderBy: { createdAt: 'desc' },
+      });
+      const twoMinsAgo = Date.now() - 2 * 60 * 1000;
+      const normalizedEmail = input.email.toLowerCase();
+      const normalizedMobile = input.mobile.replace(/[^\d+]/g, '');
+
+      const duplicate = existingRecent.find((e) => {
+        const createdMs = e.createdAt ? new Date(e.createdAt).getTime() : 0;
+        if (createdMs < twoMinsAgo) return false;
+        const eMobile = String(e.mobile ?? '').replace(/[^\d+]/g, '');
+        return (
+          String(e.email ?? '').toLowerCase() === normalizedEmail ||
+          (normalizedMobile.length >= 7 && eMobile === normalizedMobile)
+        );
+      });
+
+      if (duplicate) {
+        throw new AppError(
+          429,
+          ERROR_CODES.RATE_LIMITED,
+          `Your enquiry (${duplicate.referenceNumber ?? 'submitted'}) was recently received. Please wait a couple of minutes before submitting again.`,
+        );
+      }
+
+      const year = new Date().getUTCFullYear();
+      const randomPart = crypto.randomBytes(3).toString('hex').toUpperCase();
+      const referenceNumber = `ENQ-${year}-${randomPart}`;
+
       const enquiry = await tx.enquiry.create({
         data: {
+          referenceNumber,
           ownerName: input.ownerName,
           libraryName: input.libraryName,
           mobile: input.mobile,
-          email: input.email,
+          email: normalizedEmail,
+          state: input.state?.trim() || null,
           city: input.city,
           country: input.country,
           seatCount: input.seatCount,
@@ -324,20 +385,46 @@ export class PlatformGrowthService {
 
       const admins = await tx.user.findMany({
         where: { role: 'SUPREME_ADMIN', isActive: true },
-        select: { id: true },
+        select: { id: true, email: true },
       });
       for (const admin of admins) {
         await tx.notification.create({
           data: {
             userId: admin.id,
-            title: `New Demo Enquiry: ${enquiry.libraryName}`,
-            body: `${enquiry.ownerName} (${enquiry.city}, ${enquiry.seatCount} seats) requested a demo.`,
+            title: `New Enquiry [${referenceNumber}]: ${enquiry.libraryName}`,
+            body: `${enquiry.ownerName} (${enquiry.city}${enquiry.state ? `, ${enquiry.state}` : ''}, ${enquiry.seatCount} seats) requested contact.`,
           },
         });
       }
 
-      return enquiry;
+      return {
+        enquiry,
+        adminEmails: admins.map((a) => a.email).filter(Boolean),
+      };
     }, this.prisma);
+
+    // Best-effort email alert to active Supreme Admins (non-blocking if SMTP unconfigured)
+    if (typeof this.emailService.sendAdminNewEnquiryEmail === 'function') {
+      for (const adminEmail of result.adminEmails) {
+        await this.emailService
+          .sendAdminNewEnquiryEmail({
+            to: adminEmail,
+            referenceNumber: result.enquiry.referenceNumber,
+            ownerName: result.enquiry.ownerName,
+            libraryName: result.enquiry.libraryName,
+            email: result.enquiry.email,
+            mobile: result.enquiry.mobile,
+            country: result.enquiry.country,
+            state: result.enquiry.state,
+            city: result.enquiry.city,
+            seatCount: result.enquiry.seatCount,
+            message: result.enquiry.message,
+          })
+          .catch(() => undefined);
+      }
+    }
+
+    return result.enquiry;
   }
 
   async listEnquiries(filters: { status?: string; search?: string }) {
@@ -357,9 +444,11 @@ export class PlatformGrowthService {
         if (filters.search) {
           const q = filters.search.toLowerCase();
           const hit =
+            (e.referenceNumber ?? '').toLowerCase().includes(q) ||
             e.libraryName.toLowerCase().includes(q) ||
             e.ownerName.toLowerCase().includes(q) ||
             e.city.toLowerCase().includes(q) ||
+            (e.state ?? '').toLowerCase().includes(q) ||
             e.email.toLowerCase().includes(q);
           if (!hit) return false;
         }

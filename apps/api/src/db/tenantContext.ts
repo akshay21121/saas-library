@@ -36,10 +36,17 @@ export const STRICT_TENANT_TABLES = [
   'website_faqs',
   'website_gallery',
   'website_testimonials',
+  'website_announcements',
   'whatsapp_logs',
 ] as const;
 
-export const MIXED_TENANT_TABLES = ['users', 'email_logs', 'notifications', 'audit_logs'] as const;
+export const MIXED_TENANT_TABLES = [
+  'users',
+  'login_otp_challenges',
+  'email_logs',
+  'notifications',
+  'audit_logs',
+] as const;
 
 export interface TenantContextOptions {
   readOnly?: boolean;

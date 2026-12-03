@@ -1,7 +1,7 @@
 import type { LeadStatus } from '@librarypilot/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Mail, MessageSquarePlus, TrendingUp } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -13,6 +13,7 @@ import {
   fetchAdminEnquiriesApi,
   fetchAdminRevenueAnalyticsApi,
   sendAdminEnquiryEmailApi,
+  updateAdminBlogPostApi,
   updateAdminEnquiryApi,
   upsertAdminCmsPageApi,
 } from '@/lib/platformGrowthApi';
@@ -38,8 +39,15 @@ export function AdminLeadsPanel() {
   });
 
   const updateLeadMutation = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: LeadStatus }) =>
-      updateAdminEnquiryApi(id, { status }),
+    mutationFn: ({
+      id,
+      status,
+      followUpDate,
+    }: {
+      id: string;
+      status?: LeadStatus;
+      followUpDate?: string | null;
+    }) => updateAdminEnquiryApi(id, { status, followUpDate }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['admin-enquiries'] }),
   });
 
@@ -105,16 +113,34 @@ export function AdminLeadsPanel() {
               <CardContent className="space-y-3 pt-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <h3 className="font-semibold">{enq.libraryName}</h3>
+                      {enq.referenceNumber && (
+                        <Badge variant="secondary">{enq.referenceNumber}</Badge>
+                      )}
                       <Badge variant="outline">{enq.status}</Badge>
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      {enq.ownerName} • {enq.mobile} • {enq.email} • {enq.city},{' '}
-                      {enq.country} ({enq.seatCount} seats)
+                      {enq.ownerName} • {enq.mobile} • {enq.email} • {enq.city}
+                      {enq.state ? `, ${enq.state}` : ''}, {enq.country} ({enq.seatCount} seats)
                     </p>
+                    {enq.message && (
+                      <p className="mt-1 text-xs text-slate-600">{enq.message}</p>
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="date"
+                      aria-label="Follow-up date"
+                      className="h-8 rounded border bg-background px-2 text-xs"
+                      value={enq.followUpDate ? enq.followUpDate.slice(0, 10) : ''}
+                      onChange={(e) =>
+                        updateLeadMutation.mutate({
+                          id: enq.id,
+                          followUpDate: e.target.value ? new Date(e.target.value).toISOString() : null,
+                        })
+                      }
+                    />
                     <select
                       className="h-8 rounded border bg-background px-2 text-xs"
                       value={enq.status}
@@ -195,6 +221,24 @@ export function AdminCmsPanel() {
   const [slug, setSlug] = useState('about-us');
   const [title, setTitle] = useState('About LibraryPilot');
   const [summary, setSummary] = useState('');
+  const [pagePublished, setPagePublished] = useState(true);
+  const [homeTitle, setHomeTitle] = useState('LibraryPilot — Study Library SaaS');
+  const [heroHeadline, setHeroHeadline] = useState(
+    'Run Every Seat, Shift, Fee & Library Website From One Unified SaaS Platform',
+  );
+  const [heroSubheadline, setHeroSubheadline] = useState(
+    'Visual floor plans, multi-shift seat bookings, automated fee receipts, WhatsApp reminders, and a custom public portal.',
+  );
+  const [aboutTitle, setAboutTitle] = useState('Built for Serious Study Library Operators');
+  const [aboutDescription, setAboutDescription] = useState('');
+  const [seoTitle, setSeoTitle] = useState(
+    'LibraryPilot — Multi-Tenant Study Library Management SaaS',
+  );
+  const [seoDescription, setSeoDescription] = useState('');
+  const [contactEmail, setContactEmail] = useState('support@library.masterdesk.in');
+  const [contactPhone, setContactPhone] = useState('');
+  const [homePublished, setHomePublished] = useState(true);
+  const [cmsFeedback, setCmsFeedback] = useState<string | null>(null);
   const [blogSlug, setBlogSlug] = useState('');
   const [blogTitle, setBlogTitle] = useState('');
   const [blogBody, setBlogBody] = useState('');
@@ -204,15 +248,76 @@ export function AdminCmsPanel() {
     queryFn: fetchAdminCmsApi,
   });
 
+  useEffect(() => {
+    const homePage = (cmsQuery.data?.pages ?? []).find((p) => p.slug === 'home');
+    if (!homePage) return;
+    const c = (homePage.content ?? {}) as Record<string, any>;
+    setHomeTitle(homePage.title);
+    setHomePublished(homePage.isPublished);
+    if (c.hero?.headline) setHeroHeadline(String(c.hero.headline));
+    if (c.hero?.subheadline) setHeroSubheadline(String(c.hero.subheadline));
+    if (c.about?.title) setAboutTitle(String(c.about.title));
+    if (c.about?.description) setAboutDescription(String(c.about.description));
+    if (c.seo?.title) setSeoTitle(String(c.seo.title));
+    if (c.seo?.description) setSeoDescription(String(c.seo.description));
+    if (c.contact?.email) setContactEmail(String(c.contact.email));
+    if (c.contact?.phone) setContactPhone(String(c.contact.phone));
+  }, [cmsQuery.data?.pages]);
+
+  const saveHomeMutation = useMutation({
+    mutationFn: () => {
+      const existingHome = (cmsQuery.data?.pages ?? []).find((p) => p.slug === 'home');
+      const existingContent = (existingHome?.content ?? {}) as Record<string, any>;
+      return upsertAdminCmsPageApi({
+        slug: 'home',
+        title: homeTitle,
+        pageType: 'HOME_CONFIG',
+        sortOrder: 0,
+        isPublished: homePublished,
+        content: {
+          ...existingContent,
+          hero: {
+            ...(existingContent.hero ?? {}),
+            headline: heroHeadline,
+            subheadline: heroSubheadline,
+          },
+          about: {
+            ...(existingContent.about ?? {}),
+            title: aboutTitle,
+            description: aboutDescription || existingContent.about?.description,
+          },
+          seo: {
+            ...(existingContent.seo ?? {}),
+            title: seoTitle,
+            description: seoDescription,
+          },
+          contact: {
+            ...(existingContent.contact ?? {}),
+            email: contactEmail,
+            phone: contactPhone,
+          },
+        },
+      });
+    },
+    onSuccess: () => {
+      setCmsFeedback('Main SaaS website content updated.');
+      void queryClient.invalidateQueries({ queryKey: ['admin-cms'] });
+    },
+  });
+
   const savePageMutation = useMutation({
     mutationFn: () =>
       upsertAdminCmsPageApi({
         slug,
         title,
+        pageType: 'CUSTOM_PAGE',
         content: { summary },
-        isPublished: true,
+        isPublished: pagePublished,
       }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['admin-cms'] }),
+    onSuccess: () => {
+      setCmsFeedback(`Page /${slug} saved.`);
+      void queryClient.invalidateQueries({ queryKey: ['admin-cms'] });
+    },
   });
 
   const createBlogMutation = useMutation({
@@ -227,54 +332,150 @@ export function AdminCmsPanel() {
       setBlogSlug('');
       setBlogTitle('');
       setBlogBody('');
+      setCmsFeedback('Blog post published.');
       void queryClient.invalidateQueries({ queryKey: ['admin-cms'] });
     },
   });
 
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
+    <div className="space-y-6">
+      {cmsFeedback && (
+        <div className="rounded border border-emerald-500/40 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-700">
+          {cmsFeedback}
+        </div>
+      )}
+
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Main SaaS CMS Pages</CardTitle>
-          <CardDescription>
-            Publish pages for library.masterdesk.in (About, Features, Terms, Privacy, FAQ).
-          </CardDescription>
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle className="text-base">
+                Main SaaS Website (library.masterdesk.in) Content Manager
+              </CardTitle>
+              <CardDescription>
+                Manage Hero messaging, About Us, Contact info, and SEO for the public home page.
+              </CardDescription>
+            </div>
+            <Badge variant={homePublished ? 'success' : 'secondary'}>
+              {homePublished ? 'Published' : 'Draft'}
+            </Badge>
+          </div>
         </CardHeader>
         <CardContent className="space-y-3">
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid gap-3 md:grid-cols-2">
             <Input
-              placeholder="Slug (e.g. terms)"
-              value={slug}
-              onChange={(e) => setSlug(e.target.value)}
+              placeholder="Hero Headline"
+              value={heroHeadline}
+              onChange={(e) => setHeroHeadline(e.target.value)}
             />
             <Input
-              placeholder="Page Title"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              placeholder="SEO Title"
+              value={seoTitle}
+              onChange={(e) => setSeoTitle(e.target.value)}
+            />
+            <Input
+              placeholder="Hero Subheadline"
+              value={heroSubheadline}
+              onChange={(e) => setHeroSubheadline(e.target.value)}
+            />
+            <Input
+              placeholder="About Section Title"
+              value={aboutTitle}
+              onChange={(e) => setAboutTitle(e.target.value)}
+            />
+            <Input
+              placeholder="Sales / Support Email"
+              value={contactEmail}
+              onChange={(e) => setContactEmail(e.target.value)}
+            />
+            <Input
+              placeholder="Sales Phone Number"
+              value={contactPhone}
+              onChange={(e) => setContactPhone(e.target.value)}
             />
           </div>
-          <Input
-            placeholder="Page summary / body text"
-            value={summary}
-            onChange={(e) => setSummary(e.target.value)}
-          />
-          <Button type="button" size="sm" onClick={() => savePageMutation.mutate()}>
-            Publish CMS Page
-          </Button>
-          <div className="space-y-1.5 pt-2 text-xs">
-            {(cmsQuery.data?.pages ?? []).map((pg) => (
-              <div key={pg.id} className="flex justify-between rounded border p-2">
-                <span>
-                  <strong>/{pg.slug}</strong> — {pg.title}
-                </span>
-                <Badge variant={pg.isPublished ? 'success' : 'secondary'}>
-                  {pg.isPublished ? 'Published' : 'Draft'}
-                </Badge>
-              </div>
-            ))}
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="button" size="sm" onClick={() => saveHomeMutation.mutate()}>
+              Save Main Site Content
+            </Button>
+            <label className="flex items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                checked={homePublished}
+                onChange={(e) => setHomePublished(e.target.checked)}
+              />
+              Published publicly
+            </label>
           </div>
         </CardContent>
       </Card>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Main SaaS CMS Pages</CardTitle>
+            <CardDescription>
+              Publish or unpublish pages for library.masterdesk.in (About, Features, Terms, Privacy).
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              <Input
+                placeholder="Slug (e.g. terms)"
+                value={slug}
+                onChange={(e) => setSlug(e.target.value)}
+              />
+              <Input
+                placeholder="Page Title"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+            </div>
+            <Input
+              placeholder="Page summary / body text"
+              value={summary}
+              onChange={(e) => setSummary(e.target.value)}
+            />
+            <div className="flex items-center gap-3">
+              <Button type="button" size="sm" onClick={() => savePageMutation.mutate()}>
+                Publish CMS Page
+              </Button>
+              <label className="flex items-center gap-1.5 text-xs">
+                <input
+                  type="checkbox"
+                  checked={pagePublished}
+                  onChange={(e) => setPagePublished(e.target.checked)}
+                />
+                Published
+              </label>
+            </div>
+            <div className="space-y-1.5 pt-2 text-xs">
+              {(cmsQuery.data?.pages ?? []).map((pg) => (
+                <div key={pg.id} className="flex items-center justify-between rounded border p-2">
+                  <span>
+                    <strong>/{pg.slug}</strong> — {pg.title}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void upsertAdminCmsPageApi({
+                        slug: pg.slug,
+                        title: pg.title,
+                        pageType: pg.pageType,
+                        content: pg.content ?? {},
+                        isPublished: !pg.isPublished,
+                      }).then(() => queryClient.invalidateQueries({ queryKey: ['admin-cms'] }))
+                    }
+                  >
+                    <Badge variant={pg.isPublished ? 'success' : 'secondary'}>
+                      {pg.isPublished ? 'Published' : 'Draft'}
+                    </Badge>
+                  </button>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
 
       <Card>
         <CardHeader>
@@ -310,16 +511,26 @@ export function AdminCmsPanel() {
           </Button>
           <div className="space-y-1.5 pt-2 text-xs">
             {(cmsQuery.data?.posts ?? []).map((post) => (
-              <div key={post.id} className="flex justify-between rounded border p-2">
+              <div key={post.id} className="flex items-center justify-between rounded border p-2">
                 <span>{post.title}</span>
-                <Badge variant={post.isPublished ? 'success' : 'secondary'}>
-                  {post.isPublished ? 'Published' : 'Draft'}
-                </Badge>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void updateAdminBlogPostApi(post.id, {
+                      isPublished: !post.isPublished,
+                    }).then(() => queryClient.invalidateQueries({ queryKey: ['admin-cms'] }))
+                  }
+                >
+                  <Badge variant={post.isPublished ? 'success' : 'secondary'}>
+                    {post.isPublished ? 'Published' : 'Draft'}
+                  </Badge>
+                </button>
               </div>
             ))}
           </div>
         </CardContent>
       </Card>
+      </div>
     </div>
   );
 }

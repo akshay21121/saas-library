@@ -7,6 +7,7 @@ import {
   reorderWebsiteSectionsSchema,
   updateWebsiteSectionSchema,
   updateWebsiteSettingsSchema,
+  websiteAnnouncementSchema,
   websiteFaqSchema,
   websiteOfferSchema,
   websiteSectionSchema,
@@ -106,6 +107,28 @@ export function createWebsiteRouter(
     const { tenantId } = resolveEffectiveTenant(req);
     await service.deleteTestimonial(tenantId, String(req.params.id));
     res.json({ ok: true });
+  });
+
+  router.post('/website/announcements', async (req, res) => {
+    const { tenantId } = resolveEffectiveTenant(req);
+    const input = websiteAnnouncementSchema.parse(req.body);
+    const announcement = await service.addAnnouncement(tenantId, input);
+    res.status(201).json({ announcement });
+  });
+
+  router.delete('/website/announcements/:id', async (req, res) => {
+    const { tenantId } = resolveEffectiveTenant(req);
+    await service.deleteAnnouncement(tenantId, String(req.params.id));
+    res.json({ ok: true });
+  });
+
+  router.post('/website/media', upload.single('file'), async (req, res) => {
+    const { tenantId } = resolveEffectiveTenant(req);
+    if (!req.file) {
+      throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Image file is required');
+    }
+    const result = await service.uploadSiteMedia(tenantId, req.file.buffer);
+    res.status(201).json(result);
   });
 
   router.post('/website/gallery', upload.single('file'), async (req, res) => {

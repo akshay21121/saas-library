@@ -23,3 +23,11 @@ LibraryPilot never fakes domain verification. Each added custom domain remains `
    ```bash
    certbot --nginx -d study.customdomain.com --non-interactive --agree-tos -m ops@library.masterdesk.in
    ```
+
+## 3. Hostname Routing & Environment Requirements
+- `https://library.masterdesk.in/` -> Main SaaS Marketing Website (public home)
+- `https://library.masterdesk.in/admin` -> Super Admin Console (`/admin`, restricted to `SUPREME_ADMIN` + Email OTP)
+- `https://{library-slug}.library.masterdesk.in/` -> Tenant Library Public Website
+- `https://{library-slug}.library.masterdesk.in/login` -> Tenant Library Owner Login (Email OTP)
+- `https://{custom-domain}/` & `https://{custom-domain}/login` -> Verified Custom Domain Website & Owner Login
+- Ensure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` (or `SMTP_PASS`), and `SMTP_FROM` are configured in `apps/api/.env` so 6-digit login OTPs, password resets, and enquiry alerts dispatch cleanly.

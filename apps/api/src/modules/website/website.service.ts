@@ -9,6 +9,7 @@ import {
   type HostClassification,
   type UpdateWebsiteSectionInput,
   type UpdateWebsiteSettingsInput,
+  type WebsiteAnnouncementInput,
   type WebsiteFaqInput,
   type WebsiteOfferInput,
   type WebsiteSectionInput,
@@ -73,6 +74,7 @@ export class WebsiteDomainsService {
           faqs,
           gallery,
           testimonials,
+          announcements,
           tenantDomains,
           customDomains,
         ] = await Promise.all([
@@ -101,6 +103,12 @@ export class WebsiteDomainsService {
             where: { tenantId },
             orderBy: { createdAt: 'desc' },
           }),
+          tx.websiteAnnouncement
+            ? tx.websiteAnnouncement.findMany({
+                where: { tenantId },
+                orderBy: { createdAt: 'desc' },
+              })
+            : Promise.resolve([]),
           tx.tenantDomain.findMany({ where: { tenantId } }),
           tx.customDomain.findMany({
             where: { tenantId },
@@ -116,6 +124,7 @@ export class WebsiteDomainsService {
           faqs,
           gallery,
           testimonials,
+          announcements,
           tenantDomains,
           customDomains: customDomains.map((cd) => ({
             ...cd,
@@ -156,6 +165,7 @@ export class WebsiteDomainsService {
           whatsappNumber: input.whatsappNumber?.trim() || null,
           seoTitle: input.seoTitle?.trim() || null,
           seoDescription: input.seoDescription?.trim() || null,
+          socialImageUrl: input.socialImageUrl?.trim() || null,
           isPublished: nextPublished,
           publishedAt:
             nextPublished && !existing?.publishedAt ? new Date() : existing?.publishedAt ?? null,
@@ -312,6 +322,48 @@ export class WebsiteDomainsService {
       },
       { client: this.prisma },
     );
+  }
+
+  async addAnnouncement(tenantId: string, input: WebsiteAnnouncementInput) {
+    return withTenantContext(
+      tenantId,
+      async (tx) =>
+        tx.websiteAnnouncement.create({
+          data: {
+            tenantId,
+            title: input.title,
+            body: input.body,
+            badgeText: input.badgeText ?? null,
+            isActive: input.isActive,
+          },
+        }),
+      { client: this.prisma },
+    );
+  }
+
+  async deleteAnnouncement(tenantId: string, announcementId: string) {
+    return withTenantContext(
+      tenantId,
+      async (tx) => {
+        const existing = await tx.websiteAnnouncement.findFirst({
+          where: { id: announcementId, tenantId },
+        });
+        if (!existing) {
+          throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Announcement not found');
+        }
+        await tx.websiteAnnouncement.delete({ where: { id: announcementId } });
+      },
+      { client: this.prisma },
+    );
+  }
+
+  async uploadSiteMedia(tenantId: string, buffer: Buffer) {
+    const stored = await this.fileStorage.saveTenantImage({
+      tenantId,
+      category: 'gallery',
+      buffer,
+    });
+    return { imageUrl: stored.publicUrl };
   }
 
   async uploadGalleryImage(
@@ -710,10 +762,12 @@ export class WebsiteDomainsService {
           faqs,
           gallery,
           testimonials,
+          announcements,
           feeStructures,
           seats,
           shifts,
           activeBookings,
+          activeStudentsCount,
         ] = await Promise.all([
           tx.librarySetting.findFirst({ where: { tenantId: resolved.id } }),
           tx.websiteSetting.findFirst({ where: { tenantId: resolved.id } }),
@@ -741,6 +795,12 @@ export class WebsiteDomainsService {
             where: { tenantId: resolved.id, isActive: true },
             orderBy: { createdAt: 'desc' },
           }),
+          tx.websiteAnnouncement
+            ? tx.websiteAnnouncement.findMany({
+                where: { tenantId: resolved.id, isActive: true },
+                orderBy: { createdAt: 'desc' },
+              })
+            : Promise.resolve([]),
           tx.feeStructure.findMany({
             where: { tenantId: resolved.id, isActive: true },
             orderBy: { baseAmount: 'asc' },
@@ -758,6 +818,9 @@ export class WebsiteDomainsService {
             where: { tenantId: resolved.id, status: { in: ['BOOKED', 'RESERVED'] } },
             select: { seatId: true, shiftId: true, status: true, reservedUntil: true },
           }),
+          tx.student
+            ? tx.student.count({ where: { tenantId: resolved.id, isActive: true } })
+            : Promise.resolve(0),
         ]);
 
         if (!params.preview && !websiteSetting?.isPublished) {
@@ -820,6 +883,13 @@ export class WebsiteDomainsService {
           faqs,
           gallery,
           testimonials,
+          announcements,
+          stats: {
+            totalSeats: seats.length,
+            totalShifts: shifts.length,
+            activeMembersCount: activeStudentsCount,
+            openSlotsAcrossShifts: seatAvailability.reduce((sum, s) => sum + s.availableSeats, 0),
+          },
           pricing: feeStructures.map((f) => ({
             id: f.id,
             name: f.name,

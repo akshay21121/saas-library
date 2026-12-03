@@ -4,18 +4,20 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 
-describe('App shell', () => {
-  it('renders LibraryPilot foundation shell and role links', () => {
+describe('App shell & Public Marketing Website', () => {
+  it('renders LibraryPilot public marketing website on main root without exposing Super Admin links', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue({
         ok: true,
         json: async () => ({
-          status: 'ok',
-          service: '@librarypilot/api',
-          timestamp: new Date().toISOString(),
-          environment: 'test',
-          hostContext: { kind: 'LOCAL_DEV', host: 'localhost', slug: null },
+          domain: 'library.masterdesk.in',
+          supportEmail: 'support@library.masterdesk.in',
+          homeContent: {},
+          pages: [],
+          posts: [],
+          plans: [],
+          libraries: [],
         }),
       }),
     );
@@ -32,8 +34,10 @@ describe('App shell', () => {
       </QueryClientProvider>,
     );
 
-    expect(screen.getByText('LibraryPilot')).toBeInTheDocument();
-    expect(screen.getByText('Supreme Admin')).toBeInTheDocument();
-    expect(screen.getByText('Library Owner')).toBeInTheDocument();
+    expect(screen.getAllByText('LibraryPilot').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByRole('button', { name: 'Owner Login' })).toBeInTheDocument();
+    expect(screen.getByText(/Visual Floor Plan Preview/i)).toBeInTheDocument();
+    expect(screen.getByText(/Purpose-Built Library Management Features/i)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /super admin/i })).not.toBeInTheDocument();
   });
 });

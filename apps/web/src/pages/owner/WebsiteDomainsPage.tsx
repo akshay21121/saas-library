@@ -22,16 +22,30 @@ import { Label } from '@/components/ui/label';
 import { ApiClientError } from '@/lib/api';
 import {
   addCustomDomainApi,
+  addWebsiteAnnouncementApi,
   addWebsiteFaqApi,
+  addWebsiteGalleryItemApi,
   addWebsiteOfferApi,
+  addWebsiteSliderApi,
+  addWebsiteTestimonialApi,
+  createWebsiteSectionApi,
+  deleteWebsiteAnnouncementApi,
   deleteWebsiteFaqApi,
+  deleteWebsiteGalleryItemApi,
   deleteWebsiteOfferApi,
+  deleteWebsiteSectionApi,
+  deleteWebsiteSliderApi,
+  deleteWebsiteTestimonialApi,
   fetchWebsiteWorkspaceApi,
   removeCustomDomainApi,
+  reorderWebsiteSectionsApi,
   setPrimaryCustomDomainApi,
+  updateWebsiteSectionApi,
   updateWebsiteSettingsApi,
+  uploadWebsiteMediaApi,
   verifyCustomDomainApi,
 } from '@/lib/platformGrowthApi';
+import { WEBSITE_SECTION_TYPES } from '@librarypilot/shared';
 import { useAuthStore } from '@/store/authStore';
 
 function errMsg(e: unknown, fallback: string) {
@@ -60,12 +74,26 @@ export function WebsiteDomainsPage() {
   const [googleMapsUrl, setGoogleMapsUrl] = useState('');
   const [seoTitle, setSeoTitle] = useState('');
   const [seoDescription, setSeoDescription] = useState('');
+  const [socialImageUrl, setSocialImageUrl] = useState('');
   const [isPublished, setIsPublished] = useState(false);
 
   const [offerTitle, setOfferTitle] = useState('');
   const [offerBadge, setOfferBadge] = useState('');
   const [faqQuestion, setFaqQuestion] = useState('');
   const [faqAnswer, setFaqAnswer] = useState('');
+  const [sliderTitle, setSliderTitle] = useState('');
+  const [sliderSubtitle, setSliderSubtitle] = useState('');
+  const [sliderImageUrl, setSliderImageUrl] = useState('');
+  const [announcementTitle, setAnnouncementTitle] = useState('');
+  const [announcementBody, setAnnouncementBody] = useState('');
+  const [announcementBadge, setAnnouncementBadge] = useState('');
+  const [galleryTitle, setGalleryTitle] = useState('');
+  const [galleryImageUrl, setGalleryImageUrl] = useState('');
+  const [testimonialAuthor, setTestimonialAuthor] = useState('');
+  const [testimonialRole, setTestimonialRole] = useState('');
+  const [testimonialQuote, setTestimonialQuote] = useState('');
+  const [newSectionType, setNewSectionType] = useState<string>('ABOUT');
+  const [newSectionTitle, setNewSectionTitle] = useState('');
   const [domainHostname, setDomainHostname] = useState('');
 
   const workspaceQuery = useQuery({
@@ -87,6 +115,7 @@ export function WebsiteDomainsPage() {
     setGoogleMapsUrl(s.googleMapsUrl ?? '');
     setSeoTitle(s.seoTitle ?? '');
     setSeoDescription(s.seoDescription ?? '');
+    setSocialImageUrl(s.socialImageUrl ?? '');
     setIsPublished(s.isPublished);
   }, [workspaceQuery.data?.setting]);
 
@@ -112,6 +141,7 @@ export function WebsiteDomainsPage() {
         googleMapsUrl,
         seoTitle,
         seoDescription,
+        socialImageUrl: socialImageUrl || null,
         isPublished: overridePublish ?? isPublished,
       }),
     onSuccess: () => {
@@ -368,6 +398,47 @@ export function WebsiteDomainsPage() {
                 </div>
               </div>
 
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <Label htmlFor="wb-seo-desc">SEO Description</Label>
+                  <Input
+                    id="wb-seo-desc"
+                    placeholder="Reserve your quiet study cabin today"
+                    value={seoDescription}
+                    onChange={(e) => setSeoDescription(e.target.value)}
+                    disabled={isReadOnly}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="wb-og-img">Social Preview Image URL</Label>
+                  <div className="flex gap-2">
+                    <Input
+                      id="wb-og-img"
+                      placeholder="https://..."
+                      value={socialImageUrl}
+                      onChange={(e) => setSocialImageUrl(e.target.value)}
+                      disabled={isReadOnly}
+                    />
+                    <label className="inline-flex cursor-pointer items-center rounded-md border px-2.5 text-xs font-medium hover:bg-slate-50">
+                      Upload
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        disabled={isReadOnly}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          void uploadWebsiteMediaApi(file)
+                            .then((res) => setSocialImageUrl(res.imageUrl))
+                            .catch((err) => setFeedbackError(errMsg(err, 'Image upload failed')));
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
+
               <div className="flex flex-wrap gap-2 pt-2">
                 <Button
                   type="button"
@@ -485,6 +556,365 @@ export function WebsiteDomainsPage() {
                     >
                       <Trash2 className="h-3.5 w-3.5 text-destructive" />
                     </button>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Hero Sliders</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2.5">
+                <Input
+                  placeholder="Slider Headline"
+                  value={sliderTitle}
+                  onChange={(e) => setSliderTitle(e.target.value)}
+                  disabled={isReadOnly}
+                />
+                <Input
+                  placeholder="Subtitle"
+                  value={sliderSubtitle}
+                  onChange={(e) => setSliderSubtitle(e.target.value)}
+                  disabled={isReadOnly}
+                />
+                <div className="flex gap-2">
+                  <Input
+                    placeholder="Image URL"
+                    value={sliderImageUrl}
+                    onChange={(e) => setSliderImageUrl(e.target.value)}
+                    disabled={isReadOnly}
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={isReadOnly || !sliderTitle.trim() || !sliderImageUrl.trim()}
+                    onClick={() =>
+                      void addWebsiteSliderApi({
+                        title: sliderTitle,
+                        subtitle: sliderSubtitle || undefined,
+                        imageUrl: sliderImageUrl,
+                      })
+                        .then(() => {
+                          setSliderTitle('');
+                          setSliderSubtitle('');
+                          setSliderImageUrl('');
+                          refresh();
+                        })
+                        .catch((e) => setFeedbackError(errMsg(e, 'Failed to add slider')))
+                    }
+                  >
+                    Add
+                  </Button>
+                </div>
+                {(workspaceQuery.data?.sliders ?? []).map((s) => (
+                  <div
+                    key={s.id}
+                    className="flex items-center justify-between rounded border px-3 py-2 text-xs"
+                  >
+                    <span className="truncate font-medium">{s.title}</span>
+                    <button
+                      type="button"
+                      disabled={isReadOnly}
+                      onClick={() => void deleteWebsiteSliderApi(s.id).then(refresh)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                    </button>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Notice Board Announcements</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2.5">
+                <div className="flex gap-2">
+                  <Input
+                    placeholder="Announcement Title"
+                    value={announcementTitle}
+                    onChange={(e) => setAnnouncementTitle(e.target.value)}
+                    disabled={isReadOnly}
+                  />
+                  <Input
+                    placeholder="Badge"
+                    className="w-24"
+                    value={announcementBadge}
+                    onChange={(e) => setAnnouncementBadge(e.target.value)}
+                    disabled={isReadOnly}
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <Input
+                    placeholder="Announcement details..."
+                    value={announcementBody}
+                    onChange={(e) => setAnnouncementBody(e.target.value)}
+                    disabled={isReadOnly}
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={isReadOnly || !announcementTitle.trim() || !announcementBody.trim()}
+                    onClick={() =>
+                      void addWebsiteAnnouncementApi({
+                        title: announcementTitle,
+                        body: announcementBody,
+                        badgeText: announcementBadge || undefined,
+                      })
+                        .then(() => {
+                          setAnnouncementTitle('');
+                          setAnnouncementBody('');
+                          setAnnouncementBadge('');
+                          refresh();
+                        })
+                        .catch((e) => setFeedbackError(errMsg(e, 'Failed to add announcement')))
+                    }
+                  >
+                    Add
+                  </Button>
+                </div>
+                {(workspaceQuery.data?.announcements ?? []).map((a) => (
+                  <div
+                    key={a.id}
+                    className="flex items-center justify-between rounded border px-3 py-2 text-xs"
+                  >
+                    <span>
+                      <strong>{a.title}</strong> — {a.body}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={isReadOnly}
+                      onClick={() => void deleteWebsiteAnnouncementApi(a.id).then(refresh)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                    </button>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Gallery &amp; Testimonials</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3 text-xs">
+                <div className="flex gap-2">
+                  <Input
+                    placeholder="Photo Caption"
+                    value={galleryTitle}
+                    onChange={(e) => setGalleryTitle(e.target.value)}
+                    disabled={isReadOnly}
+                  />
+                  <Input
+                    placeholder="Photo URL"
+                    value={galleryImageUrl}
+                    onChange={(e) => setGalleryImageUrl(e.target.value)}
+                    disabled={isReadOnly}
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={isReadOnly || !galleryTitle.trim() || !galleryImageUrl.trim()}
+                    onClick={() =>
+                      void addWebsiteGalleryItemApi({
+                        title: galleryTitle,
+                        imageUrl: galleryImageUrl,
+                      })
+                        .then(() => {
+                          setGalleryTitle('');
+                          setGalleryImageUrl('');
+                          refresh();
+                        })
+                        .catch((e) => setFeedbackError(errMsg(e, 'Failed to add photo')))
+                    }
+                  >
+                    Photo
+                  </Button>
+                </div>
+                {(workspaceQuery.data?.gallery ?? []).map((g) => (
+                  <div key={g.id} className="flex items-center justify-between rounded border px-2 py-1.5">
+                    <span className="truncate">{g.title || g.imageUrl}</span>
+                    <button
+                      type="button"
+                      disabled={isReadOnly}
+                      onClick={() => void deleteWebsiteGalleryItemApi(g.id).then(refresh)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                    </button>
+                  </div>
+                ))}
+
+                <div className="grid grid-cols-2 gap-2 border-t pt-2">
+                  <Input
+                    placeholder="Student Name"
+                    value={testimonialAuthor}
+                    onChange={(e) => setTestimonialAuthor(e.target.value)}
+                    disabled={isReadOnly}
+                  />
+                  <Input
+                    placeholder="Exam / Role (e.g. UPSC)"
+                    value={testimonialRole}
+                    onChange={(e) => setTestimonialRole(e.target.value)}
+                    disabled={isReadOnly}
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <Input
+                    placeholder="Review quote..."
+                    value={testimonialQuote}
+                    onChange={(e) => setTestimonialQuote(e.target.value)}
+                    disabled={isReadOnly}
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={isReadOnly || !testimonialAuthor.trim() || !testimonialQuote.trim()}
+                    onClick={() =>
+                      void addWebsiteTestimonialApi({
+                        author: testimonialAuthor,
+                        role: testimonialRole || undefined,
+                        quote: testimonialQuote,
+                      })
+                        .then(() => {
+                          setTestimonialAuthor('');
+                          setTestimonialRole('');
+                          setTestimonialQuote('');
+                          refresh();
+                        })
+                        .catch((e) => setFeedbackError(errMsg(e, 'Failed to add testimonial')))
+                    }
+                  >
+                    Review
+                  </Button>
+                </div>
+                {(workspaceQuery.data?.testimonials ?? []).map((t) => (
+                  <div key={t.id} className="flex items-center justify-between rounded border px-2 py-1.5">
+                    <span className="truncate">
+                      <strong>{t.author}</strong>: {t.quote}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={isReadOnly}
+                      onClick={() => void deleteWebsiteTestimonialApi(t.id).then(refresh)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                    </button>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Page Sections Order &amp; Visibility</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2.5 text-xs">
+                <div className="flex gap-2">
+                  <select
+                    className="h-9 rounded-md border bg-background px-2 text-xs"
+                    value={newSectionType}
+                    onChange={(e) => setNewSectionType(e.target.value)}
+                    disabled={isReadOnly}
+                  >
+                    {WEBSITE_SECTION_TYPES.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                  <Input
+                    placeholder="Custom Section Heading"
+                    value={newSectionTitle}
+                    onChange={(e) => setNewSectionTitle(e.target.value)}
+                    disabled={isReadOnly}
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={isReadOnly}
+                    onClick={() =>
+                      void createWebsiteSectionApi({
+                        type: newSectionType,
+                        title: newSectionTitle || undefined,
+                        sortOrder: (workspaceQuery.data?.sections ?? []).length,
+                      })
+                        .then(() => {
+                          setNewSectionTitle('');
+                          refresh();
+                        })
+                        .catch((e) => setFeedbackError(errMsg(e, 'Failed to add section')))
+                    }
+                  >
+                    Add
+                  </Button>
+                </div>
+
+                {(workspaceQuery.data?.sections ?? []).map((sec, idx, arr) => (
+                  <div
+                    key={sec.id}
+                    className="flex items-center justify-between gap-2 rounded border px-3 py-2"
+                  >
+                    <div>
+                      <span className="font-semibold">{sec.type}</span>
+                      {sec.title ? ` — ${sec.title}` : ''}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={isReadOnly || idx === 0}
+                        onClick={() => {
+                          const ids = arr.map((x) => x.id);
+                          const prevId = ids[idx - 1];
+                          const currId = ids[idx];
+                          if (!prevId || !currId) return;
+                          ids[idx - 1] = currId;
+                          ids[idx] = prevId;
+                          void reorderWebsiteSectionsApi(ids).then(refresh);
+                        }}
+                      >
+                        ↑
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={isReadOnly || idx === arr.length - 1}
+                        onClick={() => {
+                          const ids = arr.map((x) => x.id);
+                          const nextId = ids[idx + 1];
+                          const currId = ids[idx];
+                          if (!nextId || !currId) return;
+                          ids[idx + 1] = currId;
+                          ids[idx] = nextId;
+                          void reorderWebsiteSectionsApi(ids).then(refresh);
+                        }}
+                      >
+                        ↓
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={sec.isEnabled ? 'secondary' : 'outline'}
+                        disabled={isReadOnly}
+                        onClick={() =>
+                          void updateWebsiteSectionApi(sec.id, {
+                            isEnabled: !sec.isEnabled,
+                          }).then(refresh)
+                        }
+                      >
+                        {sec.isEnabled ? 'Visible' : 'Hidden'}
+                      </Button>
+                      <button
+                        type="button"
+                        disabled={isReadOnly}
+                        onClick={() => void deleteWebsiteSectionApi(sec.id).then(refresh)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </CardContent>

@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../app.js';
 import { loadEnv } from '../config/env.js';
 import { hashPassword } from '../modules/auth/password.js';
+import { signAccessToken } from '../modules/auth/tokens.js';
 import { LocalTenantFileStorage } from '../utils/uploads.js';
 
 const testEnv = loadEnv({
@@ -284,6 +285,7 @@ function createInMemoryStudentsAttendancePrisma() {
     shifts,
     feeStructures,
     students,
+    sessions,
     admissions,
     bookings,
     attendance,
@@ -366,15 +368,35 @@ describe('Phase 9 Students, Admissions, Photos & Attendance API', () => {
       isActive: true,
     });
 
-    const ownerLogin = await request(app)
-      .post('/api/v1/auth/login')
-      .send({ email: 'owner@apex.com', password: 'OwnerPass123!' });
-    ownerToken = ownerLogin.body.accessToken;
+    const ownerSid = randomUUID();
+    db.sessions.set(ownerSid, {
+      id: ownerSid,
+      userId: ownerId,
+      tokenFamily: randomUUID(),
+      refreshTokenHash: ownerSid,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      revokedAt: null,
+      replacedById: null,
+    });
+    ownerToken = await signAccessToken(
+      { sub: ownerId, role: 'LIBRARY_OWNER', tenantId, sid: ownerSid },
+      testEnv,
+    );
 
-    const adminLogin = await request(app)
-      .post('/api/v1/auth/login')
-      .send({ email: 'supreme@librarypilot.in', password: 'AdminPass123!' });
-    adminToken = adminLogin.body.accessToken;
+    const adminSid = randomUUID();
+    db.sessions.set(adminSid, {
+      id: adminSid,
+      userId: adminId,
+      tokenFamily: randomUUID(),
+      refreshTokenHash: adminSid,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      revokedAt: null,
+      replacedById: null,
+    });
+    adminToken = await signAccessToken(
+      { sub: adminId, role: 'SUPREME_ADMIN', tenantId: null, sid: adminSid },
+      testEnv,
+    );
   });
 
   afterEach(async () => {

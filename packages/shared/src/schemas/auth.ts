@@ -14,6 +14,18 @@ export const loginSchema = z.object({
   password: z.string().min(1, 'Password is required'),
 });
 
+export const verifyLoginOtpSchema = z.object({
+  challengeToken: z.string().trim().min(20, 'Invalid OTP challenge token'),
+  otp: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'Enter the 6-digit verification OTP sent to your email'),
+});
+
+export const resendLoginOtpSchema = z.object({
+  challengeToken: z.string().trim().min(20, 'Invalid OTP challenge token'),
+});
+
 export const activateAccountSchema = z.object({
   token: z.string().trim().min(20, 'Invalid activation token'),
   password: passwordSchema,
@@ -51,6 +63,8 @@ export const authUserSchema = z.object({
 });
 
 export type LoginInput = z.infer<typeof loginSchema>;
+export type VerifyLoginOtpInput = z.infer<typeof verifyLoginOtpSchema>;
+export type ResendLoginOtpInput = z.infer<typeof resendLoginOtpSchema>;
 export type ActivateAccountInput = z.infer<typeof activateAccountSchema>;
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;

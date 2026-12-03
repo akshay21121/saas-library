@@ -39,6 +39,7 @@ export function createSmtpTransport(env: AppEnv): EmailTransport {
     };
   }
 
+  const smtpPassword = env.resolvedSmtpPassword ?? env.SMTP_PASSWORD ?? env.SMTP_PASS ?? '';
   const transporter = nodemailer.createTransport({
     host: env.SMTP_HOST,
     port: env.SMTP_PORT,
@@ -47,7 +48,7 @@ export function createSmtpTransport(env: AppEnv): EmailTransport {
       ? {
           auth: {
             user: env.SMTP_USER,
-            pass: env.SMTP_PASS ?? '',
+            pass: smtpPassword,
           },
         }
       : {}),
@@ -241,5 +242,102 @@ export class EmailService {
 
       return { logId: log.id, status: 'FAILED', errorMessage };
     }
+  }
+
+  async sendLoginOtpEmail(params: {
+    tenantId?: string | null;
+    userName: string;
+    email: string;
+    libraryName?: string | null;
+    otp: string;
+    expiryMinutes: number;
+  }): Promise<EmailDeliveryResult> {
+    const subject = 'Your LibraryPilot Login Verification Code';
+    const libraryRow = params.libraryName
+      ? `<tr><td style="padding:4px 0;color:#475569"><strong>Library Workspace:</strong></td><td style="padding:4px 0;color:#0f172a">${escapeHtml(params.libraryName)}</td></tr>`
+      : '';
+
+    const text = [
+      `Hello ${params.userName},`,
+      '',
+      params.libraryName ? `Library: ${params.libraryName}` : null,
+      `Your LibraryPilot login verification code is: ${params.otp}`,
+      `This OTP expires in ${params.expiryMinutes} minutes and can only be used once.`,
+      '',
+      'Security Notice: Never share this code with anyone. If you did not attempt to sign in, change your password immediately.',
+    ]
+      .filter((x): x is string => x !== null)
+      .join('\n');
+
+    const html = `
+      <div style="font-family:Arial,sans-serif;line-height:1.6;color:#0f172a;max-width:560px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden">
+        <div style="background:#0f172a;color:#ffffff;padding:20px 24px">
+          <h2 style="margin:0;font-size:20px;letter-spacing:-0.3px">Library<span style="color:#60a5fa">Pilot</span></h2>
+          <p style="margin:4px 0 0;font-size:12px;color:#cbd5e1">Secure Login Verification</p>
+        </div>
+        <div style="padding:24px;background:#ffffff">
+          <p style="margin-top:0">Hello <strong>${escapeHtml(params.userName)}</strong>,</p>
+          <p>Use the single-use verification code below to complete your sign-in:</p>
+          <table style="border-collapse:collapse;width:100%;margin:12px 0">
+            ${libraryRow}
+            <tr><td style="padding:4px 0;color:#475569"><strong>Account Email:</strong></td><td style="padding:4px 0;color:#0f172a">${escapeHtml(params.email)}</td></tr>
+          </table>
+          <div style="margin:20px 0;padding:18px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;text-align:center">
+            <span style="font-size:32px;font-weight:800;letter-spacing:8px;color:#1d4ed8;font-family:monospace">${escapeHtml(params.otp)}</span>
+          </div>
+          <p style="font-size:13px;color:#475569">
+            This verification code is valid for <strong>${params.expiryMinutes} minutes</strong> and can only be used once.
+          </p>
+          <div style="margin-top:16px;padding:12px;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;font-size:12px;color:#9a3412">
+            <strong>Security Warning:</strong> LibraryPilot support will never ask you for this code. If you did not initiate this login, secure your account immediately.
+          </div>
+        </div>
+      </div>
+    `.trim();
+
+    return this.sendPlatformEmail({
+      tenantId: params.tenantId ?? null,
+      to: params.email,
+      subject,
+      template: 'LOGIN_OTP',
+      text,
+      html,
+    });
+  }
+
+  async sendAdminNewEnquiryEmail(params: {
+    to: string;
+    referenceNumber: string;
+    ownerName: string;
+    libraryName: string;
+    email: string;
+    mobile: string;
+    country: string;
+    state?: string | null;
+    city: string;
+    seatCount: number;
+    message?: string | null;
+  }): Promise<EmailDeliveryResult> {
+    const subject = `New LibraryPilot Enquiry [${params.referenceNumber}] — ${params.libraryName}`;
+    const location = [params.city, params.state, params.country].filter(Boolean).join(', ');
+    const text = [
+      `Reference: ${params.referenceNumber}`,
+      `Contact Name: ${params.ownerName}`,
+      `Library Name: ${params.libraryName}`,
+      `Email: ${params.email}`,
+      `Mobile: ${params.mobile}`,
+      `Location: ${location}`,
+      `Seats: ${params.seatCount}`,
+      params.message ? `Message: ${params.message}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    return this.sendPlatformEmail({
+      to: params.to,
+      subject,
+      template: 'ENQUIRY_ALERT',
+      text,
+    });
   }
 }

@@ -117,7 +117,7 @@ export function AdminShellPage() {
 
   const handleLogout = async () => {
     await logoutApi();
-    navigate('/login', { replace: true });
+    navigate('/admin', { replace: true });
   };
 
   const handleCreated = (result: {

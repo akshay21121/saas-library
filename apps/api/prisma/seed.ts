@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { getPrismaClient } from '../src/db/prisma.js';
 import { withPlatformContext } from '../src/db/tenantContext.js';
 import { hashPassword } from '../src/modules/auth/password.js';
+import { DEFAULT_SAAS_HOME_CONTENT } from '../src/modules/platform/defaultSaasContent.js';
 
 const DEFAULT_PLANS = [
   {
@@ -82,6 +83,38 @@ async function main() {
         create: plan,
       });
     }
+
+    await tx.saasCmsPage.upsert({
+      where: { slug: 'home' },
+      update: {},
+      create: {
+        slug: 'home',
+        title: 'LibraryPilot Home',
+        pageType: 'HOME_CONFIG',
+        sortOrder: 0,
+        seoTitle: 'LibraryPilot — Smart Study Library Management SaaS',
+        seoDesc:
+          'Manage Seats, Students, Fees, Attendance and Your Own Library Website – All From One Powerful Platform.',
+        content: DEFAULT_SAAS_HOME_CONTENT as unknown as object,
+        isPublished: true,
+      },
+    });
+
+    await tx.saasCmsPage.upsert({
+      where: { slug: 'about-us' },
+      update: {},
+      create: {
+        slug: 'about-us',
+        title: 'About LibraryPilot',
+        pageType: 'CUSTOM_PAGE',
+        sortOrder: 1,
+        content: {
+          summary: DEFAULT_SAAS_HOME_CONTENT.about.body,
+          highlights: DEFAULT_SAAS_HOME_CONTENT.about.highlights,
+        },
+        isPublished: true,
+      },
+    });
 
     return tx.user.upsert({
       where: { email },

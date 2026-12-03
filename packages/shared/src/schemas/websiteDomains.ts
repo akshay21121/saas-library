@@ -10,7 +10,9 @@ export const WEBSITE_SECTION_TYPES = [
   'SEAT_AVAILABILITY',
   'PRICING',
   'OFFERS',
+  'ANNOUNCEMENTS',
   'GALLERY',
+  'STATS',
   'TESTIMONIALS',
   'FAQ',
   'CONTACT',
@@ -31,7 +33,15 @@ export const updateWebsiteSettingsSchema = z.object({
   whatsappNumber: z.string().trim().max(30).nullable().optional(),
   seoTitle: z.string().trim().max(160).nullable().optional(),
   seoDescription: z.string().trim().max(500).nullable().optional(),
+  socialImageUrl: z.string().trim().max(512).nullable().optional(),
   isPublished: z.boolean().optional(),
+});
+
+export const websiteAnnouncementSchema = z.object({
+  title: z.string().trim().min(2).max(160),
+  body: z.string().trim().min(2).max(1500),
+  badgeText: z.string().trim().max(40).nullable().optional(),
+  isActive: z.boolean().default(true),
 });
 
 export const websiteSliderSchema = z.object({
@@ -95,6 +105,7 @@ export type WebsiteSliderInput = z.infer<typeof websiteSliderSchema>;
 export type WebsiteOfferInput = z.infer<typeof websiteOfferSchema>;
 export type WebsiteFaqInput = z.infer<typeof websiteFaqSchema>;
 export type WebsiteTestimonialInput = z.infer<typeof websiteTestimonialSchema>;
+export type WebsiteAnnouncementInput = z.infer<typeof websiteAnnouncementSchema>;
 export type WebsiteSectionInput = z.infer<typeof websiteSectionSchema>;
 export type UpdateWebsiteSectionInput = z.infer<typeof updateWebsiteSectionSchema>;
 export type AddCustomDomainInput = z.infer<typeof addCustomDomainSchema>;

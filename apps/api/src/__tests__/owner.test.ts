@@ -8,6 +8,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../app.js';
 import { loadEnv } from '../config/env.js';
 import { hashPassword } from '../modules/auth/password.js';
+import { signAccessToken } from '../modules/auth/tokens.js';
 import { detectImageFormat, LocalTenantFileStorage } from '../utils/uploads.js';
 
 const testEnv = loadEnv({
@@ -136,6 +137,7 @@ function createInMemoryOwnerPrisma() {
     prisma,
     tenants,
     users,
+    sessions,
     librarySettings,
     tenantDomains,
     subscriptions,
@@ -226,15 +228,35 @@ describe('Phase 5 Tenant File Storage & Owner Dashboard APIs', () => {
       activatedAt: new Date(),
     });
 
-    const ownerLogin = await request(app)
-      .post('/api/v1/auth/login')
-      .send({ email: 'owner@apex.com', password: 'OwnerPass123' });
-    ownerToken = ownerLogin.body.accessToken as string;
+    const ownerSid = randomUUID();
+    db.sessions.set(ownerSid, {
+      id: ownerSid,
+      userId: ownerId,
+      tokenFamily: randomUUID(),
+      refreshTokenHash: ownerSid,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      revokedAt: null,
+      replacedById: null,
+    });
+    ownerToken = await signAccessToken(
+      { sub: ownerId, role: 'LIBRARY_OWNER', tenantId, sid: ownerSid },
+      testEnv,
+    );
 
-    const adminLogin = await request(app)
-      .post('/api/v1/auth/login')
-      .send({ email: 'admin@library.masterdesk.in', password: 'AdminPass123' });
-    adminToken = adminLogin.body.accessToken as string;
+    const adminSid = randomUUID();
+    db.sessions.set(adminSid, {
+      id: adminSid,
+      userId: adminId,
+      tokenFamily: randomUUID(),
+      refreshTokenHash: adminSid,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      revokedAt: null,
+      replacedById: null,
+    });
+    adminToken = await signAccessToken(
+      { sub: adminId, role: 'SUPREME_ADMIN', tenantId: null, sid: adminSid },
+      testEnv,
+    );
   });
 
   afterAll(async () => {

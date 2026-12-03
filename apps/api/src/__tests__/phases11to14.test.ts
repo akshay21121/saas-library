@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../app.js';
 import { loadEnv } from '../config/env.js';
 import { hashPassword } from '../modules/auth/password.js';
+import { signAccessToken } from '../modules/auth/tokens.js';
 import type { EmailTransport } from '../modules/email/email.service.js';
 import type { DnsResolver } from '../modules/website/website.service.js';
 import { LocalTenantFileStorage } from '../utils/uploads.js';
@@ -33,6 +34,7 @@ function createInMemoryGrowthPrisma() {
   const websiteFaqs = new Map<string, any>();
   const websiteGallery = new Map<string, any>();
   const websiteTestimonials = new Map<string, any>();
+  const websiteAnnouncements = new Map<string, any>();
   const floors = new Map<string, any>();
   const seats = new Map<string, any>();
   const shifts = new Map<string, any>();
@@ -219,6 +221,20 @@ function createInMemoryGrowthPrisma() {
       findMany: async ({ where }: any) =>
         [...websiteTestimonials.values()].filter((t) => t.tenantId === where.tenantId),
     },
+    websiteAnnouncement: {
+      findMany: async ({ where }: any) =>
+        [...websiteAnnouncements.values()].filter(
+          (a) => a.tenantId === where.tenantId && (where.isActive === undefined || a.isActive === where.isActive),
+        ),
+      findFirst: async ({ where }: any) =>
+        [...websiteAnnouncements.values()].find((a) => a.id === where.id && a.tenantId === where.tenantId) ?? null,
+      create: async ({ data }: any) => {
+        const record = { id: randomUUID(), createdAt: new Date(), ...data };
+        websiteAnnouncements.set(record.id, record);
+        return record;
+      },
+      delete: async ({ where }: any) => websiteAnnouncements.delete(where.id),
+    },
     feeStructure: {
       findMany: async ({ where }: any) =>
         [...feeStructures.values()]
@@ -318,6 +334,12 @@ function createInMemoryGrowthPrisma() {
     },
     enquiry: {
       findUnique: async ({ where }: any) => enquiries.get(where.id) ?? null,
+      findFirst: async ({ where }: any) =>
+        [...enquiries.values()].find(
+          (e) =>
+            (!where?.email || e.email === where.email) &&
+            (!where?.createdAt?.gte || e.createdAt >= where.createdAt.gte),
+        ) ?? null,
       findMany: async () =>
         [...enquiries.values()].map((e) => ({
           ...e,
@@ -377,6 +399,7 @@ function createInMemoryGrowthPrisma() {
     prisma,
     tenants,
     users,
+    sessions,
     librarySettings,
     customDomains,
     seats,
@@ -385,6 +408,7 @@ function createInMemoryGrowthPrisma() {
     plans,
     subscriptions,
     notifications,
+    enquiries,
   };
 }
 
@@ -521,16 +545,35 @@ describe('Phases 11-14 Websites, Custom Domains, CMS, Directory, Leads & Revenue
       isActive: true,
     });
 
-    ownerToken = (
-      await request(app)
-        .post('/api/v1/auth/login')
-        .send({ email: 'owner@apex.com', password: 'OwnerPass123!' })
-    ).body.accessToken;
-    adminToken = (
-      await request(app)
-        .post('/api/v1/auth/login')
-        .send({ email: 'supreme@librarypilot.in', password: 'AdminPass123!' })
-    ).body.accessToken;
+    const ownerSid = randomUUID();
+    db.sessions.set(ownerSid, {
+      id: ownerSid,
+      userId: ownerId,
+      tokenFamily: randomUUID(),
+      refreshTokenHash: ownerSid,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      revokedAt: null,
+      replacedById: null,
+    });
+    ownerToken = await signAccessToken(
+      { sub: ownerId, role: 'LIBRARY_OWNER', tenantId: tenantA, sid: ownerSid },
+      testEnv,
+    );
+
+    const adminSid = randomUUID();
+    db.sessions.set(adminSid, {
+      id: adminSid,
+      userId: adminId,
+      tokenFamily: randomUUID(),
+      refreshTokenHash: adminSid,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      revokedAt: null,
+      replacedById: null,
+    });
+    adminToken = await signAccessToken(
+      { sub: adminId, role: 'SUPREME_ADMIN', tenantId: null, sid: adminSid },
+      testEnv,
+    );
   });
 
   it('Phase 11: publishes tenant website with non-expired offers, live seats, and DNS custom domain verification', async () => {
@@ -553,6 +596,10 @@ describe('Phases 11-14 Websites, Custom Domains, CMS, Directory, Leads & Revenue
       .post('/api/v1/owner/website/offers')
       .set('Authorization', `Bearer ${ownerToken}`)
       .send({ title: 'Expired Deal', expiresAt: '2020-01-01T00:00:00.000Z' });
+    await request(app)
+      .post('/api/v1/owner/website/announcements')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ title: 'UPSC Batch Admissions Open', body: 'Extended night hours active.', badgeText: 'NOTICE' });
 
     // Add custom domain
     const addDom = await request(app)
@@ -586,12 +633,25 @@ describe('Phases 11-14 Websites, Custom Domains, CMS, Directory, Leads & Revenue
     expect(publicRes.status).toBe(200);
     expect(publicRes.body.offers).toHaveLength(1);
     expect(publicRes.body.offers[0].title).toBe('Early Bird 15% Off');
+    expect(publicRes.body.announcements).toHaveLength(1);
+    expect(publicRes.body.stats.totalSeats).toBe(2);
     expect(publicRes.body.seatAvailability[0].availableSeats).toBe(1);
     expect(publicRes.body.seatAvailability[0].totalSeats).toBe(2);
   });
 
   it('Phases 12-14: manages SaaS CMS, opt-in public directory, leads lifecycle, and subscription analytics', async () => {
-    // Phase 12: Admin publishes CMS page & blog
+    // Phase 12: Admin publishes Home CMS & feature pages & blog
+    const homeCmsRes = await request(app)
+      .post('/api/v1/admin/cms/pages')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        slug: 'home',
+        title: 'LibraryPilot Home',
+        pageType: 'HOME_CONFIG',
+        content: { hero: { headline: 'Custom Admin Headline' } },
+        isPublished: true,
+      });
+    expect(homeCmsRes.status).toBe(200);
     await request(app)
       .post('/api/v1/admin/cms/pages')
       .set('Authorization', `Bearer ${adminToken}`)
@@ -613,6 +673,7 @@ describe('Phases 11-14 Websites, Custom Domains, CMS, Directory, Leads & Revenue
 
     const saasHome = await request(app).get('/api/v1/public/saas/home');
     expect(saasHome.status).toBe(200);
+    expect(saasHome.body.homeContent.hero.headline).toBe('Custom Admin Headline');
     expect(saasHome.body.pages).toHaveLength(1);
     expect(saasHome.body.posts).toHaveLength(1);
     expect(saasHome.body.plans).toHaveLength(2);
@@ -623,8 +684,37 @@ describe('Phases 11-14 Websites, Custom Domains, CMS, Directory, Leads & Revenue
     expect(dirRes.body.libraries).toHaveLength(1);
     expect(dirRes.body.libraries[0].name).toBe('Apex Study Library');
 
-    // Book a Demo enquiry -> notifies Supreme Admin & tracks lead
+    // Honeypot spam is rejected cleanly with 400 without polluting DB/notifications
+    const spamRes = await request(app).post('/api/v1/public/enquiries').send({
+      ownerName: 'Bot User',
+      libraryName: 'Spam Library',
+      mobile: '9999999999',
+      email: 'spam@bot.invalid',
+      city: 'Delhi',
+      seatCount: 10,
+      honeypot: 'http://spam.example.com',
+    });
+    expect(spamRes.status).toBe(400);
+    expect(db.enquiries.size).toBe(0);
+
+    // Book a Demo enquiry -> generates referenceNumber, notifies Supreme Admin & emails alert
     const enqRes = await request(app).post('/api/v1/public/enquiries').send({
+      ownerName: 'Vikram Singh',
+      libraryName: 'Vikram Reading Hub',
+      mobile: '9876500000',
+      email: 'vikram@readinghub.in',
+      state: 'Rajasthan',
+      city: 'Kota',
+      seatCount: 120,
+    });
+    expect(enqRes.status).toBe(201);
+    expect(enqRes.body.enquiry.referenceNumber).toMatch(/^ENQ-/);
+    expect(enqRes.body.enquiry.state).toBe('Rajasthan');
+    const enquiryId = enqRes.body.enquiry.id as string;
+    expect(db.notifications.size).toBe(1);
+
+    // Rapid duplicate submission from same email is blocked (429)
+    const dupEnqRes = await request(app).post('/api/v1/public/enquiries').send({
       ownerName: 'Vikram Singh',
       libraryName: 'Vikram Reading Hub',
       mobile: '9876500000',
@@ -632,9 +722,7 @@ describe('Phases 11-14 Websites, Custom Domains, CMS, Directory, Leads & Revenue
       city: 'Kota',
       seatCount: 120,
     });
-    expect(enqRes.status).toBe(201);
-    const enquiryId = enqRes.body.enquiry.id as string;
-    expect(db.notifications.size).toBe(1);
+    expect(dupEnqRes.status).toBe(429);
 
     await request(app)
       .patch(`/api/v1/admin/enquiries/${enquiryId}`)

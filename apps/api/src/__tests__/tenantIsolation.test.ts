@@ -42,10 +42,16 @@ function extractTenantTablesFromSchema(schemaText: string): {
 describe('Phase 2 schema & RLS coverage', () => {
   it('covers every tenant-scoped Prisma model in STRICT_TENANT_TABLES, MIXED_TENANT_TABLES, and RLS SQL', () => {
     const schemaText = fs.readFileSync(path.join(PRISMA_DIR, 'schema.prisma'), 'utf8');
-    const rlsSql = fs.readFileSync(
-      path.join(PRISMA_DIR, 'migrations/0002_rls_and_constraints/migration.sql'),
-      'utf8',
-    );
+    const migrationDirs = fs
+      .readdirSync(path.join(PRISMA_DIR, 'migrations'), { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .map((d) => d.name)
+      .sort();
+    const rlsSql = migrationDirs
+      .map((dir) => path.join(PRISMA_DIR, 'migrations', dir, 'migration.sql'))
+      .filter((filePath) => fs.existsSync(filePath))
+      .map((filePath) => fs.readFileSync(filePath, 'utf8'))
+      .join('\n');
 
     const extracted = extractTenantTablesFromSchema(schemaText);
 
@@ -53,7 +59,9 @@ describe('Phase 2 schema & RLS coverage', () => {
     expect([...MIXED_TENANT_TABLES].sort()).toEqual(extracted.mixed);
 
     for (const table of [...extracted.strict, ...extracted.mixed]) {
-      expect(rlsSql).toContain(`'${table}'`);
+      const hasQuotedRef =
+        rlsSql.includes(`'${table}'`) || rlsSql.includes(`"${table}" ENABLE ROW LEVEL SECURITY`);
+      expect(hasQuotedRef).toBe(true);
     }
     expect(rlsSql).toContain('ALTER TABLE "tenants" ENABLE ROW LEVEL SECURITY');
     expect(rlsSql).toContain('ALTER TABLE "tenants" FORCE ROW LEVEL SECURITY');

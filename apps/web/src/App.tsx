@@ -9,6 +9,7 @@ import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage';
 import { LoginPage } from '@/pages/LoginPage';
 import { OwnerShellPage } from '@/pages/OwnerShellPage';
 import { ResetPasswordPage } from '@/pages/ResetPasswordPage';
+import { SuperAdminLoginPage } from '@/pages/SuperAdminLoginPage';
 import { SaasMarketingSitePage } from '@/pages/public/SaasMarketingSitePage';
 import { TenantPublicWebsitePage } from '@/pages/public/TenantPublicWebsitePage';
 
@@ -32,7 +33,10 @@ export function App() {
       <Route
         path="/admin/*"
         element={
-          <ProtectedRoute allowedRole="SUPREME_ADMIN">
+          <ProtectedRoute
+            allowedRole="SUPREME_ADMIN"
+            unauthenticatedFallback={<SuperAdminLoginPage />}
+          >
             <AdminShellPage />
           </ProtectedRoute>
         }
