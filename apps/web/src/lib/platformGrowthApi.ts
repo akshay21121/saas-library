@@ -1,0 +1,437 @@
+import type {
+  AddCustomDomainInput,
+  CreateEnquiryInput,
+  LeadStatus,
+  UpdateWebsiteSettingsInput,
+  WebsiteTemplateKey,
+} from '@librarypilot/shared';
+import { apiRequest } from './api';
+
+export interface WebsiteWorkspaceDto {
+  setting: {
+    id: string;
+    templateKey: WebsiteTemplateKey;
+    primaryColor: string;
+    accentColor: string;
+    tagline: string | null;
+    aboutText: string | null;
+    facilities: string[];
+    openingHours: string | null;
+    googleMapsUrl: string | null;
+    whatsappNumber: string | null;
+    seoTitle: string | null;
+    seoDescription: string | null;
+    isPublished: boolean;
+  } | null;
+  sections: Array<{
+    id: string;
+    type: string;
+    title: string | null;
+    sortOrder: number;
+    isEnabled: boolean;
+  }>;
+  sliders: Array<{ id: string; title: string; subtitle: string | null; imageUrl: string }>;
+  offers: Array<{
+    id: string;
+    title: string;
+    description: string | null;
+    badgeText: string | null;
+    startsAt: string | null;
+    expiresAt: string | null;
+  }>;
+  faqs: Array<{ id: string; question: string; answer: string }>;
+  gallery: Array<{ id: string; title: string | null; imageUrl: string }>;
+  testimonials: Array<{ id: string; author: string; role: string | null; quote: string; rating: number }>;
+  tenantDomains: Array<{ id: string; hostname: string; isPrimary: boolean }>;
+  customDomains: Array<{
+    id: string;
+    hostname: string;
+    verificationToken: string;
+    verificationStatus: string;
+    sslStatus: string;
+    isPrimary: boolean;
+    lastError: string | null;
+    dnsInstructions: {
+      txtRecordHost: string;
+      txtRecordValue: string;
+      cnameHost: string;
+      cnameTarget: string;
+    };
+  }>;
+  mainDomain: string;
+}
+
+export interface PublicTenantSiteDto {
+  library: {
+    id: string;
+    name: string;
+    subdomainSlug: string;
+    logoUrl: string | null;
+    address: string | null;
+    city: string | null;
+    country: string;
+    contactNumber: string | null;
+    email: string | null;
+    currency: string;
+  };
+  website: WebsiteWorkspaceDto['setting'];
+  sections: WebsiteWorkspaceDto['sections'];
+  sliders: WebsiteWorkspaceDto['sliders'];
+  offers: WebsiteWorkspaceDto['offers'];
+  faqs: WebsiteWorkspaceDto['faqs'];
+  gallery: WebsiteWorkspaceDto['gallery'];
+  testimonials: WebsiteWorkspaceDto['testimonials'];
+  pricing: Array<{
+    id: string;
+    name: string;
+    durationType: string;
+    durationDays: number | null;
+    baseAmount: number;
+    admissionFee: number;
+    securityDeposit: number;
+    shiftName: string;
+  }>;
+  seatAvailability: Array<{
+    shiftId: string;
+    name: string;
+    shortLabel: string;
+    startTime: string;
+    endTime: string;
+    totalSeats: number;
+    availableSeats: number;
+  }>;
+}
+
+export interface OwnerSubscriptionReportsDto {
+  month: string;
+  subscription: {
+    id: string;
+    planId: string;
+    planName: string;
+    status: string;
+    billingCycle: string;
+    amount: number;
+    endsAt: string | null;
+    trialEndsAt: string | null;
+    maxSeats: number;
+    maxFloors: number;
+    customDomain: boolean;
+    whatsappApi: boolean;
+  } | null;
+  usage: { seatsUsed: number; floorsUsed: number };
+  availablePlans: Array<{
+    id: string;
+    name: string;
+    slug: string;
+    monthlyPrice: number;
+    yearlyPrice: number;
+    maxSeats: number;
+    maxFloors: number;
+    customDomain: boolean;
+    whatsappApi: boolean;
+    features: string[];
+  }>;
+  reports: {
+    totalCollections: number;
+    totalExpenses: number;
+    netSurplus: number;
+    pendingDues: number;
+    pendingInvoicesCount: number;
+    attendanceRate: number;
+    occupancyByShift: Array<{
+      shiftId: string;
+      name: string;
+      shortLabel: string;
+      booked: number;
+      capacity: number;
+      occupancyPercent: number;
+    }>;
+  };
+}
+
+export interface PublicSaasHomeDto {
+  domain: string;
+  supportEmail: string;
+  pages: Array<{
+    id: string;
+    slug: string;
+    title: string;
+    content: Record<string, unknown>;
+    isPublished: boolean;
+  }>;
+  posts: Array<{
+    id: string;
+    slug: string;
+    title: string;
+    excerpt: string | null;
+    body: string;
+    publishedAt: string | null;
+  }>;
+  plans: Array<{
+    id: string;
+    name: string;
+    slug: string;
+    description: string | null;
+    monthlyPrice: number;
+    yearlyPrice: number;
+    currency: string;
+    maxSeats: number;
+    maxFloors: number;
+    customDomain: boolean;
+    whatsappApi: boolean;
+    features: string[];
+  }>;
+}
+
+export interface PublicDirectoryLibraryDto {
+  id: string;
+  name: string;
+  subdomainSlug: string;
+  city: string | null;
+  state: string | null;
+  country: string;
+  logoUrl: string | null;
+  tagline: string | null;
+  facilities: string[];
+  seatCount: number;
+  websiteUrl: string;
+}
+
+export interface AdminEnquiryDto {
+  id: string;
+  ownerName: string;
+  libraryName: string;
+  mobile: string;
+  email: string;
+  city: string;
+  country: string;
+  seatCount: number;
+  message: string | null;
+  status: LeadStatus;
+  followUpDate: string | null;
+  createdAt: string;
+  notes: Array<{
+    id: string;
+    note: string;
+    createdAt: string;
+    author: { name: string; email: string } | null;
+  }>;
+}
+
+export interface AdminRevenueAnalyticsDto {
+  kpis: {
+    mrr: number;
+    arr: number;
+    totalLibraries: number;
+    activeLibraries: number;
+    trialLibraries: number;
+    suspendedLibraries: number;
+    openLeads: number;
+    convertedLeads: number;
+  };
+  revenueByPlan: Array<{ planName: string; count: number; mrr: number }>;
+  subscriptions: Array<{
+    id: string;
+    tenantId: string;
+    tenantName: string;
+    tenantStatus: string;
+    planName: string;
+    billingCycle: string;
+    status: string;
+    amount: number;
+    endsAt: string | null;
+  }>;
+}
+
+export async function fetchWebsiteWorkspaceApi(): Promise<WebsiteWorkspaceDto> {
+  return apiRequest<WebsiteWorkspaceDto>('/owner/website');
+}
+
+export async function updateWebsiteSettingsApi(input: UpdateWebsiteSettingsInput) {
+  return apiRequest('/owner/website/settings', {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function addWebsiteOfferApi(input: {
+  title: string;
+  description?: string;
+  badgeText?: string;
+  expiresAt?: string;
+}) {
+  return apiRequest('/owner/website/offers', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deleteWebsiteOfferApi(id: string) {
+  return apiRequest(`/owner/website/offers/${id}`, { method: 'DELETE' });
+}
+
+export async function addWebsiteFaqApi(input: { question: string; answer: string }) {
+  return apiRequest('/owner/website/faqs', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deleteWebsiteFaqApi(id: string) {
+  return apiRequest(`/owner/website/faqs/${id}`, { method: 'DELETE' });
+}
+
+export async function addCustomDomainApi(input: AddCustomDomainInput) {
+  return apiRequest('/owner/domains', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function verifyCustomDomainApi(domainId: string) {
+  return apiRequest(`/owner/domains/${domainId}/verify`, { method: 'POST' });
+}
+
+export async function setPrimaryCustomDomainApi(domainId: string) {
+  return apiRequest(`/owner/domains/${domainId}/primary`, { method: 'POST' });
+}
+
+export async function removeCustomDomainApi(domainId: string) {
+  return apiRequest(`/owner/domains/${domainId}`, { method: 'DELETE' });
+}
+
+export async function fetchOwnerSubscriptionReportsApi(
+  month: string,
+): Promise<OwnerSubscriptionReportsDto> {
+  return apiRequest<OwnerSubscriptionReportsDto>(
+    `/owner/subscription-reports?month=${encodeURIComponent(month)}`,
+  );
+}
+
+export async function ownerChangePlanApi(input: {
+  planId: string;
+  billingCycle: 'MONTHLY' | 'QUARTERLY' | 'YEARLY';
+}) {
+  return apiRequest('/owner/subscription/change-plan', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchPublicTenantSiteApi(params: {
+  slug?: string;
+  preview?: boolean;
+}): Promise<PublicTenantSiteDto> {
+  const qs = new URLSearchParams();
+  if (params.slug) qs.set('slug', params.slug);
+  if (params.preview) qs.set('preview', 'true');
+  const q = qs.toString();
+  return apiRequest<PublicTenantSiteDto>(`/public/site${q ? `?${q}` : ''}`);
+}
+
+export async function fetchPublicSaasHomeApi(): Promise<PublicSaasHomeDto> {
+  return apiRequest<PublicSaasHomeDto>('/public/saas/home');
+}
+
+export async function fetchPublicDirectoryApi(params: {
+  search?: string;
+  city?: string;
+}): Promise<{ libraries: PublicDirectoryLibraryDto[] }> {
+  const qs = new URLSearchParams();
+  if (params.search) qs.set('search', params.search);
+  if (params.city) qs.set('city', params.city);
+  const q = qs.toString();
+  return apiRequest<{ libraries: PublicDirectoryLibraryDto[] }>(
+    `/public/directory${q ? `?${q}` : ''}`,
+  );
+}
+
+export async function submitPublicEnquiryApi(input: CreateEnquiryInput) {
+  return apiRequest('/public/enquiries', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchAdminEnquiriesApi(params: {
+  status?: LeadStatus | '';
+  search?: string;
+}): Promise<{ enquiries: AdminEnquiryDto[] }> {
+  const qs = new URLSearchParams();
+  if (params.status) qs.set('status', params.status);
+  if (params.search) qs.set('search', params.search);
+  const q = qs.toString();
+  return apiRequest<{ enquiries: AdminEnquiryDto[] }>(
+    `/admin/enquiries${q ? `?${q}` : ''}`,
+  );
+}
+
+export async function updateAdminEnquiryApi(
+  id: string,
+  input: { status?: LeadStatus; followUpDate?: string | null },
+) {
+  return apiRequest(`/admin/enquiries/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function addAdminEnquiryNoteApi(id: string, note: string) {
+  return apiRequest(`/admin/enquiries/${id}/notes`, {
+    method: 'POST',
+    body: JSON.stringify({ note }),
+  });
+}
+
+export async function sendAdminEnquiryEmailApi(
+  id: string,
+  input: { subject: string; message: string },
+): Promise<{ delivery: { logId: string; status: string; errorMessage: string | null } }> {
+  return apiRequest<{ delivery: { logId: string; status: string; errorMessage: string | null } }>(
+    `/admin/enquiries/${id}/email`,
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function fetchAdminCmsApi(): Promise<{
+  pages: Array<{ id: string; slug: string; title: string; isPublished: boolean; content: Record<string, unknown> }>;
+  posts: Array<{ id: string; slug: string; title: string; excerpt: string | null; body: string; isPublished: boolean }>;
+}> {
+  const [pagesRes, postsRes] = await Promise.all([
+    apiRequest<{ pages: Array<{ id: string; slug: string; title: string; isPublished: boolean; content: Record<string, unknown> }> }>('/admin/cms/pages'),
+    apiRequest<{ posts: Array<{ id: string; slug: string; title: string; excerpt: string | null; body: string; isPublished: boolean }> }>('/admin/cms/blog'),
+  ]);
+  return { pages: pagesRes.pages, posts: postsRes.posts };
+}
+
+export async function upsertAdminCmsPageApi(input: {
+  slug: string;
+  title: string;
+  content: Record<string, unknown>;
+  isPublished: boolean;
+}) {
+  return apiRequest('/admin/cms/pages', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function createAdminBlogPostApi(input: {
+  slug: string;
+  title: string;
+  excerpt?: string;
+  body: string;
+  isPublished: boolean;
+}) {
+  return apiRequest('/admin/cms/blog', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchAdminRevenueAnalyticsApi(): Promise<AdminRevenueAnalyticsDto> {
+  return apiRequest<AdminRevenueAnalyticsDto>('/admin/analytics/revenue');
+}

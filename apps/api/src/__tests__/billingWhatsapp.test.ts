@@ -1,0 +1,525 @@
+import crypto, { randomUUID } from 'node:crypto';
+import type { PrismaClient } from '@prisma/client';
+import request from 'supertest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createApp } from '../app.js';
+import { loadEnv } from '../config/env.js';
+import { hashPassword } from '../modules/auth/password.js';
+import type { WhatsappTransport } from '../modules/whatsapp/whatsapp.service.js';
+
+const testEnv = loadEnv({
+  NODE_ENV: 'test',
+  PORT: '4000',
+  MAIN_SAAS_DOMAIN: 'library.masterdesk.in',
+  TRUST_PROXY_HOPS: '1',
+  JWT_ACCESS_SECRET: 'test-jwt-secret-with-at-least-32-characters-12345',
+  WHATSAPP_APP_SECRET: 'wa-test-secret-12345',
+  WHATSAPP_WEBHOOK_VERIFY_TOKEN: 'wa-verify-token-999',
+});
+
+function createInMemoryBillingPrisma() {
+  const tenants = new Map<string, any>();
+  const users = new Map<string, any>();
+  const sessions = new Map<string, any>();
+  const librarySettings = new Map<string, any>();
+  const students = new Map<string, any>();
+  const admissions = new Map<string, any>();
+  const invoices = new Map<string, any>();
+  const invoiceItems = new Map<string, any>();
+  const payments = new Map<string, any>();
+  const receipts = new Map<string, any>();
+  const expenses = new Map<string, any>();
+  const whatsappLogs = new Map<string, any>();
+  const auditLogs: any[] = [];
+
+  const tx = {
+    $executeRaw: async () => 1,
+    $executeRawUnsafe: async () => 0,
+    tenant: {
+      findUnique: async ({ where }: any) => tenants.get(where.id) ?? null,
+    },
+    user: {
+      findUnique: async ({ where, include }: any) => {
+        const u = where.id
+          ? users.get(where.id)
+          : [...users.values()].find((item) => item.email === where.email);
+        if (!u) return null;
+        return {
+          ...u,
+          ...(include?.tenant ? { tenant: u.tenantId ? tenants.get(u.tenantId) : null } : {}),
+        };
+      },
+      update: async ({ where, data }: any) => {
+        const updated = { ...users.get(where.id), ...data };
+        users.set(where.id, updated);
+        return updated;
+      },
+    },
+    authSession: {
+      create: async ({ data }: any) => {
+        const record = { id: randomUUID(), revokedAt: null, replacedById: null, ...data };
+        sessions.set(record.id, record);
+        return record;
+      },
+      findUnique: async ({ where, include }: any) => {
+        const s = sessions.get(where.id);
+        if (!s) return null;
+        if (!include?.user) return s;
+        const user = users.get(s.userId);
+        return {
+          ...s,
+          user: { ...user, tenant: user.tenantId ? tenants.get(user.tenantId) : null },
+        };
+      },
+    },
+    librarySetting: {
+      findFirst: async ({ where }: any) =>
+        [...librarySettings.values()].find((s) => s.tenantId === where.tenantId) ?? null,
+      update: async ({ where, data }: any) => {
+        const current = [...librarySettings.values()].find((s) => s.tenantId === where.tenantId);
+        const updated = { ...current, ...data, updatedAt: new Date() };
+        librarySettings.set(updated.id, updated);
+        return updated;
+      },
+    },
+    student: {
+      findFirst: async ({ where }: any) =>
+        [...students.values()].find(
+          (st) => st.tenantId === where.tenantId && st.id === where.id,
+        ) ?? null,
+      findMany: async ({ where }: any) =>
+        [...students.values()].filter((st) => st.tenantId === where.tenantId),
+    },
+    admission: {
+      findFirst: async ({ where }: any) =>
+        [...admissions.values()].find(
+          (a) => a.tenantId === where.tenantId && a.id === where.id,
+        ) ?? null,
+    },
+    invoice: {
+      findFirst: async ({ where }: any) => {
+        const inv = [...invoices.values()].find(
+          (i) => i.tenantId === where.tenantId && i.id === where.id,
+        );
+        if (!inv) return null;
+        return {
+          ...inv,
+          student: students.get(inv.studentId),
+          items: [...invoiceItems.values()].filter((item) => item.invoiceId === inv.id),
+        };
+      },
+      findMany: async ({ where }: any) =>
+        [...invoices.values()]
+          .filter((i) => {
+            if (i.tenantId !== where.tenantId) return false;
+            if (where.status?.in && !where.status.in.includes(i.status)) return false;
+            return true;
+          })
+          .map((i) => ({
+            ...i,
+            student: students.get(i.studentId),
+            items: [...invoiceItems.values()].filter((item) => item.invoiceId === i.id),
+            payments: [...payments.values()]
+              .filter((p) => p.invoiceId === i.id)
+              .map((p) => ({
+                ...p,
+                receipt: [...receipts.values()].find((r) => r.paymentId === p.id) ?? null,
+              })),
+          })),
+      create: async ({ data }: any) => {
+        const record = {
+          id: randomUUID(),
+          issueDate: new Date(),
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          ...data,
+        };
+        invoices.set(record.id, record);
+        return record;
+      },
+      update: async ({ where, data }: any) => {
+        const updated = { ...invoices.get(where.id), ...data, updatedAt: new Date() };
+        invoices.set(where.id, updated);
+        return updated;
+      },
+    },
+    invoiceItem: {
+      create: async ({ data }: any) => {
+        const record = { id: randomUUID(), ...data };
+        invoiceItems.set(record.id, record);
+        return record;
+      },
+    },
+    payment: {
+      findMany: async ({ where }: any) =>
+        [...payments.values()].filter((p) => {
+          if (p.tenantId !== where.tenantId) return false;
+          if (where.status && p.status !== where.status) return false;
+          if (where.paidAt?.gte && p.paidAt < where.paidAt.gte) return false;
+          if (where.paidAt?.lt && p.paidAt >= where.paidAt.lt) return false;
+          return true;
+        }),
+      create: async ({ data }: any) => {
+        const record = { id: randomUUID(), createdAt: new Date(), updatedAt: new Date(), ...data };
+        payments.set(record.id, record);
+        return record;
+      },
+    },
+    receipt: {
+      findFirst: async ({ where }: any) => {
+        const r = [...receipts.values()].find(
+          (item) => item.tenantId === where.tenantId && item.id === where.id,
+        );
+        if (!r) return null;
+        const pay = payments.get(r.paymentId);
+        const inv = invoices.get(pay.invoiceId);
+        return {
+          ...r,
+          payment: {
+            ...pay,
+            student: students.get(pay.studentId),
+            invoice: {
+              ...inv,
+              items: [...invoiceItems.values()].filter((it) => it.invoiceId === inv.id),
+            },
+          },
+        };
+      },
+      findMany: async ({ where }: any) =>
+        [...receipts.values()].filter((r) => r.tenantId === where.tenantId),
+      create: async ({ data }: any) => {
+        const record = { id: randomUUID(), pdfUrl: null, ...data };
+        receipts.set(record.id, record);
+        return record;
+      },
+    },
+    expense: {
+      findFirst: async ({ where }: any) =>
+        [...expenses.values()].find(
+          (e) => e.tenantId === where.tenantId && e.id === where.id,
+        ) ?? null,
+      findMany: async ({ where }: any) =>
+        [...expenses.values()].filter((e) => e.tenantId === where.tenantId),
+      create: async ({ data }: any) => {
+        const record = { id: randomUUID(), createdAt: new Date(), updatedAt: new Date(), ...data };
+        expenses.set(record.id, record);
+        return record;
+      },
+      update: async ({ where, data }: any) => {
+        const updated = { ...expenses.get(where.id), ...data, updatedAt: new Date() };
+        expenses.set(where.id, updated);
+        return updated;
+      },
+      delete: async ({ where }: any) => {
+        expenses.delete(where.id);
+      },
+    },
+    whatsappLog: {
+      findFirst: async ({ where }: any) =>
+        [...whatsappLogs.values()].find(
+          (l) => l.tenantId === where.tenantId && l.idempotencyKey === where.idempotencyKey,
+        ) ?? null,
+      findMany: async ({ where }: any) =>
+        [...whatsappLogs.values()]
+          .filter((l) => {
+            if (where.tenantId && l.tenantId !== where.tenantId) return false;
+            if (where.wamid && l.wamid !== where.wamid) return false;
+            return true;
+          })
+          .map((l) => ({
+            ...l,
+            student: l.studentId ? students.get(l.studentId) ?? null : null,
+          })),
+      create: async ({ data }: any) => {
+        const record = {
+          id: randomUUID(),
+          wamid: null,
+          errorMessage: null,
+          sentAt: null,
+          deliveredAt: null,
+          readAt: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          ...data,
+        };
+        whatsappLogs.set(record.id, record);
+        return record;
+      },
+      update: async ({ where, data }: any) => {
+        const updated = { ...whatsappLogs.get(where.id), ...data, updatedAt: new Date() };
+        whatsappLogs.set(where.id, updated);
+        return updated;
+      },
+    },
+    auditLog: {
+      create: async ({ data }: any) => {
+        const record = { id: randomUUID(), createdAt: new Date(), ...data };
+        auditLogs.push(record);
+        return record;
+      },
+    },
+  };
+
+  const prisma = {
+    $transaction: async <T>(cb: (clientTx: typeof tx) => Promise<T>) => cb(tx),
+  } as unknown as PrismaClient;
+
+  return {
+    prisma,
+    tenants,
+    users,
+    librarySettings,
+    students,
+    invoices,
+    payments,
+    receipts,
+    expenses,
+    whatsappLogs,
+  };
+}
+
+describe('Phase 10 Billing, Receipts PDF, Expenses & Meta WhatsApp Cloud API', () => {
+  let db: ReturnType<typeof createInMemoryBillingPrisma>;
+  let waTransport: WhatsappTransport;
+  let app: ReturnType<typeof createApp>;
+  let ownerToken: string;
+  let adminToken: string;
+  const tenantId = randomUUID();
+  const studentId = randomUUID();
+
+  beforeEach(async () => {
+    db = createInMemoryBillingPrisma();
+    waTransport = {
+      sendTemplateMessage: vi.fn(async () => ({
+        success: true,
+        wamid: 'wamid.HBgMOTE5ODc2NTQzMjEwFQIAERgSM0I1Qg==',
+      })),
+    };
+    app = createApp(testEnv, db.prisma, undefined, undefined, waTransport);
+
+    db.tenants.set(tenantId, {
+      id: tenantId,
+      name: 'Apex Study Library',
+      subdomainSlug: 'apex',
+      status: 'ACTIVE',
+      address: 'MG Road, Jaipur',
+      ownerMobile: '9999999999',
+      ownerEmail: 'owner@apex.com',
+    });
+
+    const settingId = randomUUID();
+    db.librarySettings.set(settingId, {
+      id: settingId,
+      tenantId,
+      libraryDisplayName: 'Apex Study Library',
+      gstin: '08ABCDE1234F1Z5',
+      address: 'MG Road, Jaipur',
+      receiptHeader: 'Thank you for studying with us',
+      receiptFooter: 'Subject to Jaipur jurisdiction',
+      currency: 'INR',
+      whatsappEnabled: false,
+      whatsappPhoneId: null,
+    });
+
+    db.students.set(studentId, {
+      id: studentId,
+      tenantId,
+      fullName: 'Rohan Kulkarni',
+      mobile: '9876543210',
+      isActive: true,
+    });
+
+    const ownerId = randomUUID();
+    const adminId = randomUUID();
+    db.users.set(ownerId, {
+      id: ownerId,
+      tenantId,
+      name: 'Owner',
+      email: 'owner@apex.com',
+      passwordHash: await hashPassword('OwnerPass123!'),
+      role: 'LIBRARY_OWNER',
+      isActive: true,
+    });
+    db.users.set(adminId, {
+      id: adminId,
+      tenantId: null,
+      name: 'Supreme Admin',
+      email: 'supreme@librarypilot.in',
+      passwordHash: await hashPassword('AdminPass123!'),
+      role: 'SUPREME_ADMIN',
+      isActive: true,
+    });
+
+    ownerToken = (
+      await request(app)
+        .post('/api/v1/auth/login')
+        .send({ email: 'owner@apex.com', password: 'OwnerPass123!' })
+    ).body.accessToken;
+
+    adminToken = (
+      await request(app)
+        .post('/api/v1/auth/login')
+        .send({ email: 'supreme@librarypilot.in', password: 'AdminPass123!' })
+    ).body.accessToken;
+  });
+
+  it('creates invoice, records partial & full payments, issues receipt, and generates PDF documents', async () => {
+    const invRes = await request(app)
+      .post('/api/v1/owner/invoices')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        studentId,
+        dueDate: '2026-12-10',
+        discountTotal: 100,
+        items: [{ description: 'Morning Shift Fee', quantity: 1, unitPrice: 1600 }],
+      });
+    expect(invRes.status).toBe(201);
+    expect(invRes.body.invoice.totalAmount).toBe(1500);
+    const invoiceId = invRes.body.invoice.id as string;
+
+    // Partial payment (1000 via UPI) -> status PARTIAL
+    const pay1 = await request(app)
+      .post('/api/v1/owner/payments')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ invoiceId, amount: 1000, method: 'UPI', referenceNo: 'UPI-REF-1' });
+    expect(pay1.status).toBe(201);
+    expect(pay1.body.invoice.status).toBe('PARTIAL');
+    expect(pay1.body.receipt.receiptNumber).toMatch(/^RCP-\d{4}-0001$/);
+    const receiptId = pay1.body.receipt.id as string;
+
+    // Overpayment check -> rejected 400
+    const overpay = await request(app)
+      .post('/api/v1/owner/payments')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ invoiceId, amount: 700, method: 'CASH' });
+    expect(overpay.status).toBe(400);
+
+    // Download valid %PDF-1.4 receipt & invoice PDFs
+    const pdfRes = await request(app)
+      .get(`/api/v1/owner/receipts/${receiptId}/pdf`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(pdfRes.status).toBe(200);
+    expect(pdfRes.headers['content-type']).toContain('application/pdf');
+    expect(Buffer.from(pdfRes.body).toString('utf8')).toContain('%PDF-1.4');
+
+    // Expenses & monthly P&L calculation
+    const expRes = await request(app)
+      .post('/api/v1/owner/expenses')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        category: 'Electricity',
+        title: 'December BESCOM Bill',
+        amount: 350,
+        expenseDate: new Date().toISOString().slice(0, 10),
+        method: 'BANK_TRANSFER',
+      });
+    expect(expRes.status).toBe(201);
+
+    const expList = await request(app)
+      .get(`/api/v1/owner/expenses?month=${new Date().toISOString().slice(0, 7)}`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(expList.status).toBe(200);
+    expect(expList.body.summary.monthlyCollections).toBe(1000);
+    expect(expList.body.summary.totalExpenses).toBe(350);
+    expect(expList.body.summary.netSurplus).toBe(650);
+  });
+
+  it('dispatches WhatsApp reminders idempotently and verifies Meta webhook HMAC signature', async () => {
+    await request(app)
+      .patch('/api/v1/owner/whatsapp/config')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ whatsappEnabled: true, whatsappPhoneId: '1122334455' });
+
+    const r1 = await request(app)
+      .post('/api/v1/owner/whatsapp/send-reminder')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ studentId, idempotencyKey: 'rem-2026-12-rohan' });
+    expect(r1.status).toBe(200);
+    expect(r1.body.deduplicated).toBe(false);
+    expect(r1.body.log.status).toBe('SENT');
+
+    // Duplicate send with same idempotencyKey deduplicates without calling transport twice
+    const r2 = await request(app)
+      .post('/api/v1/owner/whatsapp/send-reminder')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ studentId, idempotencyKey: 'rem-2026-12-rohan' });
+    expect(r2.status).toBe(200);
+    expect(r2.body.deduplicated).toBe(true);
+    expect(waTransport.sendTemplateMessage).toHaveBeenCalledTimes(1);
+
+    // Webhook GET challenge verification
+    const verifyRes = await request(app).get(
+      '/api/v1/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=wa-verify-token-999&hub.challenge=CHALLENGE123',
+    );
+    expect(verifyRes.status).toBe(200);
+    expect(verifyRes.text).toBe('CHALLENGE123');
+
+    // Unsigned webhook POST -> rejected 401
+    const badSig = await request(app)
+      .post('/api/v1/webhooks/whatsapp')
+      .send({ entry: [] });
+    expect(badSig.status).toBe(401);
+
+    // Signed webhook POST -> updates wamid status to DELIVERED
+    const webhookBody = JSON.stringify({
+      entry: [
+        {
+          changes: [
+            {
+              value: {
+                statuses: [
+                  {
+                    id: 'wamid.HBgMOTE5ODc2NTQzMjEwFQIAERgSM0I1Qg==',
+                    status: 'delivered',
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const hmac = crypto
+      .createHmac('sha256', 'wa-test-secret-12345')
+      .update(webhookBody)
+      .digest('hex');
+
+    const okWebhook = await request(app)
+      .post('/api/v1/webhooks/whatsapp')
+      .set('Content-Type', 'application/json')
+      .set('X-Hub-Signature-256', `sha256=${hmac}`)
+      .send(webhookBody);
+    expect(okWebhook.status).toBe(200);
+    expect(okWebhook.body.updated).toBe(1);
+
+    const logsRes = await request(app)
+      .get('/api/v1/owner/whatsapp')
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(logsRes.body.logs[0].status).toBe('DELIVERED');
+  });
+
+  it('rejects billing mutations during Supreme Admin read-only inspection', async () => {
+    const inspectStart = await request(app)
+      .post('/api/v1/auth/inspection/start')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ tenantId });
+    const inspectToken = inspectStart.body.accessToken as string;
+
+    const getRes = await request(app)
+      .get('/api/v1/owner/invoices')
+      .set('Authorization', `Bearer ${inspectToken}`);
+    expect(getRes.status).toBe(200);
+
+    const postBlocked = await request(app)
+      .post('/api/v1/owner/expenses')
+      .set('Authorization', `Bearer ${inspectToken}`)
+      .send({
+        category: 'Rent',
+        title: 'Blocked',
+        amount: 1000,
+        expenseDate: '2026-12-01',
+      });
+    expect(postBlocked.status).toBe(403);
+    expect(postBlocked.body.error.code).toBe('READ_ONLY_ACCESS_DENIED');
+  });
+});

@@ -1,13 +1,16 @@
 import { useQuery } from '@tanstack/react-query';
 import {
   Armchair,
+  BarChart3,
   Bell,
   Building2,
   Clock,
+  Globe,
   Grid2x2,
   LayoutDashboard,
   LogOut,
   Palette,
+  Receipt,
   Users,
 } from 'lucide-react';
 import { NavLink, Route, Routes, useNavigate } from 'react-router-dom';
@@ -22,6 +25,9 @@ import { OwnerOverviewPage } from './owner/OwnerOverviewPage';
 import { SeatManagementPage } from './owner/SeatManagementPage';
 import { ShiftsFeesPage } from './owner/ShiftsFeesPage';
 import { StudentsAttendancePage } from './owner/StudentsAttendancePage';
+import { BillingWhatsappPage } from './owner/BillingWhatsappPage';
+import { WebsiteDomainsPage } from './owner/WebsiteDomainsPage';
+import { SubscriptionReportsPage } from './owner/SubscriptionReportsPage';
 
 export function OwnerShellPage() {
   const navigate = useNavigate();
@@ -117,19 +123,22 @@ export function OwnerShellPage() {
             <Users className="h-4 w-4" />
             Students & Attendance
           </NavLink>
+          <NavLink to="/owner/billing" className={navLinkClass}>
+            <Receipt className="h-4 w-4" />
+            Invoices & WhatsApp
+          </NavLink>
+          <NavLink to="/owner/website" className={navLinkClass}>
+            <Globe className="h-4 w-4" />
+            Website & Domains
+          </NavLink>
+          <NavLink to="/owner/reports" className={navLinkClass}>
+            <BarChart3 className="h-4 w-4" />
+            Reports & Plan
+          </NavLink>
           <NavLink to="/owner/settings" className={navLinkClass}>
             <Palette className="h-4 w-4" />
             Branding & Profile
           </NavLink>
-          <div className="pt-4">
-            <p className="px-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Upcoming Modules
-            </p>
-            <div className="mt-1 space-y-1 px-3 text-xs text-muted-foreground">
-              <p className="py-1">Invoices & WhatsApp (Phase 10)</p>
-              <p className="py-1">Website & Domains (Phase 11)</p>
-            </div>
-          </div>
         </aside>
 
         <main>
@@ -139,6 +148,9 @@ export function OwnerShellPage() {
             <Route path="seats" element={<SeatManagementPage />} />
             <Route path="shifts-fees" element={<ShiftsFeesPage />} />
             <Route path="students" element={<StudentsAttendancePage />} />
+            <Route path="billing" element={<BillingWhatsappPage />} />
+            <Route path="website" element={<WebsiteDomainsPage />} />
+            <Route path="reports" element={<SubscriptionReportsPage />} />
             <Route path="settings" element={<OwnerBrandingPage />} />
           </Routes>
         </main>

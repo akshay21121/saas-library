@@ -180,4 +180,66 @@ export class EmailService {
       return { logId: log.id, status: 'FAILED', errorMessage };
     }
   }
+
+  async sendPlatformEmail(params: {
+    tenantId?: string | null;
+    to: string;
+    subject: string;
+    template: string;
+    text: string;
+    html?: string;
+  }): Promise<EmailDeliveryResult> {
+    const html =
+      params.html ??
+      `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#0f172a;white-space:pre-line">${escapeHtml(params.text)}</div>`;
+
+    const log = await withPlatformContext(async (tx) => {
+      return tx.emailLog.create({
+        data: {
+          tenantId: params.tenantId ?? null,
+          recipient: params.to,
+          subject: params.subject,
+          template: params.template,
+          status: 'QUEUED',
+        },
+      });
+    }, this.prisma);
+
+    try {
+      const sent = await this.transport.sendMail({
+        to: params.to,
+        subject: params.subject,
+        text: params.text,
+        html,
+      });
+
+      await withPlatformContext(async (tx) => {
+        await tx.emailLog.update({
+          where: { id: log.id },
+          data: {
+            status: 'SENT',
+            providerMsgId: sent.messageId ?? null,
+            sentAt: new Date(),
+            errorMessage: null,
+          },
+        });
+      }, this.prisma);
+
+      return { logId: log.id, status: 'SENT', errorMessage: null };
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'SMTP delivery failed';
+
+      await withPlatformContext(async (tx) => {
+        await tx.emailLog.update({
+          where: { id: log.id },
+          data: {
+            status: 'FAILED',
+            errorMessage: errorMessage.slice(0, 1000),
+          },
+        });
+      }, this.prisma);
+
+      return { logId: log.id, status: 'FAILED', errorMessage };
+    }
+  }
 }

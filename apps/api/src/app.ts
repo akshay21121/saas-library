@@ -7,10 +7,17 @@ import { createErrorHandler, notFoundHandler } from './middleware/errorHandler.j
 import { createHostResolverMiddleware } from './middleware/hostResolver.js';
 import { createSecurityMiddleware } from './middleware/security.js';
 import { EmailService, type EmailTransport } from './modules/email/email.service.js';
+import {
+  WhatsappService,
+  type WhatsappTransport,
+} from './modules/whatsapp/whatsapp.service.js';
+import type { DnsResolver } from './modules/website/website.service.js';
 import { createAdminRouter } from './routes/admin.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createHealthRouter } from './routes/health.js';
 import { createOwnerRouter } from './routes/owner.js';
+import { createPublicSiteRouter } from './routes/publicSite.js';
+import { createWebhooksRouter } from './routes/webhooks.js';
 import {
   createUploadsRouter,
   LocalTenantFileStorage,
@@ -22,10 +29,13 @@ export function createApp(
   customPrisma?: PrismaClient,
   customEmailTransport?: EmailTransport,
   customFileStorage?: TenantFileStorage,
+  customWhatsappTransport?: WhatsappTransport,
+  customDnsResolver?: DnsResolver,
 ): Express {
   const env = customEnv ?? loadEnv();
   const prisma = customPrisma ?? getPrismaClient();
   const emailService = new EmailService(env, prisma, customEmailTransport);
+  const whatsappService = new WhatsappService(env, prisma, customWhatsappTransport);
   const fileStorage = customFileStorage ?? new LocalTenantFileStorage(env.UPLOAD_DIR);
   const app = express();
 
@@ -34,7 +44,14 @@ export function createApp(
   const { helmetMiddleware, corsMiddleware, apiLimiter } = createSecurityMiddleware(env);
   app.use(helmetMiddleware);
   app.use(corsMiddleware);
-  app.use(express.json({ limit: '1mb' }));
+  app.use(
+    express.json({
+      limit: '1mb',
+      verify: (req, _res, buf) => {
+        (req as express.Request & { rawBody?: Buffer }).rawBody = buf;
+      },
+    }),
+  );
   app.use(cookieParser());
   app.use('/api', apiLimiter);
   app.use(createHostResolverMiddleware(env.MAIN_SAAS_DOMAIN));
@@ -42,7 +59,15 @@ export function createApp(
   app.use('/api/v1/health', createHealthRouter(env));
   app.use('/api/v1/auth', createAuthRouter(env, prisma));
   app.use('/api/v1/admin', createAdminRouter(env, prisma, emailService));
-  app.use('/api/v1/owner', createOwnerRouter(env, prisma, fileStorage));
+  app.use(
+    '/api/v1/owner',
+    createOwnerRouter(env, prisma, fileStorage, whatsappService, emailService, customDnsResolver),
+  );
+  app.use(
+    '/api/v1/public',
+    createPublicSiteRouter(env, prisma, fileStorage, emailService, customDnsResolver),
+  );
+  app.use('/api/v1/webhooks', createWebhooksRouter(env, whatsappService));
   app.use('/api/v1/uploads', createUploadsRouter(env.UPLOAD_DIR));
 
   app.use(notFoundHandler);

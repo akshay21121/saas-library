@@ -4,6 +4,7 @@ import multer from 'multer';
 import {
   ERROR_CODES,
   OWNER_BRANDING_CATEGORIES,
+  ownerChangePlanSchema,
   updateLibrarySettingsSchema,
   type OwnerBrandingCategory,
 } from '@librarypilot/shared';
@@ -20,6 +21,12 @@ import { createFloorPlanRouter } from './floorPlan.js';
 import { createSeatBookingRouter } from './seatBooking.js';
 import { createShiftsFeesRouter } from './shiftsFees.js';
 import { createStudentsAttendanceRouter } from './studentsAttendance.js';
+import { createBillingRouter } from './billing.js';
+import { createWebsiteRouter } from './website.js';
+import { EmailService } from '../modules/email/email.service.js';
+import { PlatformGrowthService } from '../modules/platform/platformGrowth.service.js';
+import type { DnsResolver } from '../modules/website/website.service.js';
+import { WhatsappService } from '../modules/whatsapp/whatsapp.service.js';
 import { AppError } from '../utils/errors.js';
 import type { TenantFileStorage } from '../utils/uploads.js';
 
@@ -32,11 +39,15 @@ export function createOwnerRouter(
   env: AppEnv,
   prisma: PrismaClient = getPrismaClient(),
   fileStorage: TenantFileStorage,
+  whatsappService: WhatsappService = new WhatsappService(env, prisma),
+  emailService: EmailService = new EmailService(env, prisma),
+  customDnsResolver?: DnsResolver,
 ): Router {
   const router = Router();
   const requireAuth = createRequireAuth(env, prisma);
   const readOnlyGuard = enforceReadOnlyInspection(prisma);
   const ownerService = new OwnerService(fileStorage, prisma);
+  const growthService = new PlatformGrowthService(env, emailService, prisma);
 
   router.use(
     requireAuth,
@@ -117,6 +128,33 @@ export function createOwnerRouter(
   router.use(createSeatBookingRouter(prisma));
   router.use(createShiftsFeesRouter(prisma));
   router.use(createStudentsAttendanceRouter(prisma, fileStorage));
+  router.use(createBillingRouter(prisma, whatsappService));
+  router.use(createWebsiteRouter(env, fileStorage, prisma, customDnsResolver));
+
+  router.get('/subscription-reports', async (req, res) => {
+    const { tenantId, readOnly } = resolveEffectiveTenant(req);
+    const month =
+      typeof req.query.month === 'string' && /^\d{4}-\d{2}$/.test(req.query.month)
+        ? req.query.month
+        : new Date().toISOString().slice(0, 7);
+    const data = await growthService.getOwnerSubscriptionAndReports(
+      tenantId,
+      month,
+      readOnly,
+    );
+    res.json(data);
+  });
+
+  router.post('/subscription/change-plan', async (req, res) => {
+    const { tenantId } = resolveEffectiveTenant(req);
+    const input = ownerChangePlanSchema.parse(req.body);
+    const subscription = await growthService.ownerChangeSubscriptionPlan(
+      tenantId,
+      input,
+      req.auth!.userId,
+    );
+    res.json({ subscription });
+  });
 
   return router;
 }

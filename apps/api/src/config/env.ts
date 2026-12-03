@@ -32,6 +32,9 @@ const envSchema = z
     SMTP_FROM_EMAIL: z.string().email().default('noreply@library.masterdesk.in'),
     SUPPORT_EMAIL: z.string().email().default('support@library.masterdesk.in'),
     UPLOAD_DIR: z.string().trim().min(1).default('./uploads'),
+    WHATSAPP_ACCESS_TOKEN: z.string().trim().optional(),
+    WHATSAPP_APP_SECRET: z.string().trim().optional(),
+    WHATSAPP_WEBHOOK_VERIFY_TOKEN: z.string().trim().optional(),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === 'production' && !data.JWT_ACCESS_SECRET) {

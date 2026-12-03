@@ -44,7 +44,7 @@ export function OwnerOverviewPage() {
     { label: 'Configure shifts, working days & fees', done: setupChecklist.shiftsConfigured, to: '/owner/shifts-fees' },
     { label: 'Design floor plan & bookable seats', done: setupChecklist.floorPlanDesigned, to: '/owner/floor-plan' },
     { label: 'Create seats & assign students', done: setupChecklist.seatsCreated, to: '/owner/seats' },
-    { label: 'Publish your library website (Phase 11)', done: setupChecklist.websitePublished },
+    { label: 'Publish your library website', done: setupChecklist.websitePublished, to: '/owner/website' },
   ];
 
   return (

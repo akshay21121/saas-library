@@ -1,16 +1,26 @@
 import type { PrismaClient } from '@prisma/client';
 import { Router } from 'express';
 import {
+  addEnquiryNoteSchema,
+  createBlogPostSchema,
   createLibrarySchema,
+  listEnquiriesQuerySchema,
   listLibrariesQuerySchema,
+  sendEnquiryEmailSchema,
+  updateBlogPostSchema,
+  updateEnquirySchema,
   updateLibrarySchema,
   updateLibraryStatusSchema,
+  updateTenantSubscriptionSchema,
+  upsertCmsPageSchema,
 } from '@librarypilot/shared';
+import { z } from 'zod';
 import type { AppEnv } from '../config/env.js';
 import { getPrismaClient } from '../db/prisma.js';
 import { createRequireAuth, requireRole } from '../middleware/auth.js';
 import { AdminService } from '../modules/admin/admin.service.js';
 import { EmailService } from '../modules/email/email.service.js';
+import { PlatformGrowthService } from '../modules/platform/platformGrowth.service.js';
 
 export function createAdminRouter(
   env: AppEnv,
@@ -20,6 +30,7 @@ export function createAdminRouter(
   const router = Router();
   const requireAuth = createRequireAuth(env, prisma);
   const adminService = new AdminService(env, emailService, prisma);
+  const growthService = new PlatformGrowthService(env, emailService, prisma);
 
   router.use(requireAuth, requireRole('SUPREME_ADMIN'));
 
@@ -89,6 +100,105 @@ export function createAdminRouter(
       ipAddress: req.ip,
     });
     res.json(result);
+  });
+
+  // Phase 12: Main SaaS CMS & Blog
+  router.get('/cms/pages', async (_req, res) => {
+    const pages = await growthService.listCmsPages();
+    res.json({ pages });
+  });
+
+  router.post('/cms/pages', async (req, res) => {
+    const input = upsertCmsPageSchema.parse(req.body);
+    const page = await growthService.upsertCmsPage(input, req.auth!.userId);
+    res.json({ page });
+  });
+
+  router.delete('/cms/pages/:id', async (req, res) => {
+    await growthService.deleteCmsPage(String(req.params.id));
+    res.json({ ok: true });
+  });
+
+  router.get('/cms/blog', async (_req, res) => {
+    const posts = await growthService.listBlogPosts(false);
+    res.json({ posts });
+  });
+
+  router.post('/cms/blog', async (req, res) => {
+    const input = createBlogPostSchema.parse(req.body);
+    const post = await growthService.createBlogPost(input, req.auth!.userId);
+    res.status(201).json({ post });
+  });
+
+  router.patch('/cms/blog/:id', async (req, res) => {
+    const input = updateBlogPostSchema.parse(req.body);
+    const post = await growthService.updateBlogPost(String(req.params.id), input);
+    res.json({ post });
+  });
+
+  router.delete('/cms/blog/:id', async (req, res) => {
+    await growthService.deleteBlogPost(String(req.params.id));
+    res.json({ ok: true });
+  });
+
+  // Phase 13: Directory override & Lead Management
+  router.patch('/libraries/:id/directory-visibility', async (req, res) => {
+    const { allow } = z.object({ allow: z.boolean() }).parse(req.body);
+    const setting = await growthService.setAdminDirectoryVisibility(
+      String(req.params.id),
+      allow,
+      req.auth!.userId,
+    );
+    res.json({ setting });
+  });
+
+  router.get('/enquiries', async (req, res) => {
+    const query = listEnquiriesQuerySchema.parse(req.query);
+    const data = await growthService.listEnquiries(query);
+    res.json(data);
+  });
+
+  router.patch('/enquiries/:id', async (req, res) => {
+    const input = updateEnquirySchema.parse(req.body);
+    const enquiry = await growthService.updateEnquiry(String(req.params.id), input);
+    res.json({ enquiry });
+  });
+
+  router.post('/enquiries/:id/notes', async (req, res) => {
+    const { note } = addEnquiryNoteSchema.parse(req.body);
+    const created = await growthService.addEnquiryNote(
+      String(req.params.id),
+      note,
+      req.auth!.userId,
+    );
+    res.status(201).json({ note: created });
+  });
+
+  router.post('/enquiries/:id/email', async (req, res) => {
+    const input = sendEnquiryEmailSchema.parse(req.body);
+    const delivery = await growthService.sendEnquiryEmail(
+      String(req.params.id),
+      input.subject,
+      input.message,
+      req.auth!.userId,
+    );
+    res.json({ delivery });
+  });
+
+  // Phase 14: Subscriptions & SaaS Revenue Analytics
+  router.patch('/libraries/:id/subscription', async (req, res) => {
+    const input = updateTenantSubscriptionSchema.parse(req.body);
+    const subscription = await growthService.updateTenantSubscription(
+      String(req.params.id),
+      input,
+      req.auth!.userId,
+    );
+    res.json({ subscription });
+  });
+
+  router.get('/analytics/revenue', async (_req, res) => {
+    const analytics = await growthService.getAdminRevenueAnalytics();
+    res.json(analytics);
   });
 
   return router;

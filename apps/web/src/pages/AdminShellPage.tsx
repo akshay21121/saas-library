@@ -35,12 +35,18 @@ import { ApiClientError, logoutApi } from '@/lib/api';
 import { useAuthStore } from '@/store/authStore';
 import { CreateLibraryModal } from './admin/CreateLibraryModal';
 import { EditLibraryModal } from './admin/EditLibraryModal';
+import {
+  AdminCmsPanel,
+  AdminLeadsPanel,
+  AdminRevenuePanel,
+} from './admin/AdminGrowthPanels';
 
 export function AdminShellPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user, setAuth } = useAuthStore();
 
+  const [adminTab, setAdminTab] = useState<'libraries' | 'leads' | 'cms' | 'revenue'>('libraries');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<TenantStatus | ''>('');
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -170,7 +176,32 @@ export function AdminShellPage() {
       </header>
 
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
-        {feedbackBanner && (
+        <div className="flex flex-wrap gap-2 border-b pb-3">
+          {(
+            [
+              ['libraries', 'Libraries & Provisioning'],
+              ['leads', 'Leads & Enquiries'],
+              ['cms', 'SaaS CMS & Blog'],
+              ['revenue', 'Revenue & Subscriptions'],
+            ] as const
+          ).map(([key, label]) => (
+            <Button
+              key={key}
+              type="button"
+              size="sm"
+              variant={adminTab === key ? 'default' : 'outline'}
+              onClick={() => setAdminTab(key)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+
+        {adminTab === 'leads' && <AdminLeadsPanel />}
+        {adminTab === 'cms' && <AdminCmsPanel />}
+        {adminTab === 'revenue' && <AdminRevenuePanel />}
+
+        {adminTab === 'libraries' && feedbackBanner && (
           <div
             role="status"
             className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm ${
@@ -208,6 +239,8 @@ export function AdminShellPage() {
           </div>
         )}
 
+        {adminTab === 'libraries' && (
+        <>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Card>
             <CardHeader className="pb-2">
@@ -449,6 +482,8 @@ export function AdminShellPage() {
             )}
           </CardContent>
         </Card>
+        </>
+        )}
       </main>
 
       {showCreateModal && (

@@ -7,4 +7,7 @@ export * from './schemas/floorPlan.js';
 export * from './schemas/seatBooking.js';
 export * from './schemas/shiftsFees.js';
 export * from './schemas/studentsAttendance.js';
+export * from './schemas/billingWhatsapp.js';
+export * from './schemas/websiteDomains.js';
+export * from './schemas/platformGrowth.js';
 export * from './domain/host.js';
