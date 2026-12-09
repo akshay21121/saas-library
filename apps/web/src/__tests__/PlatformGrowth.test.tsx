@@ -372,6 +372,11 @@ describe('Phases 11-14 Website Builder, SaaS Site, Directory & Reports UI', () =
     expect(screen.getByText('Notice Board & Announcements')).toBeInTheDocument();
     expect(screen.queryByText(/Owner Login/i)).not.toBeInTheDocument();
 
+    // Verify wide global container class and 50/50 hero split
+    const main = screen.getByRole('main');
+    expect(main.className).toContain('max-w-[1680px]');
+    expect(main.className).toContain('xl:px-8');
+
     // Open mobile navigation menu and verify Owner Login is absent there too
     fireEvent.click(screen.getByRole('button', { name: /toggle navigation menu/i }));
     expect(screen.getByRole('navigation', { name: /mobile library navigation/i })).toBeInTheDocument();

@@ -24,6 +24,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { getClientHostClassification } from '@/lib/host';
 import { fetchPublicTenantSiteApi } from '@/lib/platformGrowthApi';
 
+const SITE_CONTAINER_CLASS =
+  'mx-auto w-full max-w-[1680px] px-3.5 sm:px-5 lg:px-6 xl:px-8 2xl:px-12';
+
 export function TenantPublicWebsitePage() {
   const { slug } = useParams<{ slug: string }>();
   const [searchParams] = useSearchParams();
@@ -213,7 +216,7 @@ export function TenantPublicWebsitePage() {
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-2.5 px-4 pb-4 pt-0 text-sm text-muted-foreground sm:px-5">
-                <p className="break-words leading-relaxed">
+                <p className="max-w-prose break-words leading-relaxed">
                   {website?.aboutText ||
                     `${library.name} provides a peaceful, distraction-free study environment with dedicated seats and flexible shifts.`}
                 </p>
@@ -526,7 +529,7 @@ export function TenantPublicWebsitePage() {
     <div className="flex min-h-screen flex-col bg-slate-50">
       {/* Top Library Navigation Header */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 px-4 py-2.5 sm:px-6 lg:px-8">
+        <div className={`${SITE_CONTAINER_CLASS} flex items-center justify-between gap-4 py-2.5`}>
           <div className="flex min-w-0 items-center gap-2.5">
             {library.logoUrl ? (
               <img
@@ -570,9 +573,9 @@ export function TenantPublicWebsitePage() {
         {mobileNavOpen && (
           <nav
             aria-label="Mobile library navigation"
-            className="border-t border-slate-200 bg-white px-4 py-2.5 md:hidden"
+            className="border-t border-slate-200 bg-white py-2.5 md:hidden"
           >
-            <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs font-medium text-slate-700">
+            <div className={`${SITE_CONTAINER_CLASS} flex flex-wrap gap-x-4 gap-y-2 text-xs font-medium text-slate-700`}>
               {navItems.map((item) => (
                 <a
                   key={item.href}
@@ -591,13 +594,17 @@ export function TenantPublicWebsitePage() {
       {/* Hero / Slider Banner */}
       {isSectionEnabled('HERO') && (
         <section
-          className="relative px-4 py-6 text-white sm:px-6 sm:py-8 lg:px-8 lg:py-9"
+          className="relative py-6 text-white sm:py-8 lg:py-9"
           style={{
             background: `linear-gradient(135deg, ${primary} 0%, ${accent} 100%)`,
           }}
         >
-          <div className="mx-auto grid w-full max-w-7xl items-center gap-5 md:grid-cols-12 md:gap-7">
-            <div className="min-w-0 space-y-2.5 md:col-span-7">
+          <div
+            className={`${SITE_CONTAINER_CLASS} grid items-center gap-6 ${
+              activeSlide?.imageUrl ? 'md:grid-cols-2 lg:gap-10' : ''
+            }`}
+          >
+            <div className={`min-w-0 space-y-2.5 ${activeSlide?.imageUrl ? '' : 'max-w-2xl'}`}>
               {(isPreview || library.city) && (
                 <div className="flex flex-wrap items-center gap-2">
                   {isPreview && <Badge variant="warning">Owner Preview Mode</Badge>}
@@ -608,10 +615,10 @@ export function TenantPublicWebsitePage() {
                   )}
                 </div>
               )}
-              <h1 className="break-words text-2xl font-bold tracking-tight sm:text-3xl lg:text-[2rem]">
+              <h1 className="break-words text-2xl font-bold tracking-tight sm:text-3xl lg:text-4xl">
                 {activeSlide ? activeSlide.title : library.name}
               </h1>
-              <p className="max-w-xl break-words text-sm leading-relaxed text-white/90 sm:text-base">
+              <p className="max-w-prose break-words text-sm leading-relaxed text-white/90 sm:text-base">
                 {activeSlide?.subtitle ||
                   website?.tagline ||
                   'Quiet, comfortable study library with flexible shift timings and reserved seats.'}
@@ -649,12 +656,12 @@ export function TenantPublicWebsitePage() {
             </div>
 
             {activeSlide?.imageUrl && (
-              <div className="relative min-w-0 md:col-span-5">
+              <div className="relative min-w-0">
                 <div className="relative overflow-hidden rounded-xl border border-white/20 bg-white/10 shadow-lg">
                   <img
                     src={activeSlide.imageUrl}
                     alt={activeSlide.title}
-                    className="aspect-[16/10] max-h-60 w-full object-cover sm:max-h-64"
+                    className="aspect-[16/10] max-h-64 w-full object-cover sm:max-h-72 lg:max-h-[320px]"
                   />
                   {sliders.length > 1 && (
                     <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5 rounded-lg bg-slate-900/60 p-1 backdrop-blur-xs">
@@ -693,13 +700,13 @@ export function TenantPublicWebsitePage() {
       )}
 
       {/* Dynamic Sections */}
-      <main className="mx-auto w-full max-w-7xl flex-1 space-y-4 px-4 py-4 sm:space-y-5 sm:px-6 sm:py-5 lg:px-8">
+      <main className={`${SITE_CONTAINER_CLASS} flex-1 space-y-4 py-4 sm:space-y-5 sm:py-5`}>
         {sortedRenderableBlocks.map((b) => b.render())}
       </main>
 
       {/* Branded Footer */}
-      <footer className="border-t bg-slate-900 px-4 py-5 text-xs text-slate-400 sm:px-6 lg:px-8">
-        <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-3">
+      <footer className="border-t bg-slate-900 py-5 text-xs text-slate-400">
+        <div className={`${SITE_CONTAINER_CLASS} flex flex-wrap items-center justify-between gap-3`}>
           <div>
             <span className="font-semibold text-white">{library.name}</span>
             {library.city ? ` • ${library.city}, ${library.country}` : ''}
