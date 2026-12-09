@@ -24,17 +24,13 @@ import {
   addCustomDomainApi,
   addWebsiteAnnouncementApi,
   addWebsiteFaqApi,
-  addWebsiteGalleryItemApi,
   addWebsiteOfferApi,
-  addWebsiteSliderApi,
   addWebsiteTestimonialApi,
   createWebsiteSectionApi,
   deleteWebsiteAnnouncementApi,
   deleteWebsiteFaqApi,
-  deleteWebsiteGalleryItemApi,
   deleteWebsiteOfferApi,
   deleteWebsiteSectionApi,
-  deleteWebsiteSliderApi,
   deleteWebsiteTestimonialApi,
   fetchWebsiteWorkspaceApi,
   removeCustomDomainApi,
@@ -47,6 +43,8 @@ import {
 } from '@/lib/platformGrowthApi';
 import { WEBSITE_SECTION_TYPES } from '@librarypilot/shared';
 import { useAuthStore } from '@/store/authStore';
+import { GalleryManager } from './website/GalleryManager';
+import { HeroSliderManager } from './website/HeroSliderManager';
 
 function errMsg(e: unknown, fallback: string) {
   if (e instanceof ApiClientError) return e.message;
@@ -81,14 +79,9 @@ export function WebsiteDomainsPage() {
   const [offerBadge, setOfferBadge] = useState('');
   const [faqQuestion, setFaqQuestion] = useState('');
   const [faqAnswer, setFaqAnswer] = useState('');
-  const [sliderTitle, setSliderTitle] = useState('');
-  const [sliderSubtitle, setSliderSubtitle] = useState('');
-  const [sliderImageUrl, setSliderImageUrl] = useState('');
   const [announcementTitle, setAnnouncementTitle] = useState('');
   const [announcementBody, setAnnouncementBody] = useState('');
   const [announcementBadge, setAnnouncementBadge] = useState('');
-  const [galleryTitle, setGalleryTitle] = useState('');
-  const [galleryImageUrl, setGalleryImageUrl] = useState('');
   const [testimonialAuthor, setTestimonialAuthor] = useState('');
   const [testimonialRole, setTestimonialRole] = useState('');
   const [testimonialQuote, setTestimonialQuote] = useState('');
@@ -561,69 +554,11 @@ export function WebsiteDomainsPage() {
               </CardContent>
             </Card>
 
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Hero Sliders</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2.5">
-                <Input
-                  placeholder="Slider Headline"
-                  value={sliderTitle}
-                  onChange={(e) => setSliderTitle(e.target.value)}
-                  disabled={isReadOnly}
-                />
-                <Input
-                  placeholder="Subtitle"
-                  value={sliderSubtitle}
-                  onChange={(e) => setSliderSubtitle(e.target.value)}
-                  disabled={isReadOnly}
-                />
-                <div className="flex gap-2">
-                  <Input
-                    placeholder="Image URL"
-                    value={sliderImageUrl}
-                    onChange={(e) => setSliderImageUrl(e.target.value)}
-                    disabled={isReadOnly}
-                  />
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={isReadOnly || !sliderTitle.trim() || !sliderImageUrl.trim()}
-                    onClick={() =>
-                      void addWebsiteSliderApi({
-                        title: sliderTitle,
-                        subtitle: sliderSubtitle || undefined,
-                        imageUrl: sliderImageUrl,
-                      })
-                        .then(() => {
-                          setSliderTitle('');
-                          setSliderSubtitle('');
-                          setSliderImageUrl('');
-                          refresh();
-                        })
-                        .catch((e) => setFeedbackError(errMsg(e, 'Failed to add slider')))
-                    }
-                  >
-                    Add
-                  </Button>
-                </div>
-                {(workspaceQuery.data?.sliders ?? []).map((s) => (
-                  <div
-                    key={s.id}
-                    className="flex items-center justify-between rounded border px-3 py-2 text-xs"
-                  >
-                    <span className="truncate font-medium">{s.title}</span>
-                    <button
-                      type="button"
-                      disabled={isReadOnly}
-                      onClick={() => void deleteWebsiteSliderApi(s.id).then(refresh)}
-                    >
-                      <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                    </button>
-                  </div>
-                ))}
-              </CardContent>
-            </Card>
+            <HeroSliderManager
+              sliders={workspaceQuery.data?.sliders ?? []}
+              isReadOnly={isReadOnly}
+              onRefresh={refresh}
+            />
 
             <Card>
               <CardHeader>
@@ -698,54 +633,14 @@ export function WebsiteDomainsPage() {
               <CardHeader>
                 <CardTitle className="text-base">Gallery &amp; Testimonials</CardTitle>
               </CardHeader>
-              <CardContent className="space-y-3 text-xs">
-                <div className="flex gap-2">
-                  <Input
-                    placeholder="Photo Caption"
-                    value={galleryTitle}
-                    onChange={(e) => setGalleryTitle(e.target.value)}
-                    disabled={isReadOnly}
-                  />
-                  <Input
-                    placeholder="Photo URL"
-                    value={galleryImageUrl}
-                    onChange={(e) => setGalleryImageUrl(e.target.value)}
-                    disabled={isReadOnly}
-                  />
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={isReadOnly || !galleryTitle.trim() || !galleryImageUrl.trim()}
-                    onClick={() =>
-                      void addWebsiteGalleryItemApi({
-                        title: galleryTitle,
-                        imageUrl: galleryImageUrl,
-                      })
-                        .then(() => {
-                          setGalleryTitle('');
-                          setGalleryImageUrl('');
-                          refresh();
-                        })
-                        .catch((e) => setFeedbackError(errMsg(e, 'Failed to add photo')))
-                    }
-                  >
-                    Photo
-                  </Button>
-                </div>
-                {(workspaceQuery.data?.gallery ?? []).map((g) => (
-                  <div key={g.id} className="flex items-center justify-between rounded border px-2 py-1.5">
-                    <span className="truncate">{g.title || g.imageUrl}</span>
-                    <button
-                      type="button"
-                      disabled={isReadOnly}
-                      onClick={() => void deleteWebsiteGalleryItemApi(g.id).then(refresh)}
-                    >
-                      <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                    </button>
-                  </div>
-                ))}
+              <CardContent className="space-y-4 text-xs">
+                <GalleryManager
+                  gallery={workspaceQuery.data?.gallery ?? []}
+                  isReadOnly={isReadOnly}
+                  onRefresh={refresh}
+                />
 
-                <div className="grid grid-cols-2 gap-2 border-t pt-2">
+                <div className="grid grid-cols-2 gap-2 border-t pt-3">
                   <Input
                     placeholder="Student Name"
                     value={testimonialAuthor}

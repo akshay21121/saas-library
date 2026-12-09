@@ -195,8 +195,31 @@ function createInMemoryGrowthPrisma() {
         ),
     },
     websiteSlider: {
+      findFirst: async ({ where }: any) =>
+        [...websiteSliders.values()].find(
+          (s) => s.tenantId === where.tenantId && s.id === where.id,
+        ) ?? null,
       findMany: async ({ where }: any) =>
-        [...websiteSliders.values()].filter((s) => s.tenantId === where.tenantId),
+        [...websiteSliders.values()]
+          .filter(
+            (s) =>
+              s.tenantId === where.tenantId &&
+              (where.isActive === undefined || s.isActive === where.isActive),
+          )
+          .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)),
+      create: async ({ data }: any) => {
+        const record = { id: randomUUID(), createdAt: new Date(), updatedAt: new Date(), ...data };
+        websiteSliders.set(record.id, record);
+        return record;
+      },
+      update: async ({ where, data }: any) => {
+        const updated = { ...websiteSliders.get(where.id), ...data, updatedAt: new Date() };
+        websiteSliders.set(where.id, updated);
+        return updated;
+      },
+      delete: async ({ where }: any) => {
+        websiteSliders.delete(where.id);
+      },
     },
     websiteOffer: {
       findMany: async ({ where }: any) =>
@@ -214,8 +237,27 @@ function createInMemoryGrowthPrisma() {
         [...websiteFaqs.values()].filter((f) => f.tenantId === where.tenantId),
     },
     websiteGalleryItem: {
+      findFirst: async ({ where }: any) =>
+        [...websiteGallery.values()].find(
+          (g) => g.tenantId === where.tenantId && g.id === where.id,
+        ) ?? null,
       findMany: async ({ where }: any) =>
-        [...websiteGallery.values()].filter((g) => g.tenantId === where.tenantId),
+        [...websiteGallery.values()]
+          .filter((g) => g.tenantId === where.tenantId)
+          .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)),
+      create: async ({ data }: any) => {
+        const record = { id: randomUUID(), createdAt: new Date(), ...data };
+        websiteGallery.set(record.id, record);
+        return record;
+      },
+      update: async ({ where, data }: any) => {
+        const updated = { ...websiteGallery.get(where.id), ...data };
+        websiteGallery.set(where.id, updated);
+        return updated;
+      },
+      delete: async ({ where }: any) => {
+        websiteGallery.delete(where.id);
+      },
     },
     websiteTestimonial: {
       findMany: async ({ where }: any) =>
@@ -756,5 +798,112 @@ describe('Phases 11-14 Websites, Custom Domains, CMS, Directory, Leads & Revenue
     expect(ownerReports.status).toBe(200);
     expect(ownerReports.body.subscription.planName).toBe('Growth');
     expect(ownerReports.body.usage.seatsUsed).toBe(2);
+  });
+
+  it('Website Media Upload: directly uploads, replaces, and reorders Hero Sliders and Gallery photos', async () => {
+    const validPng = Buffer.from(
+      '89504e470d0a1a0a0000000d4948445200000001000000010802000000907753de',
+      'hex',
+    );
+    const validJpg = Buffer.from('ffd8ffe000104a46494600010101006000600000', 'hex');
+
+    await request(app)
+      .patch('/api/v1/owner/website/settings')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ templateKey: 'modern', isPublished: true });
+
+    // Reject invalid binary disguised as image
+    const badMedia = await request(app)
+      .post('/api/v1/owner/website/media')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .attach('file', Buffer.from('not-an-image'), 'fake.png');
+    expect(badMedia.status).toBe(400);
+
+    // Upload two slider images directly
+    const media1 = await request(app)
+      .post('/api/v1/owner/website/media')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .attach('file', validPng, 'slide1.png');
+    expect(media1.status).toBe(201);
+    expect(media1.body.imageUrl).toContain(`/api/v1/uploads/tenants/${tenantA}/gallery/`);
+
+    const media2 = await request(app)
+      .post('/api/v1/owner/website/media')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .attach('file', validJpg, 'slide2.jpg');
+    expect(media2.status).toBe(201);
+
+    const sl1 = await request(app)
+      .post('/api/v1/owner/website/sliders')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        title: 'First Slide',
+        subtitle: 'AC Hall',
+        ctaLabel: 'Join Now',
+        ctaUrl: '#plans',
+        imageUrl: media1.body.imageUrl,
+      });
+    const sl2 = await request(app)
+      .post('/api/v1/owner/website/sliders')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        title: 'Second Slide',
+        imageUrl: media2.body.imageUrl,
+      });
+    expect(sl1.status).toBe(201);
+    expect(sl2.status).toBe(201);
+
+    // Replace first slider image & CTA label and reorder (Second before First)
+    const slUpdate = await request(app)
+      .patch(`/api/v1/owner/website/sliders/${sl1.body.slider.id}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ imageUrl: media2.body.imageUrl, ctaLabel: 'Reserve Seat' });
+    expect(slUpdate.status).toBe(200);
+    expect(slUpdate.body.slider.ctaLabel).toBe('Reserve Seat');
+
+    const slReorder = await request(app)
+      .post('/api/v1/owner/website/sliders/reorder')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ sliderIds: [sl2.body.slider.id, sl1.body.slider.id] });
+    expect(slReorder.status).toBe(200);
+    expect(slReorder.body.sliders[0].title).toBe('Second Slide');
+
+    // Upload Gallery photos, replace first photo with JPEG, and reorder
+    const g1 = await request(app)
+      .post('/api/v1/owner/website/gallery')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .field('title', 'Reading Hall')
+      .attach('file', validPng, 'hall.png');
+    const g2 = await request(app)
+      .post('/api/v1/owner/website/gallery')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .field('title', 'Cabin Desk')
+      .attach('file', validPng, 'desk.png');
+    expect(g1.status).toBe(201);
+    expect(g2.status).toBe(201);
+
+    const gReplace = await request(app)
+      .patch(`/api/v1/owner/website/gallery/${g1.body.item.id}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .field('title', 'Quiet Reading Hall')
+      .attach('file', validJpg, 'hall-new.jpg');
+    expect(gReplace.status).toBe(200);
+    expect(gReplace.body.item.title).toBe('Quiet Reading Hall');
+    expect(gReplace.body.item.imageUrl).toMatch(/\.jpg$/);
+
+    const gReorder = await request(app)
+      .post('/api/v1/owner/website/gallery/reorder')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ galleryIds: [g2.body.item.id, g1.body.item.id] });
+    expect(gReorder.status).toBe(200);
+    expect(gReorder.body.gallery[0].title).toBe('Cabin Desk');
+
+    // Public website reflects reordered sliders & gallery
+    const publicSite = await request(app)
+      .get('/api/v1/public/site')
+      .set('Host', 'apex.library.masterdesk.in');
+    expect(publicSite.status).toBe(200);
+    expect(publicSite.body.sliders[0].title).toBe('Second Slide');
+    expect(publicSite.body.gallery[0].title).toBe('Cabin Desk');
   });
 });

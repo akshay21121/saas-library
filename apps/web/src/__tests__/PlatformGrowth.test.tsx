@@ -70,8 +70,135 @@ describe('Phases 11-14 Website Builder, SaaS Site, Directory & Reports UI', () =
     );
 
     expect(await screen.findByDisplayValue('Quiet Hall')).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('Image URL')).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('Photo URL')).not.toBeInTheDocument();
+
     fireEvent.click(screen.getByRole('button', { name: /custom domains/i }));
     expect(await screen.findByText('apex.library.masterdesk.in')).toBeInTheDocument();
+  });
+
+  it('supports direct Hero Slider upload preview and multi-file Gallery upload without URLs', async () => {
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: vi.fn(() => 'blob:mock-preview'),
+      revokeObjectURL: vi.fn(),
+    });
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/owner/website/media') && init?.method === 'POST') {
+        return {
+          ok: true,
+          json: async () => ({
+            imageUrl: '/api/v1/uploads/tenants/t1/gallery/slide.png',
+          }),
+        };
+      }
+      if (url.includes('/owner/website/sliders') && init?.method === 'POST') {
+        return {
+          ok: true,
+          json: async () => ({
+            slider: {
+              id: 'sl-1',
+              title: 'Quiet AC Cabins',
+              subtitle: null,
+              imageUrl: '/api/v1/uploads/tenants/t1/gallery/slide.png',
+            },
+          }),
+        };
+      }
+      if (url.includes('/owner/website/gallery') && init?.method === 'POST') {
+        return {
+          ok: true,
+          json: async () => ({
+            item: {
+              id: 'gal-1',
+              title: 'Study Photo',
+              imageUrl: '/api/v1/uploads/tenants/t1/gallery/gal.jpg',
+            },
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          setting: {
+            id: 'ws-1',
+            templateKey: 'modern',
+            primaryColor: '#2563eb',
+            accentColor: '#0f172a',
+            tagline: 'Quiet Hall',
+            aboutText: null,
+            facilities: ['WiFi'],
+            openingHours: null,
+            googleMapsUrl: null,
+            whatsappNumber: null,
+            seoTitle: null,
+            seoDescription: null,
+            isPublished: true,
+          },
+          sections: [],
+          sliders: [],
+          offers: [],
+          faqs: [],
+          gallery: [],
+          testimonials: [],
+          tenantDomains: [{ id: 'td1', hostname: 'apex.library.masterdesk.in', isPrimary: true }],
+          customDomains: [],
+          mainDomain: 'library.masterdesk.in',
+        }),
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <WebsiteDomainsPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText(/Hero Sliders/i)).toBeInTheDocument();
+
+    // Direct slider image selection & preview
+    fireEvent.change(screen.getByLabelText(/Slider Headline/i), {
+      target: { value: 'Quiet AC Cabins' },
+    });
+    const sliderFile = new File(['png-bytes'], 'hero.png', { type: 'image/png' });
+    fireEvent.change(screen.getByLabelText(/Upload slider image/i), {
+      target: { files: [sliderFile] },
+    });
+    expect(screen.getByAltText('Quiet AC Cabins')).toHaveAttribute('src', 'blob:mock-preview');
+
+    fireEvent.click(screen.getByRole('button', { name: /Save Hero Slide/i }));
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/owner/website/media'),
+        expect.objectContaining({ method: 'POST' }),
+      );
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/owner/website/sliders'),
+        expect.objectContaining({ method: 'POST' }),
+      );
+    });
+
+    // Multi-file Gallery upload
+    const gFile1 = new File(['jpg1'], 'hall1.jpg', { type: 'image/jpeg' });
+    const gFile2 = new File(['webp2'], 'hall2.webp', { type: 'image/webp' });
+    fireEvent.change(screen.getByLabelText(/Upload gallery photos/i), {
+      target: { files: [gFile1, gFile2] },
+    });
+
+    await waitFor(() => {
+      const galleryPosts = fetchMock.mock.calls.filter(
+        ([u, i]) =>
+          String(u).includes('/owner/website/gallery') &&
+          (i as RequestInit | undefined)?.method === 'POST',
+      );
+      expect(galleryPosts).toHaveLength(2);
+    });
   });
 
   it('renders Owner Reports & Plan Switcher and Public SaaS Demo Enquiry form', async () => {

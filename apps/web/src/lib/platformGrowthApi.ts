@@ -5,7 +5,36 @@ import type {
   UpdateWebsiteSettingsInput,
   WebsiteTemplateKey,
 } from '@librarypilot/shared';
-import { apiRequest } from './api';
+import { apiRequest, uploadFormDataWithProgress } from './api';
+
+export const ALLOWED_WEBSITE_IMAGE_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+]);
+
+export const MAX_WEBSITE_IMAGE_BYTES = 5 * 1024 * 1024;
+
+export function validateWebsiteImageFile(
+  file: File,
+): { valid: true } | { valid: false; error: string } {
+  const extOk = /\.(jpe?g|png|webp)$/i.test(file.name);
+  const typeOk = file.type ? ALLOWED_WEBSITE_IMAGE_TYPES.has(file.type.toLowerCase()) : extOk;
+  if (!typeOk && !extOk) {
+    return {
+      valid: false,
+      error: `"${file.name}" is not a supported image. Please choose JPG, JPEG, PNG, or WebP.`,
+    };
+  }
+  if (file.size > MAX_WEBSITE_IMAGE_BYTES) {
+    return {
+      valid: false,
+      error: `"${file.name}" exceeds the 5 MB upload limit.`,
+    };
+  }
+  return { valid: true };
+}
 
 export interface WebsiteWorkspaceDto {
   setting: {
@@ -327,10 +356,44 @@ export async function addWebsiteSliderApi(input: {
   sortOrder?: number;
   isActive?: boolean;
 }) {
-  return apiRequest('/owner/website/sliders', {
-    method: 'POST',
-    body: JSON.stringify(input),
-  });
+  return apiRequest<{ slider: WebsiteWorkspaceDto['sliders'][number] }>(
+    '/owner/website/sliders',
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function updateWebsiteSliderApi(
+  id: string,
+  input: {
+    title?: string;
+    subtitle?: string | null;
+    imageUrl?: string;
+    ctaLabel?: string | null;
+    ctaUrl?: string | null;
+    sortOrder?: number;
+    isActive?: boolean;
+  },
+) {
+  return apiRequest<{ slider: WebsiteWorkspaceDto['sliders'][number] }>(
+    `/owner/website/sliders/${id}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function reorderWebsiteSlidersApi(sliderIds: string[]) {
+  return apiRequest<{ sliders: WebsiteWorkspaceDto['sliders'] }>(
+    '/owner/website/sliders/reorder',
+    {
+      method: 'POST',
+      body: JSON.stringify({ sliderIds }),
+    },
+  );
 }
 
 export async function deleteWebsiteSliderApi(id: string) {
@@ -353,15 +416,52 @@ export async function deleteWebsiteAnnouncementApi(id: string) {
   return apiRequest(`/owner/website/announcements/${id}`, { method: 'DELETE' });
 }
 
-export async function addWebsiteGalleryItemApi(input: {
-  title: string;
-  imageUrl: string;
-  sortOrder?: number;
-}) {
-  return apiRequest('/owner/website/gallery', {
-    method: 'POST',
-    body: JSON.stringify(input),
-  });
+export async function uploadGalleryImageApi(
+  file: File,
+  title?: string,
+  onProgress?: (percent: number) => void,
+) {
+  const formData = new FormData();
+  formData.append('file', file);
+  if (title?.trim()) {
+    formData.append('title', title.trim());
+  }
+  return uploadFormDataWithProgress<{ item: WebsiteWorkspaceDto['gallery'][number] }>(
+    '/owner/website/gallery',
+    'POST',
+    formData,
+    onProgress,
+  );
+}
+
+export async function replaceGalleryItemApi(
+  id: string,
+  params: { file?: File; title?: string | null },
+  onProgress?: (percent: number) => void,
+) {
+  const formData = new FormData();
+  if (params.file) {
+    formData.append('file', params.file);
+  }
+  if (params.title !== undefined) {
+    formData.append('title', params.title ?? '');
+  }
+  return uploadFormDataWithProgress<{ item: WebsiteWorkspaceDto['gallery'][number] }>(
+    `/owner/website/gallery/${id}`,
+    'PATCH',
+    formData,
+    onProgress,
+  );
+}
+
+export async function reorderWebsiteGalleryApi(galleryIds: string[]) {
+  return apiRequest<{ gallery: WebsiteWorkspaceDto['gallery'] }>(
+    '/owner/website/gallery/reorder',
+    {
+      method: 'POST',
+      body: JSON.stringify({ galleryIds }),
+    },
+  );
 }
 
 export async function deleteWebsiteGalleryItemApi(id: string) {
@@ -424,13 +524,18 @@ export async function reorderWebsiteSectionsApi(sectionIds: string[]) {
   });
 }
 
-export async function uploadWebsiteMediaApi(file: File): Promise<{ imageUrl: string }> {
+export async function uploadWebsiteMediaApi(
+  file: File,
+  onProgress?: (percent: number) => void,
+): Promise<{ imageUrl: string }> {
   const formData = new FormData();
   formData.append('file', file);
-  return apiRequest<{ imageUrl: string }>('/owner/website/media', {
-    method: 'POST',
-    body: formData,
-  });
+  return uploadFormDataWithProgress<{ imageUrl: string }>(
+    '/owner/website/media',
+    'POST',
+    formData,
+    onProgress,
+  );
 }
 
 export async function addCustomDomainApi(input: AddCustomDomainInput) {

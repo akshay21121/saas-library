@@ -4,9 +4,13 @@ import multer from 'multer';
 import {
   ERROR_CODES,
   addCustomDomainSchema,
+  reorderWebsiteGallerySchema,
   reorderWebsiteSectionsSchema,
+  reorderWebsiteSlidersSchema,
+  updateWebsiteGalleryItemSchema,
   updateWebsiteSectionSchema,
   updateWebsiteSettingsSchema,
+  updateWebsiteSliderSchema,
   websiteAnnouncementSchema,
   websiteFaqSchema,
   websiteOfferSchema,
@@ -26,7 +30,7 @@ import type { TenantFileStorage } from '../utils/uploads.js';
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 3 * 1024 * 1024 },
+  limits: { fileSize: 5 * 1024 * 1024 },
 });
 
 export function createWebsiteRouter(
@@ -62,6 +66,20 @@ export function createWebsiteRouter(
     const input = websiteSliderSchema.parse(req.body);
     const slider = await service.addSlider(tenantId, input);
     res.status(201).json({ slider });
+  });
+
+  router.patch('/website/sliders/:id', async (req, res) => {
+    const { tenantId } = resolveEffectiveTenant(req);
+    const input = updateWebsiteSliderSchema.parse(req.body);
+    const slider = await service.updateSlider(tenantId, String(req.params.id), input);
+    res.json({ slider });
+  });
+
+  router.post('/website/sliders/reorder', async (req, res) => {
+    const { tenantId } = resolveEffectiveTenant(req);
+    const input = reorderWebsiteSlidersSchema.parse(req.body);
+    const sliders = await service.reorderSliders(tenantId, input.sliderIds);
+    res.json({ sliders });
   });
 
   router.delete('/website/sliders/:id', async (req, res) => {
@@ -139,6 +157,26 @@ export function createWebsiteRouter(
     const title = typeof req.body?.title === 'string' ? req.body.title : undefined;
     const item = await service.uploadGalleryImage(tenantId, title, req.file.buffer);
     res.status(201).json({ item });
+  });
+
+  router.patch('/website/gallery/:id', upload.single('file'), async (req, res) => {
+    const { tenantId } = resolveEffectiveTenant(req);
+    const parsed = updateWebsiteGalleryItemSchema.parse(req.body ?? {});
+    if (!req.file && parsed.title === undefined && parsed.imageUrl === undefined && parsed.sortOrder === undefined) {
+      throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Provide an updated image or caption');
+    }
+    const item = await service.updateGalleryItem(tenantId, String(req.params.id), {
+      ...parsed,
+      ...(req.file ? { buffer: req.file.buffer } : {}),
+    });
+    res.json({ item });
+  });
+
+  router.post('/website/gallery/reorder', async (req, res) => {
+    const { tenantId } = resolveEffectiveTenant(req);
+    const input = reorderWebsiteGallerySchema.parse(req.body);
+    const gallery = await service.reorderGallery(tenantId, input.galleryIds);
+    res.json({ gallery });
   });
 
   router.delete('/website/gallery/:id', async (req, res) => {

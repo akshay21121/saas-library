@@ -7,8 +7,10 @@ import {
   type AddCustomDomainInput,
   type AppRole,
   type HostClassification,
+  type UpdateWebsiteGalleryItemInput,
   type UpdateWebsiteSectionInput,
   type UpdateWebsiteSettingsInput,
+  type UpdateWebsiteSliderInput,
   type WebsiteAnnouncementInput,
   type WebsiteFaqInput,
   type WebsiteOfferInput,
@@ -85,7 +87,7 @@ export class WebsiteDomainsService {
           }),
           tx.websiteSlider.findMany({
             where: { tenantId },
-            orderBy: { sortOrder: 'asc' },
+            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
           }),
           tx.websiteOffer.findMany({
             where: { tenantId },
@@ -97,7 +99,7 @@ export class WebsiteDomainsService {
           }),
           tx.websiteGalleryItem.findMany({
             where: { tenantId },
-            orderBy: { sortOrder: 'asc' },
+            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
           }),
           tx.websiteTestimonial.findMany({
             where: { tenantId },
@@ -197,8 +199,11 @@ export class WebsiteDomainsService {
   async addSlider(tenantId: string, input: WebsiteSliderInput) {
     return withTenantContext(
       tenantId,
-      async (tx) =>
-        tx.websiteSlider.create({
+      async (tx) => {
+        const existingCount = (
+          await tx.websiteSlider.findMany({ where: { tenantId }, select: { id: true } })
+        ).length;
+        return tx.websiteSlider.create({
           data: {
             tenantId,
             title: input.title,
@@ -206,10 +211,62 @@ export class WebsiteDomainsService {
             imageUrl: input.imageUrl,
             ctaLabel: input.ctaLabel ?? null,
             ctaUrl: input.ctaUrl ?? null,
-            sortOrder: input.sortOrder,
+            sortOrder: input.sortOrder > 0 ? input.sortOrder : existingCount,
             isActive: input.isActive,
           },
-        }),
+        });
+      },
+      { client: this.prisma },
+    );
+  }
+
+  async updateSlider(tenantId: string, sliderId: string, input: UpdateWebsiteSliderInput) {
+    return withTenantContext(
+      tenantId,
+      async (tx) => {
+        const existing = await tx.websiteSlider.findFirst({
+          where: { id: sliderId, tenantId },
+        });
+        if (!existing) throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Slider not found');
+        return tx.websiteSlider.update({
+          where: { id: sliderId },
+          data: {
+            ...(input.title !== undefined ? { title: input.title } : {}),
+            ...(input.subtitle !== undefined ? { subtitle: input.subtitle } : {}),
+            ...(input.imageUrl !== undefined ? { imageUrl: input.imageUrl } : {}),
+            ...(input.ctaLabel !== undefined ? { ctaLabel: input.ctaLabel } : {}),
+            ...(input.ctaUrl !== undefined ? { ctaUrl: input.ctaUrl } : {}),
+            ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
+            ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+          },
+        });
+      },
+      { client: this.prisma },
+    );
+  }
+
+  async reorderSliders(tenantId: string, sliderIds: string[]) {
+    return withTenantContext(
+      tenantId,
+      async (tx) => {
+        for (let idx = 0; idx < sliderIds.length; idx++) {
+          const id = sliderIds[idx];
+          const existing = await tx.websiteSlider.findFirst({
+            where: { id, tenantId },
+            select: { id: true },
+          });
+          if (existing) {
+            await tx.websiteSlider.update({
+              where: { id },
+              data: { sortOrder: idx },
+            });
+          }
+        }
+        return tx.websiteSlider.findMany({
+          where: { tenantId },
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        });
+      },
       { client: this.prisma },
     );
   }
@@ -378,15 +435,82 @@ export class WebsiteDomainsService {
     });
     return withTenantContext(
       tenantId,
-      async (tx) =>
-        tx.websiteGalleryItem.create({
+      async (tx) => {
+        const existingCount = (
+          await tx.websiteGalleryItem.findMany({ where: { tenantId }, select: { id: true } })
+        ).length;
+        return tx.websiteGalleryItem.create({
           data: {
             tenantId,
             title: title?.trim() || null,
             imageUrl: stored.publicUrl,
-            sortOrder: 0,
+            sortOrder: existingCount,
           },
-        }),
+        });
+      },
+      { client: this.prisma },
+    );
+  }
+
+  async updateGalleryItem(
+    tenantId: string,
+    itemId: string,
+    params: UpdateWebsiteGalleryItemInput & { buffer?: Buffer },
+  ) {
+    const nextUrl = params.buffer
+      ? (
+          await this.fileStorage.saveTenantImage({
+            tenantId,
+            category: 'gallery',
+            buffer: params.buffer,
+          })
+        ).publicUrl
+      : params.imageUrl;
+
+    return withTenantContext(
+      tenantId,
+      async (tx) => {
+        const existing = await tx.websiteGalleryItem.findFirst({
+          where: { id: itemId, tenantId },
+        });
+        if (!existing) {
+          throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Gallery item not found');
+        }
+        return tx.websiteGalleryItem.update({
+          where: { id: itemId },
+          data: {
+            ...(params.title !== undefined ? { title: params.title?.trim() || null } : {}),
+            ...(nextUrl !== undefined ? { imageUrl: nextUrl } : {}),
+            ...(params.sortOrder !== undefined ? { sortOrder: params.sortOrder } : {}),
+          },
+        });
+      },
+      { client: this.prisma },
+    );
+  }
+
+  async reorderGallery(tenantId: string, galleryIds: string[]) {
+    return withTenantContext(
+      tenantId,
+      async (tx) => {
+        for (let idx = 0; idx < galleryIds.length; idx++) {
+          const id = galleryIds[idx];
+          const existing = await tx.websiteGalleryItem.findFirst({
+            where: { id, tenantId },
+            select: { id: true },
+          });
+          if (existing) {
+            await tx.websiteGalleryItem.update({
+              where: { id },
+              data: { sortOrder: idx },
+            });
+          }
+        }
+        return tx.websiteGalleryItem.findMany({
+          where: { tenantId },
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        });
+      },
       { client: this.prisma },
     );
   }
@@ -777,7 +901,7 @@ export class WebsiteDomainsService {
           }),
           tx.websiteSlider.findMany({
             where: { tenantId: resolved.id, isActive: true },
-            orderBy: { sortOrder: 'asc' },
+            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
           }),
           tx.websiteOffer.findMany({
             where: { tenantId: resolved.id, isActive: true },
@@ -789,7 +913,7 @@ export class WebsiteDomainsService {
           }),
           tx.websiteGalleryItem.findMany({
             where: { tenantId: resolved.id },
-            orderBy: { sortOrder: 'asc' },
+            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
           }),
           tx.websiteTestimonial.findMany({
             where: { tenantId: resolved.id, isActive: true },

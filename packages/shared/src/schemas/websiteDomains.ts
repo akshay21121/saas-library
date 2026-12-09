@@ -45,13 +45,29 @@ export const websiteAnnouncementSchema = z.object({
 });
 
 export const websiteSliderSchema = z.object({
-  title: z.string().trim().min(2).max(160),
+  title: z.string().trim().min(2, 'Slider headline must be at least 2 characters').max(160),
   subtitle: z.string().trim().max(255).nullable().optional(),
-  imageUrl: z.string().trim().min(1).max(512),
+  imageUrl: z.string().trim().min(1, 'Slider image is required').max(512),
   ctaLabel: z.string().trim().max(60).nullable().optional(),
   ctaUrl: z.string().trim().max(512).nullable().optional(),
-  sortOrder: z.coerce.number().int().min(0).max(100).default(0),
+  sortOrder: z.coerce.number().int().min(0).max(500).default(0),
   isActive: z.boolean().default(true),
+});
+
+export const updateWebsiteSliderSchema = websiteSliderSchema.partial();
+
+export const reorderWebsiteSlidersSchema = z.object({
+  sliderIds: z.array(z.string().uuid()).min(1),
+});
+
+export const updateWebsiteGalleryItemSchema = z.object({
+  title: z.string().trim().max(120).nullable().optional(),
+  imageUrl: z.string().trim().min(1).max(512).optional(),
+  sortOrder: z.coerce.number().int().min(0).max(500).optional(),
+});
+
+export const reorderWebsiteGallerySchema = z.object({
+  galleryIds: z.array(z.string().uuid()).min(1),
 });
 
 export const websiteOfferSchema = z.object({
@@ -102,10 +118,12 @@ export const addCustomDomainSchema = z.object({
 
 export type UpdateWebsiteSettingsInput = z.infer<typeof updateWebsiteSettingsSchema>;
 export type WebsiteSliderInput = z.infer<typeof websiteSliderSchema>;
+export type UpdateWebsiteSliderInput = z.infer<typeof updateWebsiteSliderSchema>;
 export type WebsiteOfferInput = z.infer<typeof websiteOfferSchema>;
 export type WebsiteFaqInput = z.infer<typeof websiteFaqSchema>;
 export type WebsiteTestimonialInput = z.infer<typeof websiteTestimonialSchema>;
 export type WebsiteAnnouncementInput = z.infer<typeof websiteAnnouncementSchema>;
 export type WebsiteSectionInput = z.infer<typeof websiteSectionSchema>;
 export type UpdateWebsiteSectionInput = z.infer<typeof updateWebsiteSectionSchema>;
+export type UpdateWebsiteGalleryItemInput = z.infer<typeof updateWebsiteGalleryItemSchema>;
 export type AddCustomDomainInput = z.infer<typeof addCustomDomainSchema>;

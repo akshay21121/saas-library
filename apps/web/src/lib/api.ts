@@ -136,6 +136,66 @@ export async function apiRequest<T>(
   return (await response.json()) as T;
 }
 
+export async function uploadFormDataWithProgress<T>(
+  path: string,
+  method: 'POST' | 'PATCH',
+  formData: FormData,
+  onProgress?: (percent: number) => void,
+): Promise<T> {
+  if (import.meta.env.MODE === 'test' || typeof XMLHttpRequest === 'undefined') {
+    onProgress?.(50);
+    const result = await apiRequest<T>(path, { method, body: formData });
+    onProgress?.(100);
+    return result;
+  }
+
+  const sendOnce = (authToken: string | null): Promise<{ status: number; bodyText: string }> =>
+    new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open(method, `${API_BASE}${path}`);
+      xhr.withCredentials = true;
+      if (authToken) {
+        xhr.setRequestHeader('Authorization', `Bearer ${authToken}`);
+      }
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && event.total > 0) {
+          const pct = Math.min(99, Math.round((event.loaded / event.total) * 100));
+          onProgress?.(pct);
+        }
+      };
+      xhr.onload = () => {
+        resolve({ status: xhr.status, bodyText: xhr.responseText });
+      };
+      xhr.onerror = () => reject(new Error('Network error while uploading image'));
+      xhr.send(formData);
+    });
+
+  let res = await sendOnce(useAuthStore.getState().accessToken);
+  if (res.status === 401) {
+    const refreshed = await refreshSession();
+    if (refreshed) {
+      res = await sendOnce(refreshed.accessToken);
+    }
+  }
+
+  if (res.status < 200 || res.status >= 300) {
+    try {
+      const parsed = JSON.parse(res.bodyText) as { error?: { code?: string; message?: string } };
+      throw new ApiClientError(
+        res.status,
+        parsed.error?.code ?? 'UPLOAD_ERROR',
+        parsed.error?.message ?? `Upload failed (${res.status})`,
+      );
+    } catch (err) {
+      if (err instanceof ApiClientError) throw err;
+      throw new ApiClientError(res.status, 'UPLOAD_ERROR', `Upload failed (${res.status})`);
+    }
+  }
+
+  onProgress?.(100);
+  return JSON.parse(res.bodyText) as T;
+}
+
 export async function fetchApiHealth(): Promise<HealthResponse> {
   const response = await fetch(`${API_BASE}/health`, {
     credentials: 'include',
