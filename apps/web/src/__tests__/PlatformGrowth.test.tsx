@@ -531,4 +531,96 @@ describe('Phases 11-14 Website Builder, SaaS Site, Directory & Reports UI', () =
     const resetIcon = document.head.querySelector<HTMLLinkElement>('link[rel="icon"]');
     expect(resetIcon?.getAttribute('href')).toBe('/favicon.svg');
   });
+
+  it('applies dynamic Website Builder theme colors, facilities grid, pricing CTA, and gallery lightbox', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({
+          library: {
+            id: 't2',
+            name: 'Horizon Reading Room',
+            subdomainSlug: 'horizon',
+            logoUrl: null,
+            city: 'Pune',
+            country: 'India',
+            address: '45 FC Road',
+            contactNumber: '9988776655',
+            email: 'care@horizon.in',
+            currency: 'INR',
+          },
+          website: {
+            templateKey: 'classic',
+            primaryColor: '#0b3954',
+            accentColor: '#ff8427',
+            tagline: 'Focused silence & smart comfort',
+            aboutText: 'Ergonomic study desks and ultra-fast WiFi.',
+            openingHours: '06:00 - 23:00',
+            facilities: ['AC Hall', 'High-Speed WiFi', 'Personal Locker'],
+            whatsappNumber: '919988776655',
+            isPublished: true,
+          },
+          sliders: [],
+          announcements: [],
+          offers: [{ id: 'o1', title: 'Early Bird 15% Off', description: 'Limited seats', badgeText: 'Save 15%' }],
+          faqs: [{ id: 'f1', question: 'Are lockers included?', answer: 'Available on Full Day plans.' }],
+          gallery: [{ id: 'g1', title: 'Main AC Hall', imageUrl: '/uploads/t2/hall.jpg' }],
+          testimonials: [{ id: 'tm1', author: 'Aarav', role: 'UPSC Aspirant', quote: 'Very peaceful.', rating: 5 }],
+          stats: {
+            totalSeats: 120,
+            totalShifts: 4,
+            activeMembersCount: 95,
+            openSlotsAcrossShifts: 40,
+          },
+          pricing: [
+            {
+              id: 'pr1',
+              name: 'Full Day Pass',
+              durationType: 'MONTHLY',
+              baseAmount: 1800,
+              admissionFee: 200,
+              securityDeposit: 500,
+              shiftName: 'Full Day',
+            },
+          ],
+          seatAvailability: [
+            {
+              shiftId: 's1',
+              name: 'Full Day',
+              shortLabel: 'F',
+              startTime: '06:00',
+              endTime: '23:00',
+              totalSeats: 120,
+              availableSeats: 18,
+            },
+          ],
+          sections: [],
+        }),
+      })),
+    );
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { container } = render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/site/horizon']}>
+          <TenantPublicWebsitePage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Horizon Reading Room', level: 1 })).toBeInTheDocument();
+    const themedRoot = container.firstElementChild as HTMLElement;
+    expect(themedRoot.style.getPropertyValue('--tenant-primary')).toBe('#0b3954');
+    expect(themedRoot.style.getPropertyValue('--tenant-accent')).toBe('#ff8427');
+
+    // Dynamic facilities, offers, testimonials, pricing, and gallery lightbox
+    expect(screen.getByText('High-Speed WiFi')).toBeInTheDocument();
+    expect(screen.getByText('Early Bird 15% Off')).toBeInTheDocument();
+    expect(screen.getByText(/Very peaceful/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Choose Plan/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByAltText('Main AC Hall'));
+    expect(screen.getByRole('button', { name: /Close image preview/i })).toBeInTheDocument();
+  });
 });

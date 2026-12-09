@@ -158,6 +158,66 @@ export function buildTenantThemeTokens(
   };
 }
 
+export interface PublicWebsiteTheme extends TenantThemeTokens {
+  templateKey: 'modern' | 'classic' | 'minimal';
+  heroBackground: string;
+  heroGlowPrimary: string;
+  heroGlowAccent: string;
+  heroHighlight: string;
+  heroCtaBg: string;
+  heroCtaText: string;
+  pageBackground: string;
+  sectionSurfaceAlt: string;
+  sectionSurfaceWarm: string;
+  footerBackground: string;
+}
+
+export function buildPublicWebsiteTheme(
+  rawPrimary?: string | null,
+  rawAccent?: string | null,
+  rawTemplate?: string | null,
+): PublicWebsiteTheme {
+  const base = buildTenantThemeTokens(rawPrimary, rawAccent);
+  const templateKey =
+    rawTemplate === 'classic' || rawTemplate === 'minimal' ? rawTemplate : 'modern';
+
+  const pRgb = hexToRgb(base.primary);
+  const aRgb = hexToRgb(base.accent);
+  const accentLum = getRelativeLuminance(aRgb);
+  const darkPrimary = blendHex(base.primary, '#07111e', 0.32);
+
+  let heroBackground = `linear-gradient(135deg, ${darkPrimary} 0%, ${base.primary} 48%, ${blendHex(base.primary, base.accent, 0.65)} 100%)`;
+  if (templateKey === 'classic') {
+    heroBackground = `linear-gradient(125deg, ${blendHex(base.primary, '#060c18', 0.45)} 0%, ${base.primary} 62%, ${blendHex(base.primary, base.accent, 0.42)} 100%)`;
+  } else if (templateKey === 'minimal') {
+    heroBackground = `linear-gradient(135deg, ${base.primary} 0%, ${blendHex(base.primary, base.accent, 0.35)} 100%)`;
+  }
+
+  const hasBrightAccent = accentLum >= 0.14;
+  const heroHighlight = hasBrightAccent ? base.accent : blendHex(base.primary, '#ffffff', 0.72);
+  const heroCtaBg = hasBrightAccent ? base.accent : '#ffffff';
+  const heroCtaText = hasBrightAccent ? base.accentContrast : base.primary;
+
+  return {
+    ...base,
+    templateKey,
+    heroBackground,
+    heroGlowPrimary: `rgba(${pRgb.r}, ${pRgb.g}, ${pRgb.b}, 0.35)`,
+    heroGlowAccent: hasBrightAccent
+      ? `rgba(${aRgb.r}, ${aRgb.g}, ${aRgb.b}, 0.28)`
+      : 'rgba(255, 255, 255, 0.16)',
+    heroHighlight,
+    heroCtaBg,
+    heroCtaText,
+    pageBackground: blendHex(base.primary, '#f8fafc', 0.955),
+    sectionSurfaceAlt: blendHex(base.primary, '#ffffff', 0.94),
+    sectionSurfaceWarm: hasBrightAccent
+      ? blendHex(base.accent, '#ffffff', 0.935)
+      : blendHex(base.primary, '#fff7ed', 0.92),
+    footerBackground: `linear-gradient(180deg, ${blendHex(base.primary, '#080e1a', 0.76)} 0%, #060a12 100%)`,
+  };
+}
+
 const defaultTheme = buildTenantThemeTokens(DEFAULT_PRIMARY, DEFAULT_ACCENT);
 
 export const TenantThemeContext = createContext<TenantThemeTokens>(defaultTheme);
