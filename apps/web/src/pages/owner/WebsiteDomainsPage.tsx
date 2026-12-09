@@ -210,9 +210,9 @@ export function WebsiteDomainsPage() {
     : '/site?preview=true';
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight">
             Public Website Builder &amp; Domains
           </h1>
@@ -260,7 +260,7 @@ export function WebsiteDomainsPage() {
       )}
 
       {tab === 'builder' && (
-        <div className="grid gap-6 lg:grid-cols-[1.3fr_1fr]">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
           <Card>
             <CardHeader>
               <div className="flex items-center justify-between">
@@ -404,15 +404,16 @@ export function WebsiteDomainsPage() {
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor="wb-og-img">Social Preview Image URL</Label>
-                  <div className="flex gap-2">
+                  <div className="flex min-w-0 flex-wrap gap-2 sm:flex-nowrap">
                     <Input
                       id="wb-og-img"
+                      className="min-w-0 flex-1"
                       placeholder="https://..."
                       value={socialImageUrl}
                       onChange={(e) => setSocialImageUrl(e.target.value)}
                       disabled={isReadOnly}
                     />
-                    <label className="inline-flex cursor-pointer items-center rounded-md border px-2.5 text-xs font-medium hover:bg-slate-50">
+                    <label className="inline-flex h-9 shrink-0 cursor-pointer items-center rounded-md border px-2.5 text-xs font-medium hover:bg-slate-50">
                       Upload
                       <input
                         type="file"
@@ -457,14 +458,15 @@ export function WebsiteDomainsPage() {
             </CardContent>
           </Card>
 
-          <div className="space-y-4">
+          <div className="min-w-0 space-y-4">
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">Offers &amp; Promotions</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2 sm:flex-nowrap">
                   <Input
+                    className="min-w-0 flex-1"
                     placeholder="Offer title (e.g. 20% Off Annual)"
                     value={offerTitle}
                     onChange={(e) => setOfferTitle(e.target.value)}
@@ -472,7 +474,7 @@ export function WebsiteDomainsPage() {
                   />
                   <Input
                     placeholder="Badge"
-                    className="w-24"
+                    className="w-full sm:w-24 sm:shrink-0"
                     value={offerBadge}
                     onChange={(e) => setOfferBadge(e.target.value)}
                     disabled={isReadOnly}
@@ -480,6 +482,7 @@ export function WebsiteDomainsPage() {
                   <Button
                     type="button"
                     size="sm"
+                    className="shrink-0"
                     disabled={isReadOnly || !offerTitle.trim()}
                     onClick={() => addOfferMutation.mutate()}
                   >
@@ -489,13 +492,14 @@ export function WebsiteDomainsPage() {
                 {(workspaceQuery.data?.offers ?? []).map((o) => (
                   <div
                     key={o.id}
-                    className="flex items-center justify-between rounded border px-3 py-2 text-xs"
+                    className="flex items-center justify-between gap-2 rounded border px-3 py-2 text-xs"
                   >
-                    <span>
+                    <span className="min-w-0 flex-1 break-words">
                       <strong>{o.title}</strong> {o.badgeText ? `(${o.badgeText})` : ''}
                     </span>
                     <button
                       type="button"
+                      className="shrink-0"
                       disabled={isReadOnly}
                       onClick={() => void deleteWebsiteOfferApi(o.id).then(refresh)}
                     >
@@ -517,8 +521,9 @@ export function WebsiteDomainsPage() {
                   onChange={(e) => setFaqQuestion(e.target.value)}
                   disabled={isReadOnly}
                 />
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2 sm:flex-nowrap">
                   <Input
+                    className="min-w-0 flex-1"
                     placeholder="Answer"
                     value={faqAnswer}
                     onChange={(e) => setFaqAnswer(e.target.value)}
@@ -527,6 +532,7 @@ export function WebsiteDomainsPage() {
                   <Button
                     type="button"
                     size="sm"
+                    className="shrink-0"
                     disabled={isReadOnly || !faqQuestion.trim() || !faqAnswer.trim()}
                     onClick={() => addFaqMutation.mutate()}
                   >
@@ -538,12 +544,13 @@ export function WebsiteDomainsPage() {
                     key={f.id}
                     className="flex items-start justify-between gap-2 rounded border px-3 py-2 text-xs"
                   >
-                    <div>
+                    <div className="min-w-0 flex-1 break-words">
                       <p className="font-medium">{f.question}</p>
                       <p className="text-muted-foreground">{f.answer}</p>
                     </div>
                     <button
                       type="button"
+                      className="shrink-0"
                       disabled={isReadOnly}
                       onClick={() => void deleteWebsiteFaqApi(f.id).then(refresh)}
                     >
@@ -565,8 +572,9 @@ export function WebsiteDomainsPage() {
                 <CardTitle className="text-base">Notice Board Announcements</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2.5">
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2 sm:flex-nowrap">
                   <Input
+                    className="min-w-0 flex-1"
                     placeholder="Announcement Title"
                     value={announcementTitle}
                     onChange={(e) => setAnnouncementTitle(e.target.value)}
@@ -574,14 +582,15 @@ export function WebsiteDomainsPage() {
                   />
                   <Input
                     placeholder="Badge"
-                    className="w-24"
+                    className="w-full sm:w-24 sm:shrink-0"
                     value={announcementBadge}
                     onChange={(e) => setAnnouncementBadge(e.target.value)}
                     disabled={isReadOnly}
                   />
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2 sm:flex-nowrap">
                   <Input
+                    className="min-w-0 flex-1"
                     placeholder="Announcement details..."
                     value={announcementBody}
                     onChange={(e) => setAnnouncementBody(e.target.value)}
@@ -590,6 +599,7 @@ export function WebsiteDomainsPage() {
                   <Button
                     type="button"
                     size="sm"
+                    className="shrink-0"
                     disabled={isReadOnly || !announcementTitle.trim() || !announcementBody.trim()}
                     onClick={() =>
                       void addWebsiteAnnouncementApi({
@@ -612,13 +622,14 @@ export function WebsiteDomainsPage() {
                 {(workspaceQuery.data?.announcements ?? []).map((a) => (
                   <div
                     key={a.id}
-                    className="flex items-center justify-between rounded border px-3 py-2 text-xs"
+                    className="flex items-center justify-between gap-2 rounded border px-3 py-2 text-xs"
                   >
-                    <span>
+                    <span className="min-w-0 flex-1 break-words">
                       <strong>{a.title}</strong> — {a.body}
                     </span>
                     <button
                       type="button"
+                      className="shrink-0"
                       disabled={isReadOnly}
                       onClick={() => void deleteWebsiteAnnouncementApi(a.id).then(refresh)}
                     >
@@ -640,7 +651,7 @@ export function WebsiteDomainsPage() {
                   onRefresh={refresh}
                 />
 
-                <div className="grid grid-cols-2 gap-2 border-t pt-3">
+                <div className="grid grid-cols-1 gap-2 border-t pt-3 sm:grid-cols-2">
                   <Input
                     placeholder="Student Name"
                     value={testimonialAuthor}
@@ -654,8 +665,9 @@ export function WebsiteDomainsPage() {
                     disabled={isReadOnly}
                   />
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2 sm:flex-nowrap">
                   <Input
+                    className="min-w-0 flex-1"
                     placeholder="Review quote..."
                     value={testimonialQuote}
                     onChange={(e) => setTestimonialQuote(e.target.value)}
@@ -664,6 +676,7 @@ export function WebsiteDomainsPage() {
                   <Button
                     type="button"
                     size="sm"
+                    className="shrink-0"
                     disabled={isReadOnly || !testimonialAuthor.trim() || !testimonialQuote.trim()}
                     onClick={() =>
                       void addWebsiteTestimonialApi({
@@ -684,12 +697,13 @@ export function WebsiteDomainsPage() {
                   </Button>
                 </div>
                 {(workspaceQuery.data?.testimonials ?? []).map((t) => (
-                  <div key={t.id} className="flex items-center justify-between rounded border px-2 py-1.5">
-                    <span className="truncate">
+                  <div key={t.id} className="flex items-center justify-between gap-2 rounded border px-2 py-1.5">
+                    <span className="min-w-0 flex-1 break-words">
                       <strong>{t.author}</strong>: {t.quote}
                     </span>
                     <button
                       type="button"
+                      className="shrink-0"
                       disabled={isReadOnly}
                       onClick={() => void deleteWebsiteTestimonialApi(t.id).then(refresh)}
                     >
@@ -705,9 +719,9 @@ export function WebsiteDomainsPage() {
                 <CardTitle className="text-base">Page Sections Order &amp; Visibility</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2.5 text-xs">
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <select
-                    className="h-9 rounded-md border bg-background px-2 text-xs"
+                    className="h-9 min-w-0 max-w-full flex-1 rounded-md border bg-background px-2 text-xs sm:flex-none"
                     value={newSectionType}
                     onChange={(e) => setNewSectionType(e.target.value)}
                     disabled={isReadOnly}
@@ -719,6 +733,7 @@ export function WebsiteDomainsPage() {
                     ))}
                   </select>
                   <Input
+                    className="min-w-0 flex-1"
                     placeholder="Custom Section Heading"
                     value={newSectionTitle}
                     onChange={(e) => setNewSectionTitle(e.target.value)}
@@ -727,6 +742,7 @@ export function WebsiteDomainsPage() {
                   <Button
                     type="button"
                     size="sm"
+                    className="shrink-0"
                     disabled={isReadOnly}
                     onClick={() =>
                       void createWebsiteSectionApi({
@@ -748,13 +764,13 @@ export function WebsiteDomainsPage() {
                 {(workspaceQuery.data?.sections ?? []).map((sec, idx, arr) => (
                   <div
                     key={sec.id}
-                    className="flex items-center justify-between gap-2 rounded border px-3 py-2"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded border px-3 py-2"
                   >
-                    <div>
+                    <div className="min-w-0 flex-1 break-words">
                       <span className="font-semibold">{sec.type}</span>
                       {sec.title ? ` — ${sec.title}` : ''}
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                       <Button
                         type="button"
                         size="sm"
@@ -846,7 +862,7 @@ export function WebsiteDomainsPage() {
               <div className="flex flex-wrap gap-2">
                 <Input
                   placeholder="study.mydomain.com"
-                  className="max-w-sm"
+                  className="min-w-0 flex-1 sm:max-w-sm"
                   value={domainHostname}
                   onChange={(e) => setDomainHostname(e.target.value)}
                   disabled={isReadOnly}
@@ -863,8 +879,8 @@ export function WebsiteDomainsPage() {
               {(workspaceQuery.data?.customDomains ?? []).map((cd) => (
                 <div key={cd.id} className="space-y-2 rounded-lg border p-4 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-sm font-semibold">{cd.hostname}</span>
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <span className="break-all font-mono text-sm font-semibold">{cd.hostname}</span>
                       <Badge
                         variant={
                           cd.verificationStatus === 'VERIFIED'
@@ -913,7 +929,7 @@ export function WebsiteDomainsPage() {
                       </Button>
                     </div>
                   </div>
-                  <div className="rounded bg-muted/50 p-2.5 font-mono">
+                  <div className="break-all rounded bg-muted/50 p-2.5 font-mono">
                     <p>
                       TXT: <strong>{cd.dnsInstructions.txtRecordHost}</strong> →{' '}
                       {cd.dnsInstructions.txtRecordValue}

@@ -210,11 +210,12 @@ export function GalleryManager({ gallery, isReadOnly, onRefresh }: Props) {
           value={captionPrefix}
           onChange={(e) => setCaptionPrefix(e.target.value)}
           disabled={isReadOnly || isUploading}
-          className="flex-1"
+          className="min-w-0 flex-1"
         />
         <Button
           type="button"
           size="sm"
+          className="shrink-0"
           disabled={isReadOnly || isUploading}
           onClick={() => batchInputRef.current?.click()}
         >
@@ -243,7 +244,7 @@ export function GalleryManager({ gallery, isReadOnly, onRefresh }: Props) {
           No gallery images yet. Select one or multiple JPG, PNG, or WebP photos from your device.
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
           {gallery.map((item, idx) => (
             <div
               key={item.id}
@@ -258,7 +259,7 @@ export function GalleryManager({ gallery, isReadOnly, onRefresh }: Props) {
                 setDraggedId(null);
                 void handleReorder(ids);
               }}
-              className="overflow-hidden rounded-lg border bg-white"
+              className="min-w-0 overflow-hidden rounded-lg border bg-white"
             >
               <div className="relative h-28 w-full bg-muted">
                 <img

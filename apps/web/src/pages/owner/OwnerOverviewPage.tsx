@@ -122,20 +122,20 @@ export function OwnerOverviewPage() {
             {checklistItems.map((item) => (
               <div
                 key={item.label}
-                className="flex items-center justify-between rounded-lg border px-3.5 py-2.5 text-sm"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-sm"
               >
-                <div className="flex items-center gap-2.5">
+                <div className="flex min-w-0 flex-1 items-center gap-2.5">
                   {item.done ? (
-                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
                   ) : (
-                    <Circle className="h-4 w-4 text-slate-400" />
+                    <Circle className="h-4 w-4 shrink-0 text-slate-400" />
                   )}
-                  <span className={item.done ? 'font-medium text-emerald-900' : 'text-slate-700'}>
+                  <span className={`min-w-0 break-words ${item.done ? 'font-medium text-emerald-900' : 'text-slate-700'}`}>
                     {item.label}
                   </span>
                 </div>
                 {item.to && (
-                  <Link to={item.to}>
+                  <Link to={item.to} className="shrink-0">
                     <Button variant="outline" size="sm">
                       Configure
                     </Button>

@@ -620,7 +620,7 @@ export function FloorPlanBuilderPage() {
       )}
 
       {/* MAIN STUDIO WORKSPACE */}
-      <div className="grid flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[220px_1fr_260px]">
+      <div className="grid flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[220px_minmax(0,1fr)_260px]">
         {/* LEFT ELEMENT TOOLBAR */}
         <aside className="overflow-y-auto border-r bg-slate-50/60 p-3">
           <div className="mb-2 flex items-center justify-between">

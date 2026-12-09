@@ -648,7 +648,7 @@ export function BillingWhatsappPage() {
       )}
 
       {activeTab === 'whatsapp' && (
-        <div className="grid gap-6 lg:grid-cols-[1fr_1.4fr]">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
           <Card className="h-fit">
             <CardHeader>
               <CardTitle className="text-base">Meta WhatsApp Cloud API</CardTitle>
@@ -691,7 +691,7 @@ export function BillingWhatsappPage() {
             </CardContent>
           </Card>
 
-          <div className="space-y-4">
+          <div className="min-w-0 space-y-4">
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">Unpaid Dues Targets</CardTitle>
@@ -705,9 +705,9 @@ export function BillingWhatsappPage() {
                   (whatsappQuery.data?.unpaidTargets ?? []).map((target) => (
                     <div
                       key={target.invoiceId}
-                      className="flex items-center justify-between gap-3 px-4 py-3 text-sm"
+                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
                     >
-                      <div>
+                      <div className="min-w-0 flex-1 break-words">
                         <p className="font-medium">
                           {target.studentName} ({target.studentMobile})
                         </p>
@@ -719,6 +719,7 @@ export function BillingWhatsappPage() {
                       <Button
                         type="button"
                         size="sm"
+                        className="shrink-0"
                         disabled={isReadOnly || sendReminderMutation.isPending}
                         onClick={() =>
                           sendReminderMutation.mutate({

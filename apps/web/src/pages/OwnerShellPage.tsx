@@ -62,8 +62,8 @@ export function OwnerShellPage() {
   return (
     <div className="min-h-screen bg-slate-50">
       <header className="border-b bg-white">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
-          <div className="flex items-center gap-3">
+        <div className="mx-auto flex w-full max-w-[1600px] flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
             {logoUrl ? (
               <img
                 src={logoUrl}
@@ -75,14 +75,14 @@ export function OwnerShellPage() {
                 <Building2 className="h-5 w-5" />
               </div>
             )}
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-lg font-bold tracking-tight">{libraryName}</h1>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="truncate text-lg font-bold tracking-tight">{libraryName}</h1>
                 <Badge variant={isReadOnly ? 'warning' : 'secondary'}>
                   {isReadOnly ? 'READ_ONLY_INSPECTION' : user?.role}
                 </Badge>
               </div>
-              <p className="text-xs text-muted-foreground">
+              <p className="truncate text-xs text-muted-foreground">
                 Signed in as {user?.name} ({user?.email})
               </p>
             </div>
@@ -101,8 +101,8 @@ export function OwnerShellPage() {
         </div>
       </header>
 
-      <div className="mx-auto grid max-w-7xl gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[230px_1fr]">
-        <aside className="space-y-1">
+      <div className="mx-auto grid w-full max-w-[1600px] grid-cols-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[230px_minmax(0,1fr)]">
+        <aside className="min-w-0 space-y-1">
           <NavLink to="/owner" end className={navLinkClass}>
             <LayoutDashboard className="h-4 w-4" />
             Overview
@@ -141,7 +141,7 @@ export function OwnerShellPage() {
           </NavLink>
         </aside>
 
-        <main>
+        <main className="min-w-0">
           <Routes>
             <Route index element={<OwnerOverviewPage />} />
             <Route path="floor-plan" element={<FloorPlanBuilderPage />} />

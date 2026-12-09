@@ -239,8 +239,8 @@ export function HeroSliderManager({ sliders, isReadOnly, onRefresh }: Props) {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <div className="space-y-1">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div className="min-w-0 space-y-1">
               <Label htmlFor="slider-cta-label">Button Text</Label>
               <Input
                 id="slider-cta-label"
@@ -250,7 +250,7 @@ export function HeroSliderManager({ sliders, isReadOnly, onRefresh }: Props) {
                 disabled={isReadOnly || isSaving}
               />
             </div>
-            <div className="space-y-1">
+            <div className="min-w-0 space-y-1">
               <Label htmlFor="slider-cta-url">Button Link</Label>
               <Input
                 id="slider-cta-url"
@@ -286,7 +286,7 @@ export function HeroSliderManager({ sliders, isReadOnly, onRefresh }: Props) {
                 {displayedPreview ? 'Replace Image' : 'Upload Image'}
               </Button>
               {selectedFile && (
-                <span className="truncate text-[11px] text-muted-foreground">
+                <span className="min-w-0 max-w-full truncate text-[11px] text-muted-foreground">
                   {selectedFile.name} ({Math.round(selectedFile.size / 1024)} KB)
                 </span>
               )}
@@ -353,9 +353,9 @@ export function HeroSliderManager({ sliders, isReadOnly, onRefresh }: Props) {
                   setDraggedId(null);
                   void handleReorder(ids);
                 }}
-                className="flex items-center justify-between gap-2 rounded-md border bg-white p-2"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-white p-2 sm:flex-nowrap"
               >
-                <div className="flex min-w-0 items-center gap-2.5">
+                <div className="flex min-w-0 flex-1 items-center gap-2.5">
                   <GripVertical className="h-4 w-4 shrink-0 cursor-grab text-muted-foreground" />
                   <img
                     src={s.imageUrl}
