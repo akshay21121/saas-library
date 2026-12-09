@@ -33,6 +33,11 @@ const upload = multer({
   limits: { fileSize: 5 * 1024 * 1024 },
 });
 
+const faviconUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 2 * 1024 * 1024 },
+});
+
 export function createWebsiteRouter(
   env: AppEnv,
   fileStorage: TenantFileStorage,
@@ -146,6 +151,15 @@ export function createWebsiteRouter(
       throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Image file is required');
     }
     const result = await service.uploadSiteMedia(tenantId, req.file.buffer);
+    res.status(201).json(result);
+  });
+
+  router.post('/website/favicon', faviconUpload.single('file'), async (req, res) => {
+    const { tenantId } = resolveEffectiveTenant(req);
+    if (!req.file) {
+      throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Favicon image file is required');
+    }
+    const result = await service.uploadSiteFavicon(tenantId, req.file.buffer);
     res.status(201).json(result);
   });
 

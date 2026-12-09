@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import os from 'node:os';
+import path from 'node:path';
 import type { PrismaClient } from '@prisma/client';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,12 +12,15 @@ import type { EmailTransport } from '../modules/email/email.service.js';
 import type { DnsResolver } from '../modules/website/website.service.js';
 import { LocalTenantFileStorage } from '../utils/uploads.js';
 
+const TEST_UPLOAD_DIR = path.join(os.tmpdir(), 'librarypilot-growth-test-uploads');
+
 const testEnv = loadEnv({
   NODE_ENV: 'test',
   PORT: '4000',
   MAIN_SAAS_DOMAIN: 'library.masterdesk.in',
   TRUST_PROXY_HOPS: '1',
   JWT_ACCESS_SECRET: 'test-jwt-secret-with-at-least-32-characters-12345',
+  UPLOAD_DIR: TEST_UPLOAD_DIR,
 });
 
 function createInMemoryGrowthPrisma() {
@@ -480,7 +484,7 @@ describe('Phases 11-14 Websites, Custom Domains, CMS, Directory, Leads & Revenue
       testEnv,
       db.prisma,
       emailTransport,
-      new LocalTenantFileStorage(os.tmpdir()),
+      new LocalTenantFileStorage(TEST_UPLOAD_DIR),
       undefined,
       dnsResolver,
     );
@@ -905,5 +909,82 @@ describe('Phases 11-14 Websites, Custom Domains, CMS, Directory, Leads & Revenue
     expect(publicSite.status).toBe(200);
     expect(publicSite.body.sliders[0].title).toBe('Second Slide');
     expect(publicSite.body.gallery[0].title).toBe('Cabin Desk');
+  });
+
+  it('Website Favicon: uploads ICO/PNG favicons with 2MB & magic-byte checks, isolates tenants, and exposes on public site', async () => {
+    const validIco = Buffer.from([0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x10, 0x10, 0x00, 0x00]);
+    const validPng = Buffer.from(
+      '89504e470d0a1a0a0000000d4948445200000001000000010802000000907753de',
+      'hex',
+    );
+
+    // Reject disguised non-image favicon
+    const badFavicon = await request(app)
+      .post('/api/v1/owner/website/favicon')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .attach('file', Buffer.from('<script>alert(1)</script>'), 'bad.ico');
+    expect(badFavicon.status).toBe(400);
+
+    // Reject > 2MB file
+    const oversized = Buffer.alloc(2 * 1024 * 1024 + 64, 0x00);
+    const bigRes = await request(app)
+      .post('/api/v1/owner/website/favicon')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .attach('file', oversized, 'huge.ico');
+    expect(bigRes.status).toBeGreaterThanOrEqual(400);
+
+    // Upload valid ICO favicon and save website settings
+    const icoUpload = await request(app)
+      .post('/api/v1/owner/website/favicon')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .attach('file', validIco, 'favicon.ico');
+    expect(icoUpload.status).toBe(201);
+    expect(icoUpload.body.faviconUrl).toMatch(
+      new RegExp(`^/api/v1/uploads/tenants/${tenantA}/favicon/.+\\.ico$`),
+    );
+
+    const saveFav = await request(app)
+      .patch('/api/v1/owner/website/settings')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        templateKey: 'modern',
+        faviconUrl: icoUpload.body.faviconUrl,
+        isPublished: true,
+      });
+    expect(saveFav.status).toBe(200);
+    expect(saveFav.body.setting.faviconUrl).toBe(icoUpload.body.faviconUrl);
+
+    // Serve uploaded favicon file cleanly
+    const served = await request(app).get(icoUpload.body.faviconUrl);
+    expect(served.status).toBe(200);
+    expect(served.headers['x-content-type-options']).toBe('nosniff');
+
+    // Replace with PNG and verify public website (subdomain + preview) returns updated faviconUrl
+    const pngUpload = await request(app)
+      .post('/api/v1/owner/website/favicon')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .attach('file', validPng, 'favicon.png');
+    expect(pngUpload.status).toBe(201);
+
+    await request(app)
+      .patch('/api/v1/owner/website/settings')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ templateKey: 'modern', faviconUrl: pngUpload.body.faviconUrl, isPublished: true });
+
+    const pubSite = await request(app)
+      .get('/api/v1/public/site')
+      .set('Host', 'apex.library.masterdesk.in');
+    expect(pubSite.status).toBe(200);
+    expect(pubSite.body.website.faviconUrl).toBe(pngUpload.body.faviconUrl);
+    // Website logo remains independent
+    expect(pubSite.body.library.logoUrl).toBeNull();
+
+    // Remove favicon restores null
+    const cleared = await request(app)
+      .patch('/api/v1/owner/website/settings')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ templateKey: 'modern', faviconUrl: null, isPublished: true });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.setting.faviconUrl).toBeNull();
   });
 });

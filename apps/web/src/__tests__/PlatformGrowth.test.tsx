@@ -382,4 +382,153 @@ describe('Phases 11-14 Website Builder, SaaS Site, Directory & Reports UI', () =
     expect(screen.getByRole('navigation', { name: /mobile library navigation/i })).toBeInTheDocument();
     expect(screen.queryByText(/Owner Login/i)).not.toBeInTheDocument();
   });
+
+  it('supports uploading, previewing, removing, and dynamically applying custom Website Favicon', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/owner/website/favicon')) {
+        return {
+          ok: true,
+          json: async () => ({
+            faviconUrl: '/api/v1/uploads/tenants/t1/favicon/fav-1.png',
+            mime: 'image/png',
+            sizeBytes: 256,
+          }),
+        };
+      }
+      if (url.includes('/owner/website/settings') && init?.method === 'PATCH') {
+        return {
+          ok: true,
+          json: async () => ({ setting: { id: 'w1', faviconUrl: '/api/v1/uploads/tenants/t1/favicon/fav-1.png' } }),
+        };
+      }
+      if (url.includes('/public/site')) {
+        return {
+          ok: true,
+          json: async () => ({
+            library: {
+              id: 't1',
+              name: 'Apex Study Library',
+              subdomainSlug: 'apex',
+              logoUrl: null,
+              city: 'Jaipur',
+              country: 'India',
+              address: null,
+              contactNumber: null,
+              email: null,
+              currency: 'INR',
+            },
+            website: {
+              templateKey: 'modern',
+              primaryColor: '#0b3954',
+              accentColor: '#ff8427',
+              tagline: null,
+              aboutText: null,
+              facilities: [],
+              openingHours: null,
+              googleMapsUrl: null,
+              whatsappNumber: null,
+              seoTitle: 'Apex Study',
+              seoDescription: null,
+              faviconUrl: '/api/v1/uploads/tenants/t1/favicon/fav-1.png',
+              updatedAt: '2026-12-10T00:00:00.000Z',
+              isPublished: true,
+            },
+            sections: [],
+            sliders: [],
+            offers: [],
+            faqs: [],
+            gallery: [],
+            testimonials: [],
+            pricing: [],
+            seatAvailability: [],
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          setting: {
+            id: 'w1',
+            templateKey: 'modern',
+            primaryColor: '#0b3954',
+            accentColor: '#ff8427',
+            tagline: 'Quiet study',
+            aboutText: '',
+            facilities: [],
+            openingHours: '',
+            googleMapsUrl: '',
+            whatsappNumber: '',
+            seoTitle: 'Apex Study',
+            seoDescription: '',
+            socialImageUrl: '',
+            faviconUrl: null,
+            isPublished: true,
+          },
+          sections: [],
+          sliders: [],
+          offers: [],
+          faqs: [],
+          gallery: [],
+          testimonials: [],
+          announcements: [],
+          tenantDomains: [],
+          customDomains: [],
+          mainDomain: 'library.masterdesk.in',
+        }),
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    // Mock XMLHttpRequest used by uploadFormDataWithProgress
+    class MockXhr {
+      status = 201;
+      responseText = JSON.stringify({
+        faviconUrl: '/api/v1/uploads/tenants/t1/favicon/fav-1.png',
+        mime: 'image/png',
+        sizeBytes: 256,
+      });
+      upload: { onprogress: ((ev: any) => void) | null } = { onprogress: null };
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      open() {}
+      setRequestHeader() {}
+      send() {
+        this.onload?.();
+      }
+    }
+    vi.stubGlobal('XMLHttpRequest', MockXhr as any);
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { unmount } = render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/site/apex']}>
+          <WebsiteDomainsPage />
+          <TenantPublicWebsitePage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText('Website Favicon')).toBeInTheDocument();
+    expect(screen.getByText(/512 × 512 px/i)).toBeInTheDocument();
+
+    // Public site sets versioned custom favicon link in document.head
+    await waitFor(() => {
+      const iconLink = document.head.querySelector<HTMLLinkElement>('link[rel="icon"]');
+      expect(iconLink?.href).toContain('/api/v1/uploads/tenants/t1/favicon/fav-1.png?v=');
+    });
+
+    // Upload a new favicon from Website Builder
+    const favInput = screen.getByLabelText(/upload website favicon/i);
+    const pngFile = new File(['png-bytes'], 'my-fav.png', { type: 'image/png' });
+    fireEvent.change(favInput, { target: { files: [pngFile] } });
+
+    expect(await screen.findByText(/favicon uploaded/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /remove favicon/i })).toBeInTheDocument();
+
+    unmount();
+    // Cleanup resets to default app favicon
+    const resetIcon = document.head.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    expect(resetIcon?.getAttribute('href')).toBe('/favicon.svg');
+  });
 });

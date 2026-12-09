@@ -10,6 +10,7 @@ export const UPLOAD_CATEGORIES = [
   'floor-bg',
   'gallery',
   'student-photo',
+  'favicon',
 ] as const;
 export type UploadCategory = (typeof UPLOAD_CATEGORIES)[number];
 

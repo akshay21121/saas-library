@@ -168,6 +168,10 @@ export class WebsiteDomainsService {
           seoTitle: input.seoTitle?.trim() || null,
           seoDescription: input.seoDescription?.trim() || null,
           socialImageUrl: input.socialImageUrl?.trim() || null,
+          faviconUrl:
+            input.faviconUrl === undefined
+              ? existing?.faviconUrl ?? null
+              : input.faviconUrl?.trim() || null,
           isPublished: nextPublished,
           publishedAt:
             nextPublished && !existing?.publishedAt ? new Date() : existing?.publishedAt ?? null,
@@ -421,6 +425,22 @@ export class WebsiteDomainsService {
       buffer,
     });
     return { imageUrl: stored.publicUrl };
+  }
+
+  async uploadSiteFavicon(tenantId: string, buffer: Buffer) {
+    if (buffer.length > 2 * 1024 * 1024) {
+      throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Favicon must be 2 MB or smaller');
+    }
+    const stored = await this.fileStorage.saveTenantImage({
+      tenantId,
+      category: 'favicon',
+      buffer,
+    });
+    return {
+      faviconUrl: stored.publicUrl,
+      mime: stored.mime,
+      sizeBytes: stored.sizeBytes,
+    };
   }
 
   async uploadGalleryImage(

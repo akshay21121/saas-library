@@ -15,6 +15,36 @@ export const ALLOWED_WEBSITE_IMAGE_TYPES = new Set([
 ]);
 
 export const MAX_WEBSITE_IMAGE_BYTES = 5 * 1024 * 1024;
+export const MAX_WEBSITE_FAVICON_BYTES = 2 * 1024 * 1024;
+
+export const ALLOWED_WEBSITE_FAVICON_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/jpg',
+  'image/webp',
+  'image/x-icon',
+  'image/vnd.microsoft.icon',
+]);
+
+export function validateWebsiteFaviconFile(
+  file: File,
+): { valid: true } | { valid: false; error: string } {
+  const extOk = /\.(png|jpe?g|ico|webp)$/i.test(file.name);
+  const typeOk = file.type ? ALLOWED_WEBSITE_FAVICON_TYPES.has(file.type.toLowerCase()) : extOk;
+  if (!typeOk && !extOk) {
+    return {
+      valid: false,
+      error: `"${file.name}" is not a supported favicon. Use PNG, JPG, JPEG, ICO, or WebP.`,
+    };
+  }
+  if (file.size > MAX_WEBSITE_FAVICON_BYTES) {
+    return {
+      valid: false,
+      error: `"${file.name}" exceeds the 2 MB favicon size limit.`,
+    };
+  }
+  return { valid: true };
+}
 
 export function validateWebsiteImageFile(
   file: File,
@@ -51,6 +81,8 @@ export interface WebsiteWorkspaceDto {
     seoTitle: string | null;
     seoDescription: string | null;
     socialImageUrl?: string | null;
+    faviconUrl?: string | null;
+    updatedAt?: string;
     isPublished: boolean;
   } | null;
   sections: Array<{
@@ -532,6 +564,20 @@ export async function uploadWebsiteMediaApi(
   formData.append('file', file);
   return uploadFormDataWithProgress<{ imageUrl: string }>(
     '/owner/website/media',
+    'POST',
+    formData,
+    onProgress,
+  );
+}
+
+export async function uploadWebsiteFaviconApi(
+  file: File,
+  onProgress?: (percent: number) => void,
+): Promise<{ faviconUrl: string; mime: string; sizeBytes: number }> {
+  const formData = new FormData();
+  formData.append('file', file);
+  return uploadFormDataWithProgress<{ faviconUrl: string; mime: string; sizeBytes: number }>(
+    '/owner/website/favicon',
     'POST',
     formData,
     onProgress,

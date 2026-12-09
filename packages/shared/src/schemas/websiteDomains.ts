@@ -34,6 +34,7 @@ export const updateWebsiteSettingsSchema = z.object({
   seoTitle: z.string().trim().max(160).nullable().optional(),
   seoDescription: z.string().trim().max(500).nullable().optional(),
   socialImageUrl: z.string().trim().max(512).nullable().optional(),
+  faviconUrl: z.string().trim().max(512).nullable().optional(),
   isPublished: z.boolean().optional(),
 });
 

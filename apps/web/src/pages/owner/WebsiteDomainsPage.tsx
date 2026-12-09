@@ -45,6 +45,7 @@ import { WEBSITE_SECTION_TYPES } from '@librarypilot/shared';
 import { useAuthStore } from '@/store/authStore';
 import { GalleryManager } from './website/GalleryManager';
 import { HeroSliderManager } from './website/HeroSliderManager';
+import { WebsiteFaviconSection } from './website/WebsiteFaviconSection';
 
 function errMsg(e: unknown, fallback: string) {
   if (e instanceof ApiClientError) return e.message;
@@ -73,6 +74,7 @@ export function WebsiteDomainsPage() {
   const [seoTitle, setSeoTitle] = useState('');
   const [seoDescription, setSeoDescription] = useState('');
   const [socialImageUrl, setSocialImageUrl] = useState('');
+  const [faviconUrl, setFaviconUrl] = useState('');
   const [isPublished, setIsPublished] = useState(false);
 
   const [offerTitle, setOfferTitle] = useState('');
@@ -109,12 +111,14 @@ export function WebsiteDomainsPage() {
     setSeoTitle(s.seoTitle ?? '');
     setSeoDescription(s.seoDescription ?? '');
     setSocialImageUrl(s.socialImageUrl ?? '');
+    setFaviconUrl(s.faviconUrl ?? '');
     setIsPublished(s.isPublished);
   }, [workspaceQuery.data?.setting]);
 
   function refresh() {
     void queryClient.invalidateQueries({ queryKey: ['owner-website'] });
     void queryClient.invalidateQueries({ queryKey: ['owner-overview'] });
+    void queryClient.invalidateQueries({ queryKey: ['public-tenant-site'] });
   }
 
   const saveSettingsMutation = useMutation({
@@ -135,6 +139,7 @@ export function WebsiteDomainsPage() {
         seoTitle,
         seoDescription,
         socialImageUrl: socialImageUrl || null,
+        faviconUrl: faviconUrl || null,
         isPublished: overridePublish ?? isPublished,
       }),
     onSuccess: () => {
@@ -432,6 +437,15 @@ export function WebsiteDomainsPage() {
                   </div>
                 </div>
               </div>
+
+              <WebsiteFaviconSection
+                faviconUrl={faviconUrl}
+                siteTitle={seoTitle || tagline || 'Library Website'}
+                isReadOnly={isReadOnly}
+                isSaving={saveSettingsMutation.isPending}
+                onChangeFaviconUrl={(next) => setFaviconUrl(next)}
+                onSaveChanges={() => saveSettingsMutation.mutate(undefined)}
+              />
 
               <div className="flex flex-wrap gap-2 pt-2">
                 <Button

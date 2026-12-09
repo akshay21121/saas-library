@@ -21,6 +21,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { applyDocumentFavicon, DEFAULT_FAVICON_URL } from '@/lib/favicon';
 import { getClientHostClassification } from '@/lib/host';
 import { fetchPublicTenantSiteApi } from '@/lib/platformGrowthApi';
 
@@ -58,6 +59,13 @@ export function TenantPublicWebsitePage() {
   useEffect(() => {
     if (!data) return;
     document.title = data.website?.seoTitle || `${data.library.name} — Study Library`;
+    const versionTag = data.website?.updatedAt
+      ? new Date(data.website.updatedAt).getTime()
+      : data.library.id;
+    applyDocumentFavicon(data.website?.faviconUrl, versionTag);
+    return () => {
+      applyDocumentFavicon(DEFAULT_FAVICON_URL);
+    };
   }, [data]);
 
   if (siteQuery.isLoading) {

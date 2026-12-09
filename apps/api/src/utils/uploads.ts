@@ -13,17 +13,34 @@ import { AppError } from './errors.js';
 const uuidSchema = z.string().uuid();
 const safeFilenameSchema = z
   .string()
-  .regex(/^[a-f0-9-]{36}\.(png|jpg|webp)$/, 'Invalid filename');
+  .regex(/^[a-f0-9-]{36}\.(png|jpg|webp|ico)$/, 'Invalid filename');
 
 export interface DetectedImageFormat {
-  ext: 'png' | 'jpg' | 'webp';
-  mime: 'image/png' | 'image/jpeg' | 'image/webp';
+  ext: 'png' | 'jpg' | 'webp' | 'ico';
+  mime: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/x-icon';
 }
 
 /**
  * Inspects actual binary magic bytes rather than trusting file extension or Content-Type.
  */
-export function detectImageFormat(buffer: Buffer): DetectedImageFormat | null {
+export function detectImageFormat(
+  buffer: Buffer,
+  options: { allowIco?: boolean } = {},
+): DetectedImageFormat | null {
+  if (buffer.length < 6) return null;
+
+  // ICO: 00 00 01 00 followed by non-zero image count (favicon only)
+  if (
+    options.allowIco &&
+    buffer[0] === 0x00 &&
+    buffer[1] === 0x00 &&
+    buffer[2] === 0x01 &&
+    buffer[3] === 0x00 &&
+    ((buffer[4] ?? 0) > 0 || (buffer[5] ?? 0) > 0)
+  ) {
+    return { ext: 'ico', mime: 'image/x-icon' };
+  }
+
   if (buffer.length < 12) return null;
 
   // PNG: 89 50 4E 47 0D 0A 1A 0A
@@ -90,12 +107,15 @@ export class LocalTenantFileStorage implements TenantFileStorage {
       throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Unsupported upload category');
     }
 
-    const detected = detectImageFormat(params.buffer);
+    const allowIco = params.category === 'favicon';
+    const detected = detectImageFormat(params.buffer, { allowIco });
     if (!detected) {
       throw new AppError(
         400,
         ERROR_CODES.VALIDATION_ERROR,
-        'Unsupported image file. Only valid PNG, JPEG, and WEBP images are allowed.',
+        allowIco
+          ? 'Unsupported favicon file. Only valid PNG, JPEG, WEBP, or ICO images are allowed.'
+          : 'Unsupported image file. Only valid PNG, JPEG, and WEBP images are allowed.',
       );
     }
 
