@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SubscriptionReportsPage } from '../pages/owner/SubscriptionReportsPage';
 import { WebsiteDomainsPage } from '../pages/owner/WebsiteDomainsPage';
 import { SaasMarketingSitePage } from '../pages/public/SaasMarketingSitePage';
+import { TenantPublicWebsitePage } from '../pages/public/TenantPublicWebsitePage';
 import { useAuthStore } from '../store/authStore';
 
 describe('Phases 11-14 Website Builder, SaaS Site, Directory & Reports UI', () => {
@@ -291,5 +292,89 @@ describe('Phases 11-14 Website Builder, SaaS Site, Directory & Reports UI', () =
         expect.objectContaining({ method: 'POST' }),
       );
     });
+  });
+
+  it('renders TenantPublicWebsitePage without Owner Login in navbar while preserving dynamic content & preview badge', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({
+          library: {
+            id: 't1',
+            name: 'Apex Study Library',
+            subdomainSlug: 'apex',
+            logoUrl: null,
+            city: 'Jaipur',
+            country: 'India',
+            address: '123 Study Lane',
+            contactNumber: '9876543210',
+            email: 'hello@apex.com',
+            currency: 'INR',
+          },
+          website: {
+            templateKey: 'modern',
+            primaryColor: '#2563eb',
+            accentColor: '#1e293b',
+            tagline: 'Quiet 24/7 reading space',
+            aboutText: 'Dedicated cabins and high-speed Wi-Fi.',
+            openingHours: '06:00 - 23:00',
+            facilities: ['AC', 'Wi-Fi'],
+            whatsappNumber: '919876543210',
+          },
+          sliders: [
+            {
+              id: 'sl1',
+              title: 'Welcome to Apex Study Hall',
+              subtitle: 'Reserve your quiet seat today',
+              imageUrl: '/uploads/t1/slider1.jpg',
+              ctaLabel: 'Explore Plans',
+              ctaUrl: '#plans',
+              sortOrder: 0,
+            },
+          ],
+          announcements: [
+            { id: 'an1', title: 'Exam Batch Open', body: 'New batch from Monday', badgeText: 'New' },
+          ],
+          offers: [],
+          faqs: [{ id: 'f1', question: 'Is Wi-Fi free?', answer: 'Yes, 200 Mbps.' }],
+          gallery: [{ id: 'g1', title: 'Reading Hall', imageUrl: '/uploads/t1/g1.jpg' }],
+          testimonials: [],
+          stats: {
+            totalSeats: 60,
+            totalShifts: 3,
+            activeMembersCount: 45,
+            openSlotsAcrossShifts: 35,
+          },
+          pricing: [
+            { id: 'p1', name: 'Morning Plan', shiftName: 'Morning', baseAmount: 900, admissionFee: 100 },
+          ],
+          seatAvailability: [
+            { shiftId: 'sh1', name: 'Morning', startTime: '06:00', endTime: '12:00', totalSeats: 60, availableSeats: 15 },
+          ],
+          sections: [],
+        }),
+      })),
+    );
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/site/apex?preview=true']}>
+          <TenantPublicWebsitePage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText('Welcome to Apex Study Hall')).toBeInTheDocument();
+    expect(screen.getByText('Owner Preview Mode')).toBeInTheDocument();
+    expect(screen.getByText('Book a Seat on WhatsApp')).toBeInTheDocument();
+    expect(screen.getByText('Notice Board & Announcements')).toBeInTheDocument();
+    expect(screen.queryByText(/Owner Login/i)).not.toBeInTheDocument();
+
+    // Open mobile navigation menu and verify Owner Login is absent there too
+    fireEvent.click(screen.getByRole('button', { name: /toggle navigation menu/i }));
+    expect(screen.getByRole('navigation', { name: /mobile library navigation/i })).toBeInTheDocument();
+    expect(screen.queryByText(/Owner Login/i)).not.toBeInTheDocument();
   });
 });
