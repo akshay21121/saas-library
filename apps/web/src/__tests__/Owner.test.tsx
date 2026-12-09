@@ -154,5 +154,16 @@ describe('Phase 5 Library Owner Dashboard UI', () => {
     await waitFor(() => {
       expect(screen.getByText(/library branding and profile settings saved/i)).toBeInTheDocument();
     });
+
+    // Verify independent scroll shell structure and collapsible mobile sidebar toggle
+    const sidebar = screen.getByLabelText(/owner sidebar navigation/i);
+    const main = screen.getByRole('main');
+    expect(sidebar.className).toContain('lg:overflow-y-auto');
+    expect(main.className).toContain('lg:overflow-y-auto');
+
+    const toggleBtn = screen.getByRole('button', { name: /toggle sidebar navigation/i });
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggleBtn);
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
   });
 });
