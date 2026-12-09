@@ -66,14 +66,18 @@ export async function fetchSeatsApi(params: {
   return apiRequest<SeatListResponseDto>(`/owner/seats${query ? `?${query}` : ''}`);
 }
 
-export async function createSeatApi(input: CreateSeatInput) {
+export async function createSeatApi(
+  input: Omit<CreateSeatInput, 'placeOnFloorPlan'> & { placeOnFloorPlan?: boolean },
+) {
   return apiRequest<{ seat: { id: string; seatNumber: number } }>('/owner/seats', {
     method: 'POST',
     body: JSON.stringify(input),
   });
 }
 
-export async function bulkCreateSeatsApi(input: BulkCreateSeatsInput) {
+export async function bulkCreateSeatsApi(
+  input: Omit<BulkCreateSeatsInput, 'placeOnFloorPlan'> & { placeOnFloorPlan?: boolean },
+) {
   return apiRequest<{ count: number }>('/owner/seats/bulk', {
     method: 'POST',
     body: JSON.stringify(input),
@@ -85,6 +89,22 @@ export async function updateSeatApi(seatId: string, input: UpdateSeatInput) {
     method: 'PATCH',
     body: JSON.stringify(input),
   });
+}
+
+export interface SeatDependenciesDto {
+  seatId: string;
+  seatNumber: number;
+  floorId: string | null;
+  floorName: string | null;
+  onFloorPlan: boolean;
+  activeBookings: number;
+  historicalBookings: number;
+  feeStructureCount: number;
+  canDeletePermanently: boolean;
+}
+
+export async function fetchSeatDependenciesApi(seatId: string): Promise<SeatDependenciesDto> {
+  return apiRequest<SeatDependenciesDto>(`/owner/seats/${seatId}/dependencies`);
 }
 
 export async function deleteSeatApi(seatId: string) {

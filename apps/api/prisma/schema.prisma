@@ -538,15 +538,16 @@ model FloorPlanObject {
 }
 
 model Seat {
-  id         String     @id @default(uuid()) @db.Uuid
-  tenantId   String     @map("tenant_id") @db.Uuid
-  floorId    String?    @map("floor_id") @db.Uuid
-  seatNumber Int        @map("seat_number")
-  label      String?    @db.VarChar(40)
-  status     SeatStatus @default(ACTIVE)
-  notes      String?    @db.Text
-  createdAt  DateTime   @default(now()) @map("created_at")
-  updatedAt  DateTime   @updatedAt @map("updated_at")
+  id            String     @id @default(uuid()) @db.Uuid
+  tenantId      String     @map("tenant_id") @db.Uuid
+  floorId       String?    @map("floor_id") @db.Uuid
+  seatNumber    Int        @map("seat_number")
+  label         String?    @db.VarChar(40)
+  status        SeatStatus @default(ACTIVE)
+  notes         String?    @db.Text
+  lastPlacement Json?      @map("last_placement")
+  createdAt     DateTime   @default(now()) @map("created_at")
+  updatedAt     DateTime   @updatedAt @map("updated_at")
 
   tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   floor           Floor?           @relation(fields: [floorId], references: [id], onDelete: SetNull)
@@ -554,7 +555,7 @@ model Seat {
   bookings        Booking[]
   feeStructures   FeeStructure[]
 
-  @@unique([tenantId, seatNumber])
+  @@unique([tenantId, floorId, seatNumber])
   @@index([tenantId, status])
   @@map("seats")
 }

@@ -59,6 +59,12 @@ export function createSeatBookingRouter(
     res.json({ seat });
   });
 
+  router.get('/seats/:seatId/dependencies', async (req, res) => {
+    const { tenantId, readOnly } = resolveEffectiveTenant(req);
+    const result = await service.getSeatDependencies(tenantId, req.params.seatId, readOnly);
+    res.json(result);
+  });
+
   router.delete('/seats/:seatId', async (req, res) => {
     const { tenantId } = resolveEffectiveTenant(req);
     await service.deleteSeat(tenantId, req.params.seatId, {

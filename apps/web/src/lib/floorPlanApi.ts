@@ -3,6 +3,7 @@ import type {
   CreateFloorInput,
   CreateSeatObjectInput,
   FloorPlanObjectType,
+  RestoreSeatToFloorPlanInput,
   SaveFloorPlanInput,
   SeatShiftStatus,
   UpdateFloorInput,
@@ -62,6 +63,33 @@ export interface SeatLiveStatusDto {
   }>;
 }
 
+export interface UnplacedSeatDto {
+  id: string;
+  seatNumber: number;
+  label: string | null;
+  status: 'ACTIVE' | 'INACTIVE' | 'MAINTENANCE';
+  floorId: string | null;
+  isUnassignedFloor: boolean;
+  lastPlacement: {
+    floorId: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    rotation: number;
+    layerIndex?: number;
+  } | null;
+  activeBookingsCount: number;
+  bookedShifts: Array<{
+    bookingId: string;
+    shiftId: string;
+    shiftName: string;
+    shortLabel: string;
+    status: 'BOOKED' | 'RESERVED';
+    studentName: string | null;
+  }>;
+}
+
 export interface FloorPlanWorkspaceDto {
   floor: {
     id: string;
@@ -83,6 +111,7 @@ export interface FloorPlanWorkspaceDto {
   objects: FloorPlanObjectDto[];
   shifts: ShiftDto[];
   seatStatuses: Record<string, SeatLiveStatusDto>;
+  unplacedSeats?: UnplacedSeatDto[];
   latestVersionNumber: number;
 }
 
@@ -137,10 +166,42 @@ export async function publishFloorPlanApi(floorId: string) {
 export async function createBookableSeatApi(
   floorId: string,
   input: Omit<CreateSeatObjectInput, 'floorId'>,
-): Promise<{ seat: { id: string; seatNumber: number }; object: FloorPlanObjectDto }> {
+): Promise<{ seat: { id: string; seatNumber: number }; object: FloorPlanObjectDto; restored?: boolean }> {
   return apiRequest(`/owner/floor-plans/${floorId}/seats`, {
     method: 'POST',
     body: JSON.stringify(input),
+  });
+}
+
+export async function restoreSeatToFloorPlanApi(
+  floorId: string,
+  input: RestoreSeatToFloorPlanInput,
+): Promise<{ seat: { id: string; seatNumber: number }; object: FloorPlanObjectDto }> {
+  return apiRequest(`/owner/floor-plans/${floorId}/seats/restore`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function restoreMissingSeatsApi(
+  floorId: string,
+  seatIds?: string[],
+): Promise<{
+  restoredCount: number;
+  items: Array<{ seat: { id: string; seatNumber: number }; object: FloorPlanObjectDto }>;
+}> {
+  return apiRequest(`/owner/floor-plans/${floorId}/restore-missing`, {
+    method: 'POST',
+    body: JSON.stringify(seatIds ? { seatIds } : {}),
+  });
+}
+
+export async function removeSeatFromFloorPlanApi(
+  floorId: string,
+  seatId: string,
+): Promise<{ ok: boolean; seatId: string }> {
+  return apiRequest(`/owner/floor-plans/${floorId}/seats/${seatId}`, {
+    method: 'DELETE',
   });
 }
 

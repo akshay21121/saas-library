@@ -91,6 +91,30 @@ function createInMemorySeatBookingPrisma() {
       },
     },
     floorPlanObject: {
+      findFirst: async ({ where }: any) =>
+        [...floorPlanObjects.values()].find(
+          (o) =>
+            (!where.tenantId || o.tenantId === where.tenantId) &&
+            (!where.seatId || o.seatId === where.seatId) &&
+            (!where.floorPlanId || o.floorPlanId === where.floorPlanId),
+        ) ?? null,
+      findMany: async ({ where }: any) =>
+        [...floorPlanObjects.values()].filter(
+          (o) =>
+            (!where.tenantId || o.tenantId === where.tenantId) &&
+            (!where.floorPlanId || o.floorPlanId === where.floorPlanId) &&
+            (!where.seatId?.not || o.seatId !== null),
+        ),
+      create: async ({ data }: any) => {
+        const record = { id: data.id ?? randomUUID(), createdAt: new Date(), updatedAt: new Date(), ...data };
+        floorPlanObjects.set(record.id, record);
+        return record;
+      },
+      update: async ({ where, data }: any) => {
+        const updated = { ...floorPlanObjects.get(where.id), ...data, updatedAt: new Date() };
+        floorPlanObjects.set(where.id, updated);
+        return updated;
+      },
       updateMany: async ({ where, data }: any) => {
         let count = 0;
         for (const [id, o] of floorPlanObjects.entries()) {
@@ -100,6 +124,9 @@ function createInMemorySeatBookingPrisma() {
           }
         }
         return { count };
+      },
+      delete: async ({ where }: any) => {
+        floorPlanObjects.delete(where.id);
       },
       deleteMany: async ({ where }: any) => {
         let count = 0;
@@ -112,11 +139,14 @@ function createInMemorySeatBookingPrisma() {
         return { count };
       },
     },
+    feeStructure: {
+      count: async () => 0,
+    },
     seat: {
       findMany: async ({ where, orderBy }: any) => {
         let list = [...seats.values()].filter((s) => {
           if (s.tenantId !== where.tenantId) return false;
-          if (where.floorId && s.floorId !== where.floorId) return false;
+          if (where.floorId !== undefined && s.floorId !== where.floorId) return false;
           if (where.status && s.status !== where.status) return false;
           if (where.seatNumber?.in && !where.seatNumber.in.includes(s.seatNumber)) return false;
           return true;
@@ -132,6 +162,7 @@ function createInMemorySeatBookingPrisma() {
       findFirst: async ({ where }: any) => {
         const s = [...seats.values()].find((item) => {
           if (item.tenantId !== where.tenantId) return false;
+          if (where.floorId !== undefined && item.floorId !== where.floorId) return false;
           if (where.id) {
             if (typeof where.id === 'string' && item.id !== where.id) return false;
             if (typeof where.id === 'object' && where.id.not && item.id === where.id.not) return false;
@@ -143,7 +174,7 @@ function createInMemorySeatBookingPrisma() {
         return { ...s, floor: s.floorId ? floors.get(s.floorId) ?? null : null };
       },
       create: async ({ data }: any) => {
-        const record = { id: randomUUID(), label: null, notes: null, createdAt: new Date(), updatedAt: new Date(), ...data };
+        const record = { lastPlacement: null, id: randomUUID(), label: null, notes: null, createdAt: new Date(), updatedAt: new Date(), ...data };
         seats.set(record.id, record);
         return record;
       },

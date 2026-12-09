@@ -13,6 +13,7 @@ import { FloorPlanElementRenderer } from './FloorPlanElementRenderer';
 interface FloorPlanCanvasProps {
   isReadOnly: boolean;
   onDropNewElement: (type: FloorPlanObjectType, x: number, y: number) => void;
+  onDropRestoreSeat?: (seatId: string, x: number, y: number) => void;
   stageContainerRef: React.RefObject<HTMLDivElement | null>;
 }
 
@@ -24,6 +25,7 @@ function snapValue(val: number, gridSize: number, enabled: boolean): number {
 export function FloorPlanCanvas({
   isReadOnly,
   onDropNewElement,
+  onDropRestoreSeat,
   stageContainerRef,
 }: FloorPlanCanvasProps) {
   const {
@@ -222,9 +224,6 @@ export function FloorPlanCanvas({
   const handleDrop = (e: ReactDragEvent<HTMLDivElement>) => {
     e.preventDefault();
     if (!canEdit) return;
-    const rawType = e.dataTransfer.getData('application/librarypilot-element');
-    if (!rawType) return;
-
     const rect = e.currentTarget.getBoundingClientRect();
     const canvasX = snapValue(
       (e.clientX - rect.left - pan.x) / zoom,
@@ -236,6 +235,15 @@ export function FloorPlanCanvas({
       meta.gridSize,
       meta.snapToGrid,
     );
+
+    const restoreSeatId = e.dataTransfer.getData('application/librarypilot-restore-seat');
+    if (restoreSeatId && onDropRestoreSeat) {
+      onDropRestoreSeat(restoreSeatId, Math.max(0, canvasX), Math.max(0, canvasY));
+      return;
+    }
+
+    const rawType = e.dataTransfer.getData('application/librarypilot-element');
+    if (!rawType) return;
     onDropNewElement(rawType as FloorPlanObjectType, Math.max(0, canvasX), Math.max(0, canvasY));
   };
 

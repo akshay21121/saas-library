@@ -7,6 +7,8 @@ import {
   type ConvertChairToSeatInput,
   type CreateFloorInput,
   type CreateSeatObjectInput,
+  type RestoreMissingSeatsInput,
+  type RestoreSeatToFloorPlanInput,
   type SaveFloorPlanInput,
   type SeatShiftStatus,
   type UpdateFloorInput,
@@ -15,6 +17,15 @@ import { getPrismaClient } from '../../db/prisma.js';
 import { withTenantContext } from '../../db/tenantContext.js';
 import { AppError } from '../../utils/errors.js';
 import type { TenantFileStorage } from '../../utils/uploads.js';
+import {
+  acquireSeatNumberLock,
+  findAvailableCanvasCoordinates,
+  findSeatByNumberOnFloor,
+  getLowestAvailableSeatNumber,
+  isUniqueConstraintError,
+  parseSavedSeatPlacement,
+  type SavedSeatPlacement,
+} from '../seats/seatNumbering.js';
 
 export interface ActorMeta {
   userId: string;
@@ -38,17 +49,23 @@ export interface SeatLiveStatusDto {
   shifts: SeatShiftAvailability[];
 }
 
-async function getNextNumericSeatNumber(
-  tx: Prisma.TransactionClient,
-  tenantId: string,
-): Promise<number> {
-  const existing = await tx.seat.findMany({
-    where: { tenantId },
-    select: { seatNumber: true },
-    orderBy: { seatNumber: 'desc' },
-    take: 1,
-  });
-  return (existing[0]?.seatNumber ?? 0) + 1;
+export interface UnplacedSeatDto {
+  id: string;
+  seatNumber: number;
+  label: string | null;
+  status: 'ACTIVE' | 'INACTIVE' | 'MAINTENANCE';
+  floorId: string | null;
+  isUnassignedFloor: boolean;
+  lastPlacement: SavedSeatPlacement | null;
+  activeBookingsCount: number;
+  bookedShifts: Array<{
+    bookingId: string;
+    shiftId: string;
+    shiftName: string;
+    shortLabel: string;
+    status: 'BOOKED' | 'RESERVED';
+    studentName: string | null;
+  }>;
 }
 
 export class FloorPlanService {
@@ -265,7 +282,7 @@ export class FloorPlanService {
           throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Floor plan workspace not initialized');
         }
 
-        const [shifts, seats, activeBookings] = await Promise.all([
+        const [shifts, seats, activeBookings, allPlacedSeatObjects] = await Promise.all([
           tx.shift.findMany({
             where: { tenantId, isActive: true },
             orderBy: [{ sortOrder: 'asc' }, { startTime: 'asc' }],
@@ -278,7 +295,15 @@ export class FloorPlanService {
             where: { tenantId, status: { in: ['BOOKED', 'RESERVED'] } },
             include: { student: { select: { fullName: true } } },
           }),
+          tx.floorPlanObject.findMany({
+            where: { tenantId, seatId: { not: null } },
+            select: { seatId: true, floorPlanId: true },
+          }),
         ]);
+
+        const placedSeatIds = new Set(
+          allPlacedSeatObjects.map((o) => o.seatId).filter((id): id is string => Boolean(id)),
+        );
 
         const shiftById = new Map(shifts.map((s) => [s.id, s]));
         const bookingsBySeat = new Map<
@@ -335,6 +360,32 @@ export class FloorPlanService {
           };
         }
 
+        const unplacedSeats: UnplacedSeatDto[] = seats
+          .filter(
+            (seat) => !placedSeatIds.has(seat.id) && (seat.floorId === floorId || seat.floorId === null),
+          )
+          .map((seat) => {
+            const seatBookings = bookingsBySeat.get(seat.id) ?? [];
+            return {
+              id: seat.id,
+              seatNumber: seat.seatNumber,
+              label: seat.label,
+              status: seat.status,
+              floorId: seat.floorId,
+              isUnassignedFloor: seat.floorId === null,
+              lastPlacement: parseSavedSeatPlacement(seat.lastPlacement),
+              activeBookingsCount: seatBookings.length,
+              bookedShifts: seatBookings.map((b) => ({
+                bookingId: b.id,
+                shiftId: b.shiftId,
+                shiftName: shiftById.get(b.shiftId)?.name ?? '',
+                shortLabel: shiftById.get(b.shiftId)?.shortLabel ?? '',
+                status: b.status,
+                studentName: b.studentName ?? null,
+              })),
+            };
+          });
+
         return {
           floor,
           floorPlan: {
@@ -352,6 +403,7 @@ export class FloorPlanService {
           objects: floorPlan.objects,
           shifts,
           seatStatuses,
+          unplacedSeats,
           latestVersionNumber: floorPlan.versions[0]?.versionNumber ?? 0,
         };
       },
@@ -373,6 +425,8 @@ export class FloorPlanService {
           throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Floor plan not found');
         }
 
+        await acquireSeatNumberLock(tx, tenantId, floorId);
+
         // Prevent duplicate seatId references across objects
         const seenSeatIds = new Set<string>();
         for (const obj of input.objects) {
@@ -385,6 +439,29 @@ export class FloorPlanService {
               );
             }
             seenSeatIds.add(obj.seatId);
+          }
+        }
+
+        // Preserve coordinates of any bookable seat removed from the visual layout
+        const previousObjects = await tx.floorPlanObject.findMany({
+          where: { floorPlanId: floorPlan.id, tenantId },
+        });
+        for (const prev of previousObjects) {
+          if (prev.type === 'BOOKABLE_SEAT' && prev.seatId && !seenSeatIds.has(prev.seatId)) {
+            await tx.seat.updateMany({
+              where: { id: prev.seatId, tenantId },
+              data: {
+                lastPlacement: {
+                  floorId,
+                  x: prev.x,
+                  y: prev.y,
+                  width: prev.width,
+                  height: prev.height,
+                  rotation: prev.rotation,
+                  layerIndex: prev.layerIndex,
+                } as Prisma.InputJsonValue,
+              },
+            });
           }
         }
 
@@ -408,6 +485,7 @@ export class FloorPlanService {
         for (const obj of input.objects) {
           let resolvedSeatId = obj.seatId ?? null;
           let resolvedName = obj.name;
+          let resolvedMetadata: Record<string, unknown> = { ...(obj.metadata ?? {}) };
 
           if (obj.type === 'BOOKABLE_SEAT') {
             if (resolvedSeatId) {
@@ -422,26 +500,35 @@ export class FloorPlanService {
                 );
               }
               const requestedNum = Number(obj.metadata?.seatNumber ?? obj.name);
-              if (Number.isInteger(requestedNum) && requestedNum > 0 && requestedNum !== seat.seatNumber) {
-                const conflict = await tx.seat.findFirst({
-                  where: { tenantId, seatNumber: requestedNum, id: { not: seat.id } },
-                  select: { id: true },
-                });
+              const targetNum =
+                Number.isInteger(requestedNum) && requestedNum > 0
+                  ? requestedNum
+                  : seat.seatNumber;
+
+              if (targetNum !== seat.seatNumber || seat.floorId !== floorId) {
+                const conflict = await findSeatByNumberOnFloor(
+                  tx,
+                  tenantId,
+                  floorId,
+                  targetNum,
+                  seat.id,
+                );
                 if (conflict) {
                   throw new AppError(
                     409,
                     ERROR_CODES.CONFLICT,
-                    `Seat number ${requestedNum} is already in use`,
+                    `Seat number ${targetNum} is already in use on this floor`,
                   );
                 }
                 await tx.seat.update({
                   where: { id: seat.id },
-                  data: { seatNumber: requestedNum, floorId },
+                  data: { seatNumber: targetNum, floorId },
                 });
-                resolvedName = String(requestedNum);
               }
+              resolvedName = String(targetNum);
+              resolvedMetadata = { ...resolvedMetadata, seatNumber: targetNum };
             } else {
-              const nextNum = await getNextNumericSeatNumber(tx, tenantId);
+              const nextNum = await getLowestAvailableSeatNumber(tx, tenantId, floorId);
               const createdSeat = await tx.seat.create({
                 data: {
                   tenantId,
@@ -452,6 +539,7 @@ export class FloorPlanService {
               });
               resolvedSeatId = createdSeat.id;
               resolvedName = String(createdSeat.seatNumber);
+              resolvedMetadata = { ...resolvedMetadata, seatNumber: createdSeat.seatNumber };
             }
           }
 
@@ -473,7 +561,7 @@ export class FloorPlanService {
               layerIndex: obj.layerIndex,
               isLocked: obj.isLocked,
               groupId: obj.groupId ?? null,
-              metadata: (obj.metadata ?? {}) as Prisma.InputJsonValue,
+              metadata: resolvedMetadata as Prisma.InputJsonValue,
             },
           });
           savedObjects.push(createdObj);
@@ -570,27 +658,93 @@ export class FloorPlanService {
           throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Floor plan not found');
         }
 
-        const seatNumber = input.seatNumber ?? (await getNextNumericSeatNumber(tx, tenantId));
-        const duplicate = await tx.seat.findFirst({
-          where: { tenantId, seatNumber },
-          select: { id: true },
-        });
-        if (duplicate) {
-          throw new AppError(
-            409,
-            ERROR_CODES.CONFLICT,
-            `Seat number ${seatNumber} already exists`,
-          );
+        await acquireSeatNumberLock(tx, tenantId, input.floorId);
+
+        // If an explicit seat number was requested and that seat already exists on this floor
+        // (or unassigned) without a visual floor placement, restore the existing seat record
+        // instead of creating a duplicate or failing.
+        if (input.seatNumber !== undefined) {
+          const existingSeat =
+            (await findSeatByNumberOnFloor(tx, tenantId, input.floorId, input.seatNumber)) ??
+            (await findSeatByNumberOnFloor(tx, tenantId, null, input.seatNumber));
+
+          if (existingSeat) {
+            const existingObj = await tx.floorPlanObject.findFirst({
+              where: { tenantId, seatId: existingSeat.id },
+            });
+            if (existingObj) {
+              throw new AppError(
+                409,
+                ERROR_CODES.CONFLICT,
+                `Seat #${input.seatNumber} is already placed on the Floor Plan`,
+              );
+            }
+
+            const seat =
+              existingSeat.floorId === input.floorId
+                ? existingSeat
+                : await tx.seat.update({
+                    where: { id: existingSeat.id },
+                    data: { floorId: input.floorId },
+                  });
+
+            const object = await tx.floorPlanObject.create({
+              data: {
+                tenantId,
+                floorPlanId: floorPlan.id,
+                seatId: seat.id,
+                type: 'BOOKABLE_SEAT',
+                name: String(seat.seatNumber),
+                x: input.x,
+                y: input.y,
+                width: input.width,
+                height: input.height,
+                rotation: input.rotation,
+                layerIndex: input.layerIndex,
+                metadata: { seatNumber: seat.seatNumber } as Prisma.InputJsonValue,
+              },
+            });
+
+            await tx.auditLog.create({
+              data: {
+                tenantId,
+                actorId: actor.userId,
+                actorRole: actor.role,
+                action: 'SEAT_RESTORED_TO_FLOOR_PLAN',
+                entityType: 'Seat',
+                entityId: seat.id,
+                ipAddress: actor.ipAddress?.slice(0, 64),
+                metadata: { seatNumber: seat.seatNumber, floorId: input.floorId },
+              },
+            });
+
+            return { seat, object, restored: true };
+          }
         }
 
-        const seat = await tx.seat.create({
-          data: {
-            tenantId,
-            floorId: input.floorId,
-            seatNumber,
-            status: 'ACTIVE',
-          },
-        });
+        const seatNumber =
+          input.seatNumber ?? (await getLowestAvailableSeatNumber(tx, tenantId, input.floorId));
+
+        let seat;
+        try {
+          seat = await tx.seat.create({
+            data: {
+              tenantId,
+              floorId: input.floorId,
+              seatNumber,
+              status: 'ACTIVE',
+            },
+          });
+        } catch (err) {
+          if (isUniqueConstraintError(err)) {
+            throw new AppError(
+              409,
+              ERROR_CODES.CONFLICT,
+              `Seat #${seatNumber} already exists on this floor`,
+            );
+          }
+          throw err;
+        }
 
         const object = await tx.floorPlanObject.create({
           data: {
@@ -622,7 +776,334 @@ export class FloorPlanService {
           },
         });
 
-        return { seat, object };
+        return { seat, object, restored: false };
+      },
+      { client: this.prisma },
+    );
+  }
+
+  async restoreSeatToFloorPlan(
+    tenantId: string,
+    floorId: string,
+    input: RestoreSeatToFloorPlanInput,
+    actor: ActorMeta,
+  ) {
+    return withTenantContext(
+      tenantId,
+      async (tx) => {
+        const floorPlan = await tx.floorPlan.findFirst({
+          where: { tenantId, floorId },
+        });
+        if (!floorPlan) {
+          throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Floor plan not found');
+        }
+
+        await acquireSeatNumberLock(tx, tenantId, floorId);
+
+        const seat = await tx.seat.findFirst({
+          where: { id: input.seatId, tenantId },
+        });
+        if (!seat) {
+          throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Seat not found');
+        }
+
+        const existingObj = await tx.floorPlanObject.findFirst({
+          where: { tenantId, seatId: seat.id },
+        });
+        if (existingObj) {
+          if (existingObj.floorPlanId === floorPlan.id) {
+            throw new AppError(
+              409,
+              ERROR_CODES.CONFLICT,
+              `Seat #${seat.seatNumber} is already placed on this Floor Plan`,
+            );
+          }
+          throw new AppError(
+            409,
+            ERROR_CODES.CONFLICT,
+            `Seat #${seat.seatNumber} is currently placed on another floor plan`,
+          );
+        }
+
+        if (seat.floorId !== floorId) {
+          const conflict = await findSeatByNumberOnFloor(
+            tx,
+            tenantId,
+            floorId,
+            seat.seatNumber,
+            seat.id,
+          );
+          if (conflict) {
+            throw new AppError(
+              409,
+              ERROR_CODES.CONFLICT,
+              `Cannot restore Seat #${seat.seatNumber} onto this floor because Seat #${seat.seatNumber} already exists here`,
+            );
+          }
+        }
+
+        const existingObjects = await tx.floorPlanObject.findMany({
+          where: { floorPlanId: floorPlan.id, tenantId },
+        });
+        const existingBoxes = existingObjects.map((o) => ({
+          x: o.x,
+          y: o.y,
+          width: o.width,
+          height: o.height,
+        }));
+        const maxLayer = existingObjects.reduce((m, o) => Math.max(m, o.layerIndex), 0);
+
+        const savedPlacement = parseSavedSeatPlacement(seat.lastPlacement);
+        const targetPos =
+          input.x !== undefined && input.y !== undefined
+            ? {
+                x: input.x,
+                y: input.y,
+                width: input.width ?? savedPlacement?.width ?? 76,
+                height: input.height ?? savedPlacement?.height ?? 64,
+              }
+            : findAvailableCanvasCoordinates(
+                existingBoxes,
+                {
+                  canvasWidth: floorPlan.canvasWidth,
+                  canvasHeight: floorPlan.canvasHeight,
+                  gridSize: floorPlan.gridSize,
+                },
+                savedPlacement && savedPlacement.floorId === floorId
+                  ? {
+                      x: savedPlacement.x,
+                      y: savedPlacement.y,
+                      width: input.width ?? savedPlacement.width,
+                      height: input.height ?? savedPlacement.height,
+                    }
+                  : undefined,
+              );
+
+        const updatedSeat =
+          seat.floorId === floorId
+            ? seat
+            : await tx.seat.update({
+                where: { id: seat.id },
+                data: { floorId },
+              });
+
+        const object = await tx.floorPlanObject.create({
+          data: {
+            tenantId,
+            floorPlanId: floorPlan.id,
+            seatId: updatedSeat.id,
+            type: 'BOOKABLE_SEAT',
+            name: String(updatedSeat.seatNumber),
+            x: targetPos.x,
+            y: targetPos.y,
+            width: targetPos.width,
+            height: targetPos.height,
+            rotation: input.rotation ?? savedPlacement?.rotation ?? 0,
+            layerIndex: input.layerIndex ?? maxLayer + 1,
+            metadata: { seatNumber: updatedSeat.seatNumber } as Prisma.InputJsonValue,
+          },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            tenantId,
+            actorId: actor.userId,
+            actorRole: actor.role,
+            action: 'SEAT_RESTORED_TO_FLOOR_PLAN',
+            entityType: 'Seat',
+            entityId: updatedSeat.id,
+            ipAddress: actor.ipAddress?.slice(0, 64),
+            metadata: { seatNumber: updatedSeat.seatNumber, floorId },
+          },
+        });
+
+        return { seat: updatedSeat, object };
+      },
+      { client: this.prisma },
+    );
+  }
+
+  async restoreMissingSeats(
+    tenantId: string,
+    floorId: string,
+    input: RestoreMissingSeatsInput,
+    actor: ActorMeta,
+  ) {
+    return withTenantContext(
+      tenantId,
+      async (tx) => {
+        const floorPlan = await tx.floorPlan.findFirst({
+          where: { tenantId, floorId },
+        });
+        if (!floorPlan) {
+          throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Floor plan not found');
+        }
+
+        await acquireSeatNumberLock(tx, tenantId, floorId);
+
+        const [seats, placedObjects] = await Promise.all([
+          tx.seat.findMany({
+            where: {
+              tenantId,
+              OR: [{ floorId }, { floorId: null }],
+              ...(input.seatIds && input.seatIds.length > 0 ? { id: { in: input.seatIds } } : {}),
+            },
+            orderBy: { seatNumber: 'asc' },
+          }),
+          tx.floorPlanObject.findMany({
+            where: { tenantId, floorPlanId: floorPlan.id },
+          }),
+        ]);
+
+        const allTenantPlaced = await tx.floorPlanObject.findMany({
+          where: { tenantId, seatId: { not: null } },
+          select: { seatId: true },
+        });
+        const placedIds = new Set(
+          allTenantPlaced.map((o) => o.seatId).filter((id): id is string => Boolean(id)),
+        );
+
+        const existingBoxes = placedObjects.map((o) => ({
+          x: o.x,
+          y: o.y,
+          width: o.width,
+          height: o.height,
+        }));
+        let nextLayer = placedObjects.reduce((m, o) => Math.max(m, o.layerIndex), 0);
+
+        const restored: Array<{ seat: unknown; object: unknown }> = [];
+        for (const seat of seats) {
+          if (placedIds.has(seat.id)) continue;
+
+          if (seat.floorId !== floorId) {
+            const conflict = await findSeatByNumberOnFloor(
+              tx,
+              tenantId,
+              floorId,
+              seat.seatNumber,
+              seat.id,
+            );
+            if (conflict) continue;
+          }
+
+          const savedPlacement = parseSavedSeatPlacement(seat.lastPlacement);
+          const pos = findAvailableCanvasCoordinates(
+            existingBoxes,
+            {
+              canvasWidth: floorPlan.canvasWidth,
+              canvasHeight: floorPlan.canvasHeight,
+              gridSize: floorPlan.gridSize,
+            },
+            savedPlacement && savedPlacement.floorId === floorId
+              ? {
+                  x: savedPlacement.x,
+                  y: savedPlacement.y,
+                  width: savedPlacement.width,
+                  height: savedPlacement.height,
+                }
+              : undefined,
+          );
+          existingBoxes.push(pos);
+          nextLayer += 1;
+
+          const updatedSeat =
+            seat.floorId === floorId
+              ? seat
+              : await tx.seat.update({ where: { id: seat.id }, data: { floorId } });
+
+          const createdObj = await tx.floorPlanObject.create({
+            data: {
+              tenantId,
+              floorPlanId: floorPlan.id,
+              seatId: updatedSeat.id,
+              type: 'BOOKABLE_SEAT',
+              name: String(updatedSeat.seatNumber),
+              x: pos.x,
+              y: pos.y,
+              width: pos.width,
+              height: pos.height,
+              rotation: savedPlacement?.rotation ?? 0,
+              layerIndex: nextLayer,
+              metadata: { seatNumber: updatedSeat.seatNumber } as Prisma.InputJsonValue,
+            },
+          });
+
+          restored.push({ seat: updatedSeat, object: createdObj });
+        }
+
+        await tx.auditLog.create({
+          data: {
+            tenantId,
+            actorId: actor.userId,
+            actorRole: actor.role,
+            action: 'MISSING_SEATS_RESTORED',
+            entityType: 'FloorPlan',
+            entityId: floorPlan.id,
+            ipAddress: actor.ipAddress?.slice(0, 64),
+            metadata: { restoredCount: restored.length, floorId },
+          },
+        });
+
+        return { restoredCount: restored.length, items: restored };
+      },
+      { client: this.prisma },
+    );
+  }
+
+  async removeSeatFromFloorPlan(
+    tenantId: string,
+    floorId: string,
+    seatId: string,
+    actor: ActorMeta,
+  ) {
+    return withTenantContext(
+      tenantId,
+      async (tx) => {
+        const floorPlan = await tx.floorPlan.findFirst({
+          where: { tenantId, floorId },
+        });
+        if (!floorPlan) {
+          throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Floor plan not found');
+        }
+
+        const obj = await tx.floorPlanObject.findFirst({
+          where: { tenantId, floorPlanId: floorPlan.id, seatId },
+        });
+        if (!obj) {
+          throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Seat placement not found on this floor plan');
+        }
+
+        await tx.seat.updateMany({
+          where: { id: seatId, tenantId },
+          data: {
+            lastPlacement: {
+              floorId,
+              x: obj.x,
+              y: obj.y,
+              width: obj.width,
+              height: obj.height,
+              rotation: obj.rotation,
+              layerIndex: obj.layerIndex,
+            } as Prisma.InputJsonValue,
+          },
+        });
+
+        await tx.floorPlanObject.delete({ where: { id: obj.id } });
+
+        await tx.auditLog.create({
+          data: {
+            tenantId,
+            actorId: actor.userId,
+            actorRole: actor.role,
+            action: 'SEAT_REMOVED_FROM_FLOOR_PLAN',
+            entityType: 'Seat',
+            entityId: seatId,
+            ipAddress: actor.ipAddress?.slice(0, 64),
+            metadata: { floorId },
+          },
+        });
+
+        return { ok: true, seatId };
       },
       { client: this.prisma },
     );
@@ -643,6 +1124,8 @@ export class FloorPlanService {
         if (!floorPlan) {
           throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Floor plan not found');
         }
+
+        await acquireSeatNumberLock(tx, tenantId, floorId);
 
         const obj = await tx.floorPlanObject.findFirst({
           where: { id: input.objectId, tenantId, floorPlanId: floorPlan.id },
@@ -665,27 +1148,37 @@ export class FloorPlanService {
           );
         }
 
-        const seatNumber = input.seatNumber ?? (await getNextNumericSeatNumber(tx, tenantId));
-        const duplicate = await tx.seat.findFirst({
-          where: { tenantId, seatNumber },
-          select: { id: true },
-        });
+        const seatNumber =
+          input.seatNumber ?? (await getLowestAvailableSeatNumber(tx, tenantId, floorId));
+        const duplicate = await findSeatByNumberOnFloor(tx, tenantId, floorId, seatNumber);
         if (duplicate) {
           throw new AppError(
             409,
             ERROR_CODES.CONFLICT,
-            `Seat number ${seatNumber} already exists`,
+            `Seat number ${seatNumber} already exists on this floor`,
           );
         }
 
-        const seat = await tx.seat.create({
-          data: {
-            tenantId,
-            floorId,
-            seatNumber,
-            status: 'ACTIVE',
-          },
-        });
+        let seat;
+        try {
+          seat = await tx.seat.create({
+            data: {
+              tenantId,
+              floorId,
+              seatNumber,
+              status: 'ACTIVE',
+            },
+          });
+        } catch (err) {
+          if (isUniqueConstraintError(err)) {
+            throw new AppError(
+              409,
+              ERROR_CODES.CONFLICT,
+              `Seat number ${seatNumber} already exists on this floor`,
+            );
+          }
+          throw err;
+        }
 
         const updatedObject = await tx.floorPlanObject.update({
           where: { id: obj.id },

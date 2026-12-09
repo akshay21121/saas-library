@@ -4,6 +4,7 @@ import type {
   FloorPlanWorkspaceDto,
   SeatLiveStatusDto,
   ShiftDto,
+  UnplacedSeatDto,
 } from '@/lib/floorPlanApi';
 
 export interface FloorPlanMeta {
@@ -28,6 +29,7 @@ interface FloorPlanState {
   objects: FloorPlanObjectDto[];
   shifts: ShiftDto[];
   seatStatuses: Record<string, SeatLiveStatusDto>;
+  unplacedSeats: UnplacedSeatDto[];
   selectedIds: string[];
   clipboard: FloorPlanObjectDto[];
   past: FloorPlanObjectDto[][];
@@ -65,6 +67,8 @@ interface FloorPlanState {
   updateMeta: (patch: Partial<FloorPlanMeta>) => void;
   markClean: (objects?: FloorPlanObjectDto[]) => void;
   setShifts: (shifts: ShiftDto[]) => void;
+  removeUnplacedSeat: (seatId: string) => void;
+  removeObjectById: (objectId: string) => void;
 }
 
 function cloneObjects(list: FloorPlanObjectDto[]): FloorPlanObjectDto[] {
@@ -90,6 +94,7 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => ({
   objects: [],
   shifts: [],
   seatStatuses: {},
+  unplacedSeats: [],
   selectedIds: [],
   clipboard: [],
   past: [],
@@ -119,6 +124,7 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => ({
       objects: cloneObjects(workspace.objects),
       shifts: workspace.shifts,
       seatStatuses: workspace.seatStatuses,
+      unplacedSeats: workspace.unplacedSeats ?? [],
       selectedIds: [],
       past: [],
       future: [],
@@ -382,4 +388,13 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => ({
       isDirty: false,
     })),
   setShifts: (shifts) => set({ shifts }),
+  removeUnplacedSeat: (seatId) =>
+    set((state) => ({
+      unplacedSeats: state.unplacedSeats.filter((s) => s.id !== seatId),
+    })),
+  removeObjectById: (objectId) =>
+    set((state) => ({
+      objects: state.objects.filter((o) => o.id !== objectId),
+      selectedIds: state.selectedIds.filter((id) => id !== objectId),
+    })),
 }));

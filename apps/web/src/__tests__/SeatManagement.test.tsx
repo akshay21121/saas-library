@@ -106,4 +106,68 @@ describe('Phase 7 Seat Management UI', () => {
       expect(screen.getByText(/seat #1 \(morning\) booked successfully/i)).toBeInTheDocument();
     });
   });
+
+  it('shows Not on Floor Plan status and opens Safe Delete modal distinguishing visual removal vs permanent deletion', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/dependencies')) {
+          return {
+            ok: true,
+            json: async () => ({
+              seatId: 'seat-2',
+              seatNumber: 2,
+              floorId: 'f1',
+              floorName: 'Ground Floor',
+              onFloorPlan: false,
+              activeBookings: 1,
+              historicalBookings: 0,
+              feeStructureCount: 0,
+              canDeletePermanently: false,
+            }),
+          };
+        }
+        return {
+          ok: true,
+          json: async () => ({
+            seats: [
+              {
+                id: 'seat-2',
+                seatNumber: 2,
+                label: null,
+                status: 'ACTIVE',
+                notes: null,
+                floorId: 'f1',
+                floorName: 'Ground Floor',
+                onFloorPlan: false,
+                shifts: [],
+              },
+            ],
+            shifts: [],
+            floors: [{ id: 'f1', name: 'Ground Floor', level: 0 }],
+            students: [],
+          }),
+        };
+      }),
+    );
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <SeatManagementPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText('Not on Floor Plan')).toBeInTheDocument();
+    fireEvent.click(screen.getByTitle(/remove or delete seat/i));
+    expect(await screen.findByText(/remove \/ delete seat #2/i)).toBeInTheDocument();
+    expect(await screen.findByText(/permanent deletion is blocked/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /delete permanently/i })).toBeDisabled();
+  });
 });

@@ -173,10 +173,20 @@ function createInMemoryFloorPlanPrisma() {
       findFirst: async ({ where }: any) =>
         [...floorPlanObjects.values()].find(
           (o) =>
-            o.id === where.id &&
-            o.tenantId === where.tenantId &&
-            o.floorPlanId === where.floorPlanId,
+            (!where.id || o.id === where.id) &&
+            (!where.tenantId || o.tenantId === where.tenantId) &&
+            (!where.floorPlanId || o.floorPlanId === where.floorPlanId) &&
+            (!where.seatId || o.seatId === where.seatId),
         ) ?? null,
+      findMany: async ({ where }: any) =>
+        [...floorPlanObjects.values()]
+          .filter(
+            (o) =>
+              (!where.tenantId || o.tenantId === where.tenantId) &&
+              (!where.floorPlanId || o.floorPlanId === where.floorPlanId) &&
+              (!where.seatId?.not || o.seatId !== null),
+          )
+          .sort((a, b) => a.layerIndex - b.layerIndex),
       create: async ({ data }: any) => {
         const record = { id: data.id ?? randomUUID(), createdAt: new Date(), updatedAt: new Date(), ...data };
         floorPlanObjects.set(record.id, record);
@@ -187,10 +197,17 @@ function createInMemoryFloorPlanPrisma() {
         floorPlanObjects.set(where.id, updated);
         return updated;
       },
+      delete: async ({ where }: any) => {
+        floorPlanObjects.delete(where.id);
+      },
       deleteMany: async ({ where }: any) => {
         let count = 0;
         for (const [id, o] of floorPlanObjects.entries()) {
-          if (o.floorPlanId === where.floorPlanId && o.tenantId === where.tenantId) {
+          if (
+            (!where.floorPlanId || o.floorPlanId === where.floorPlanId) &&
+            (!where.tenantId || o.tenantId === where.tenantId) &&
+            (!where.seatId || o.seatId === where.seatId)
+          ) {
             floorPlanObjects.delete(id);
             count++;
           }
@@ -200,7 +217,18 @@ function createInMemoryFloorPlanPrisma() {
     },
     seat: {
       findMany: async ({ where, orderBy }: any) => {
-        let list = [...seats.values()].filter((s) => s.tenantId === where.tenantId);
+        let list = [...seats.values()].filter((s) => {
+          if (s.tenantId !== where.tenantId) return false;
+          if (where.floorId !== undefined && s.floorId !== where.floorId) return false;
+          if (where.OR) {
+            const matched = where.OR.some(
+              (cond: any) => cond.floorId !== undefined && s.floorId === cond.floorId,
+            );
+            if (!matched) return false;
+          }
+          if (where.id?.in && !where.id.in.includes(s.id)) return false;
+          return true;
+        });
         if (orderBy?.seatNumber === 'desc') {
           list.sort((a, b) => b.seatNumber - a.seatNumber);
         } else {
@@ -212,11 +240,12 @@ function createInMemoryFloorPlanPrisma() {
         [...seats.values()].find(
           (s) =>
             s.tenantId === where.tenantId &&
+            (where.floorId === undefined || s.floorId === where.floorId) &&
             (!where.id || (typeof where.id === 'string' ? s.id === where.id : s.id !== where.id.not)) &&
             (where.seatNumber === undefined || s.seatNumber === where.seatNumber),
         ) ?? null,
       create: async ({ data }: any) => {
-        const record = { id: randomUUID(), createdAt: new Date(), updatedAt: new Date(), ...data };
+        const record = { lastPlacement: null, id: randomUUID(), createdAt: new Date(), updatedAt: new Date(), ...data };
         seats.set(record.id, record);
         return record;
       },
@@ -224,6 +253,16 @@ function createInMemoryFloorPlanPrisma() {
         const updated = { ...seats.get(where.id), ...data };
         seats.set(where.id, updated);
         return updated;
+      },
+      updateMany: async ({ where, data }: any) => {
+        let count = 0;
+        for (const [id, s] of seats.entries()) {
+          if ((!where.id || s.id === where.id) && (!where.tenantId || s.tenantId === where.tenantId)) {
+            seats.set(id, { ...s, ...data });
+            count++;
+          }
+        }
+        return { count };
       },
     },
     shift: {

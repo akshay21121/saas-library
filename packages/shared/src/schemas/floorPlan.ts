@@ -82,9 +82,25 @@ export const convertChairToSeatSchema = z.object({
   seatNumber: z.coerce.number().int().min(1).max(999999).optional(),
 });
 
+export const restoreSeatToFloorPlanSchema = z.object({
+  seatId: z.string().uuid(),
+  x: z.number().finite().optional(),
+  y: z.number().finite().optional(),
+  width: z.number().finite().min(24).max(400).optional(),
+  height: z.number().finite().min(24).max(400).optional(),
+  rotation: z.number().finite().optional(),
+  layerIndex: z.number().int().optional(),
+});
+
+export const restoreMissingSeatsSchema = z.object({
+  seatIds: z.array(z.string().uuid()).max(500).optional(),
+});
+
 export type FloorPlanObjectInput = z.infer<typeof floorPlanObjectInputSchema>;
 export type SaveFloorPlanInput = z.infer<typeof saveFloorPlanSchema>;
 export type CreateFloorInput = z.infer<typeof createFloorSchema>;
 export type UpdateFloorInput = z.infer<typeof updateFloorSchema>;
 export type CreateSeatObjectInput = z.infer<typeof createSeatObjectSchema>;
 export type ConvertChairToSeatInput = z.infer<typeof convertChairToSeatSchema>;
+export type RestoreSeatToFloorPlanInput = z.infer<typeof restoreSeatToFloorPlanSchema>;
+export type RestoreMissingSeatsInput = z.infer<typeof restoreMissingSeatsSchema>;

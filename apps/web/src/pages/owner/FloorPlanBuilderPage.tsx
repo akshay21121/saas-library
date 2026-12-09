@@ -14,6 +14,7 @@ import {
   MousePointer,
   Plus,
   Redo2,
+  RotateCcw,
   Rocket,
   Save,
   Trash2,
@@ -34,11 +35,19 @@ import {
   fetchFloorsApi,
   initDefaultShiftsApi,
   publishFloorPlanApi,
+  removeSeatFromFloorPlanApi,
+  restoreMissingSeatsApi,
+  restoreSeatToFloorPlanApi,
   saveFloorPlanApi,
   uploadFloorBackgroundApi,
   uploadFloorCustomImageApi,
 } from '@/lib/floorPlanApi';
-import { vacateBookingApi } from '@/lib/seatBookingApi';
+import {
+  deleteSeatApi,
+  fetchSeatDependenciesApi,
+  vacateBookingApi,
+  type SeatDependenciesDto,
+} from '@/lib/seatBookingApi';
 import { useAuthStore } from '@/store/authStore';
 import { useFloorPlanStore } from '@/store/floorPlanStore';
 import { FloorManagerModal } from './floor-plan/FloorManagerModal';
@@ -65,6 +74,11 @@ export function FloorPlanBuilderPage() {
   const [activeFloorId, setActiveFloorId] = useState<string>('');
   const [showFloorModal, setShowFloorModal] = useState(false);
   const [showGridMenu, setShowGridMenu] = useState(false);
+  const [showRestoreModal, setShowRestoreModal] = useState(false);
+  const [permDeleteTarget, setPermDeleteTarget] = useState<{
+    seatId: string;
+    seatNumber: number;
+  } | null>(null);
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
   const bgFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -104,6 +118,34 @@ export function FloorPlanBuilderPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaceQuery.data]);
 
+  const invalidateFloorAndSeats = () => {
+    void queryClient.invalidateQueries({ queryKey: ['floor-plan-workspace', activeFloorId] });
+    void queryClient.invalidateQueries({ queryKey: ['owner-seats'] });
+    void queryClient.invalidateQueries({ queryKey: ['owner-floors'] });
+    void queryClient.invalidateQueries({ queryKey: ['owner-overview'] });
+  };
+
+  const flushDirtyLayoutIfNeeded = async () => {
+    const current = useFloorPlanStore.getState();
+    if (!current.isDirty || !current.meta || !activeFloorId) return;
+    const saved = await saveFloorPlanApi(activeFloorId, {
+      canvasWidth: current.meta.canvasWidth,
+      canvasHeight: current.meta.canvasHeight,
+      gridSize: current.meta.gridSize,
+      snapToGrid: current.meta.snapToGrid,
+      backgroundOpacity: current.meta.backgroundOpacity,
+      backgroundImageUrl: current.meta.backgroundImageUrl,
+      objects: current.objects,
+    });
+    store.markClean(saved.objects);
+  };
+
+  const permDeleteDepsQuery = useQuery<SeatDependenciesDto>({
+    queryKey: ['seat-dependencies', permDeleteTarget?.seatId],
+    queryFn: () => fetchSeatDependenciesApi(permDeleteTarget!.seatId),
+    enabled: Boolean(permDeleteTarget?.seatId),
+  });
+
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (!store.meta) throw new Error('No floor plan loaded');
@@ -119,10 +161,8 @@ export function FloorPlanBuilderPage() {
     },
     onSuccess: (res) => {
       store.markClean(res.objects);
-      setBanner({ type: 'success', text: 'Floor plan layout saved.' });
-      void queryClient.invalidateQueries({ queryKey: ['floor-plan-workspace', activeFloorId] });
-      void queryClient.invalidateQueries({ queryKey: ['owner-floors'] });
-      void queryClient.invalidateQueries({ queryKey: ['owner-overview'] });
+      setBanner({ type: 'success', text: 'Floor plan layout saved and synced with Seat Management.' });
+      invalidateFloorAndSeats();
     },
     onError: (err) => {
       setBanner({
@@ -144,7 +184,7 @@ export function FloorPlanBuilderPage() {
         type: 'success',
         text: `Published layout version v${res.version.versionNumber}.`,
       });
-      void queryClient.invalidateQueries({ queryKey: ['floor-plan-workspace', activeFloorId] });
+      invalidateFloorAndSeats();
     },
     onError: (err) => {
       setBanner({
@@ -155,19 +195,25 @@ export function FloorPlanBuilderPage() {
   });
 
   const createSeatMutation = useMutation({
-    mutationFn: (coords: { x: number; y: number; width: number; height: number }) =>
-      createBookableSeatApi(activeFloorId, {
+    mutationFn: async (coords: { x: number; y: number; width: number; height: number }) => {
+      await flushDirtyLayoutIfNeeded();
+      return createBookableSeatApi(activeFloorId, {
         x: coords.x,
         y: coords.y,
         width: coords.width,
         height: coords.height,
         rotation: 0,
-        layerIndex: store.objects.length + 1,
-      }),
+        layerIndex: useFloorPlanStore.getState().objects.length + 1,
+      });
+    },
     onSuccess: (res) => {
       store.addObject(res.object);
-      void queryClient.invalidateQueries({ queryKey: ['floor-plan-workspace', activeFloorId] });
-      void queryClient.invalidateQueries({ queryKey: ['owner-overview'] });
+      store.markClean();
+      invalidateFloorAndSeats();
+      setBanner({
+        type: 'success',
+        text: `Seat #${res.seat.seatNumber} created and synced with Seat Management.`,
+      });
     },
     onError: (err) => {
       setBanner({
@@ -177,16 +223,107 @@ export function FloorPlanBuilderPage() {
     },
   });
 
+  const restoreSeatMutation = useMutation({
+    mutationFn: async (input: { seatId: string; x?: number; y?: number }) => {
+      await flushDirtyLayoutIfNeeded();
+      return restoreSeatToFloorPlanApi(activeFloorId, input);
+    },
+    onSuccess: (res) => {
+      store.addObject(res.object);
+      store.removeUnplacedSeat(res.seat.id);
+      store.markClean();
+      invalidateFloorAndSeats();
+      setBanner({
+        type: 'success',
+        text: `Restored Seat #${res.seat.seatNumber} onto the Floor Plan with all bookings preserved.`,
+      });
+    },
+    onError: (err) => {
+      setBanner({
+        type: 'error',
+        text: err instanceof ApiClientError ? err.message : 'Unable to restore seat.',
+      });
+    },
+  });
+
+  const restoreAllMutation = useMutation({
+    mutationFn: async (seatIds?: string[]) => {
+      await flushDirtyLayoutIfNeeded();
+      return restoreMissingSeatsApi(activeFloorId, seatIds);
+    },
+    onSuccess: (res) => {
+      setShowRestoreModal(false);
+      invalidateFloorAndSeats();
+      setBanner({
+        type: 'success',
+        text:
+          res.restoredCount > 0
+            ? `Restored ${res.restoredCount} missing seat(s) to Floor Plan without duplicates.`
+            : 'No missing seats needed restoration.',
+      });
+    },
+    onError: (err) => {
+      setBanner({
+        type: 'error',
+        text: err instanceof ApiClientError ? err.message : 'Unable to restore missing seats.',
+      });
+    },
+  });
+
+  const removeFromFloorMutation = useMutation({
+    mutationFn: async ({ seatId, objectId }: { seatId: string; objectId: string }) => {
+      await flushDirtyLayoutIfNeeded();
+      const res = await removeSeatFromFloorPlanApi(activeFloorId, seatId);
+      return { ...res, objectId };
+    },
+    onSuccess: (res) => {
+      store.removeObjectById(res.objectId);
+      store.markClean();
+      invalidateFloorAndSeats();
+      setBanner({
+        type: 'success',
+        text: 'Seat removed from Floor Plan only. Its database record, student assignment, and bookings remain intact — use "Restore Missing Seats" to place it back anytime.',
+      });
+    },
+    onError: (err) => {
+      setBanner({
+        type: 'error',
+        text: err instanceof ApiClientError ? err.message : 'Unable to remove seat from floor plan.',
+      });
+    },
+  });
+
+  const permanentDeleteMutation = useMutation({
+    mutationFn: async (seatId: string) => {
+      await flushDirtyLayoutIfNeeded();
+      return deleteSeatApi(seatId);
+    },
+    onSuccess: () => {
+      setPermDeleteTarget(null);
+      invalidateFloorAndSeats();
+      setBanner({ type: 'success', text: 'Seat permanently deleted.' });
+    },
+    onError: (err) => {
+      setBanner({
+        type: 'error',
+        text: err instanceof ApiClientError ? err.message : 'Unable to permanently delete seat.',
+      });
+    },
+  });
+
   const convertChairMutation = useMutation({
-    mutationFn: (objectId: string) => convertChairToSeatApi(activeFloorId, { objectId }),
+    mutationFn: async (objectId: string) => {
+      await flushDirtyLayoutIfNeeded();
+      return convertChairToSeatApi(activeFloorId, { objectId });
+    },
     onSuccess: (res, objectId) => {
       store.replaceObject(objectId, res.object);
+      store.markClean();
       setBanner({
         type: 'success',
         text: `Converted chair to Bookable Seat #${res.seat.seatNumber}.`,
       });
-      void queryClient.invalidateQueries({ queryKey: ['floor-plan-workspace', activeFloorId] });
-      void queryClient.invalidateQueries({ queryKey: ['owner-overview'] });
+      invalidateFloorAndSeats();
     },
     onError: (err) => {
       setBanner({
@@ -208,9 +345,7 @@ export function FloorPlanBuilderPage() {
   const vacateMutation = useMutation({
     mutationFn: (bookingId: string) => vacateBookingApi(bookingId, { status: 'COMPLETED' }),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['floor-plan-workspace', activeFloorId] });
-      void queryClient.invalidateQueries({ queryKey: ['owner-seats'] });
-      void queryClient.invalidateQueries({ queryKey: ['owner-overview'] });
+      invalidateFloorAndSeats();
       setBanner({ type: 'success', text: 'Seat vacated and synced with Seat Management.' });
     },
     onError: (err) => {
@@ -518,6 +653,19 @@ export function FloorPlanBuilderPage() {
               Seat List
             </Button>
           </Link>
+
+          {store.unplacedSeats.length > 0 && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8 border-amber-300 bg-amber-50 px-2 text-xs text-amber-900 hover:bg-amber-100"
+              disabled={isReadOnly}
+              onClick={() => setShowRestoreModal(true)}
+            >
+              <RotateCcw className="mr-1 h-3.5 w-3.5" />
+              Restore Missing Seats ({store.unplacedSeats.length})
+            </Button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -636,6 +784,58 @@ export function FloorPlanBuilderPage() {
             />
           </div>
           <div className="space-y-4">
+            {store.unplacedSeats.length > 0 && (
+              <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50/70 p-2">
+                <div className="flex items-center justify-between gap-1">
+                  <p className="text-[11px] font-semibold text-amber-900">
+                    Missing Seats ({store.unplacedSeats.length})
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-6 bg-white px-1.5 text-[10px]"
+                    disabled={isReadOnly || restoreAllMutation.isPending}
+                    onClick={() => restoreAllMutation.mutate(undefined)}
+                  >
+                    Restore All
+                  </Button>
+                </div>
+                <p className="text-[10px] leading-snug text-amber-800">
+                  Drag onto canvas or click Restore to reuse existing seat records without duplicates.
+                </p>
+                <div className="space-y-1.5">
+                  {store.unplacedSeats.map((us) => (
+                    <div
+                      key={us.id}
+                      draggable={!isReadOnly && !store.isPreview}
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData('application/librarypilot-restore-seat', us.id);
+                      }}
+                      className="flex items-center justify-between gap-1.5 rounded border bg-white px-2 py-1.5 text-[11px] shadow-sm"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-800">Seat #{us.seatNumber}</p>
+                        {us.activeBookingsCount > 0 && (
+                          <p className="truncate text-[10px] text-emerald-700">
+                            {us.activeBookingsCount} active booking(s)
+                          </p>
+                        )}
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-6 shrink-0 px-1.5 text-[10px]"
+                        disabled={isReadOnly || restoreSeatMutation.isPending}
+                        onClick={() => restoreSeatMutation.mutate({ seatId: us.id })}
+                      >
+                        Restore
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {ELEMENT_CATEGORIES.map((category) => (
               <div key={category} className="space-y-1.5">
                 <p className="text-[11px] font-semibold text-slate-600">{category}</p>
@@ -678,6 +878,10 @@ export function FloorPlanBuilderPage() {
             <FloorPlanCanvas
               isReadOnly={isReadOnly}
               onDropNewElement={handlePlaceElement}
+              onDropRestoreSeat={(seatId, x, y) => {
+                if (isReadOnly || store.isPreview || !activeFloorId) return;
+                restoreSeatMutation.mutate({ seatId, x, y });
+              }}
               stageContainerRef={stageContainerRef}
             />
           )}
@@ -690,6 +894,13 @@ export function FloorPlanBuilderPage() {
             onConvertChairToSeat={(objectId) => convertChairMutation.mutate(objectId)}
             convertingChair={convertChairMutation.isPending}
             onVacateBooking={(bookingId) => vacateMutation.mutate(bookingId)}
+            onRemoveSeatFromFloorPlan={(seatId, objectId) =>
+              removeFromFloorMutation.mutate({ seatId, objectId })
+            }
+            removingFromFloor={removeFromFloorMutation.isPending}
+            onDeleteSeatPermanently={(seatId, seatNumber) =>
+              setPermDeleteTarget({ seatId, seatNumber })
+            }
           />
         </aside>
       </div>
@@ -732,6 +943,128 @@ export function FloorPlanBuilderPage() {
           onSelectFloor={(id) => setActiveFloorId(id)}
           onClose={() => setShowFloorModal(false)}
         />
+      )}
+
+      {showRestoreModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-lg rounded-xl border bg-white p-5 shadow-xl">
+            <div className="mb-3 flex items-center justify-between">
+              <div>
+                <h3 className="font-semibold">Restore Missing Seats</h3>
+                <p className="text-xs text-muted-foreground">
+                  These seats exist in Seat Management with their bookings intact, but have no placement on the visual layout.
+                </p>
+              </div>
+              <Button variant="ghost" size="sm" onClick={() => setShowRestoreModal(false)}>
+                Close
+              </Button>
+            </div>
+
+            {store.unplacedSeats.length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                All seats for this floor are already placed on the Floor Plan.
+              </p>
+            ) : (
+              <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                {store.unplacedSeats.map((us) => (
+                  <div
+                    key={us.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-xs"
+                  >
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-slate-900">Seat #{us.seatNumber}</span>
+                        <Badge variant="outline">{us.status}</Badge>
+                        {us.isUnassignedFloor && <Badge variant="secondary">Unassigned Floor</Badge>}
+                      </div>
+                      {us.lastPlacement && (
+                        <p className="text-[11px] text-muted-foreground">
+                          Saved position: ({Math.round(us.lastPlacement.x)}, {Math.round(us.lastPlacement.y)})
+                        </p>
+                      )}
+                      {us.bookedShifts.length > 0 && (
+                        <p className="text-[11px] text-emerald-700">
+                          Active bookings:{' '}
+                          {us.bookedShifts
+                            .map((b) => `${b.shiftName}${b.studentName ? ` (${b.studentName})` : ''}`)
+                            .join(', ')}
+                        </p>
+                      )}
+                    </div>
+                    <Button
+                      size="sm"
+                      disabled={isReadOnly || restoreSeatMutation.isPending}
+                      onClick={() => restoreSeatMutation.mutate({ seatId: us.id })}
+                    >
+                      Restore to Floor Plan
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="mt-4 flex justify-end gap-2 border-t pt-3">
+              <Button variant="outline" onClick={() => setShowRestoreModal(false)}>
+                Cancel
+              </Button>
+              {store.unplacedSeats.length > 0 && (
+                <Button
+                  disabled={isReadOnly || restoreAllMutation.isPending}
+                  onClick={() => restoreAllMutation.mutate(undefined)}
+                >
+                  Restore All Missing ({store.unplacedSeats.length})
+                </Button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {permDeleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-md rounded-xl border bg-white p-5 shadow-xl">
+            <h3 className="text-base font-semibold text-red-700">
+              Permanently Delete Seat #{permDeleteTarget.seatNumber}?
+            </h3>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Permanent deletion removes this seat record completely. To remove only its visual placement while keeping bookings and history, use &ldquo;Remove from Floor Plan&rdquo; instead.
+            </p>
+
+            {permDeleteDepsQuery.isLoading ? (
+              <p className="py-4 text-xs text-muted-foreground">Checking seat dependencies...</p>
+            ) : permDeleteDepsQuery.data ? (
+              <div className="mt-3 space-y-1.5 rounded-lg border bg-slate-50 p-3 text-xs">
+                <p>Active / Reserved Bookings: <strong>{permDeleteDepsQuery.data.activeBookings}</strong></p>
+                <p>Historical Bookings: <strong>{permDeleteDepsQuery.data.historicalBookings}</strong></p>
+                <p>Linked Fee Structures: <strong>{permDeleteDepsQuery.data.feeStructureCount}</strong></p>
+                {!permDeleteDepsQuery.data.canDeletePermanently && (
+                  <p className="pt-1 font-medium text-red-700">
+                    Cannot permanently delete while active bookings, booking history, or fee links exist.
+                  </p>
+                )}
+              </div>
+            ) : null}
+
+            <div className="mt-4 flex justify-end gap-2">
+              <Button variant="outline" size="sm" onClick={() => setPermDeleteTarget(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                disabled={
+                  isReadOnly ||
+                  permanentDeleteMutation.isPending ||
+                  permDeleteDepsQuery.isLoading ||
+                  !permDeleteDepsQuery.data?.canDeletePermanently
+                }
+                onClick={() => permanentDeleteMutation.mutate(permDeleteTarget.seatId)}
+              >
+                {permanentDeleteMutation.isPending ? 'Deleting...' : 'Confirm Permanent Delete'}
+              </Button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

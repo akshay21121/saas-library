@@ -27,6 +27,9 @@ interface ObjectPropertiesPanelProps {
   onConvertChairToSeat: (objectId: string) => void;
   convertingChair: boolean;
   onVacateBooking?: (bookingId: string) => void;
+  onRemoveSeatFromFloorPlan?: (seatId: string, objectId: string) => void;
+  removingFromFloor?: boolean;
+  onDeleteSeatPermanently?: (seatId: string, seatNumber: number) => void;
 }
 
 export function ObjectPropertiesPanel({
@@ -34,6 +37,9 @@ export function ObjectPropertiesPanel({
   onConvertChairToSeat,
   convertingChair,
   onVacateBooking,
+  onRemoveSeatFromFloorPlan,
+  removingFromFloor,
+  onDeleteSeatPermanently,
 }: ObjectPropertiesPanelProps) {
   const {
     objects,
@@ -219,6 +225,38 @@ export function ObjectPropertiesPanel({
                 Assign / Manage in Seat List
               </Button>
             </Link>
+            {obj.seatId && onRemoveSeatFromFloorPlan && !isReadOnly && (
+              <div className="space-y-1.5 border-t pt-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 w-full text-xs text-amber-800 hover:bg-amber-50"
+                  disabled={removingFromFloor}
+                  onClick={() => onRemoveSeatFromFloorPlan(obj.seatId!, obj.id)}
+                >
+                  {removingFromFloor ? 'Removing...' : 'Remove from Floor Plan'}
+                </Button>
+                {onDeleteSeatPermanently && (
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    className="h-7 w-full text-xs"
+                    onClick={() =>
+                      onDeleteSeatPermanently(
+                        obj.seatId!,
+                        seatStatus?.seatNumber ?? (Number(obj.name) || 0),
+                      )
+                    }
+                  >
+                    <Trash2 className="mr-1 h-3 w-3" />
+                    Delete Seat Permanently
+                  </Button>
+                )}
+                <p className="text-[10px] leading-snug text-muted-foreground">
+                  Removing from Floor Plan preserves this seat, shifts, and bookings so it can be restored anytime.
+                </p>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -371,15 +409,28 @@ export function ObjectPropertiesPanel({
               </>
             )}
           </Button>
-          <Button
-            size="sm"
-            variant="destructive"
-            disabled={isReadOnly || obj.isLocked}
-            onClick={deleteSelected}
-          >
-            <Trash2 className="mr-1.5 h-3.5 w-3.5" />
-            Delete
-          </Button>
+          {obj.type === 'BOOKABLE_SEAT' && obj.seatId && onRemoveSeatFromFloorPlan ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-amber-800"
+              disabled={isReadOnly || obj.isLocked || removingFromFloor}
+              onClick={() => onRemoveSeatFromFloorPlan(obj.seatId!, obj.id)}
+            >
+              <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+              Remove
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant="destructive"
+              disabled={isReadOnly || obj.isLocked}
+              onClick={deleteSelected}
+            >
+              <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+              Delete
+            </Button>
+          )}
         </div>
       </div>
     </div>

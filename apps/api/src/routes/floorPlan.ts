@@ -6,6 +6,8 @@ import {
   createFloorSchema,
   createSeatObjectSchema,
   ERROR_CODES,
+  restoreMissingSeatsSchema,
+  restoreSeatToFloorPlanSchema,
   saveFloorPlanSchema,
   updateFloorSchema,
 } from '@librarypilot/shared';
@@ -117,6 +119,43 @@ export function createFloorPlanRouter(
       ipAddress: req.ip,
     });
     res.status(201).json(result);
+  });
+
+  router.post('/floor-plans/:floorId/seats/restore', async (req, res) => {
+    const { tenantId } = resolveEffectiveTenant(req);
+    const input = restoreSeatToFloorPlanSchema.parse(req.body);
+    const result = await service.restoreSeatToFloorPlan(tenantId, req.params.floorId, input, {
+      userId: req.auth!.userId,
+      role: req.auth!.role,
+      ipAddress: req.ip,
+    });
+    res.status(201).json(result);
+  });
+
+  router.post('/floor-plans/:floorId/restore-missing', async (req, res) => {
+    const { tenantId } = resolveEffectiveTenant(req);
+    const input = restoreMissingSeatsSchema.parse(req.body ?? {});
+    const result = await service.restoreMissingSeats(tenantId, req.params.floorId, input, {
+      userId: req.auth!.userId,
+      role: req.auth!.role,
+      ipAddress: req.ip,
+    });
+    res.status(201).json(result);
+  });
+
+  router.delete('/floor-plans/:floorId/seats/:seatId', async (req, res) => {
+    const { tenantId } = resolveEffectiveTenant(req);
+    const result = await service.removeSeatFromFloorPlan(
+      tenantId,
+      req.params.floorId,
+      req.params.seatId,
+      {
+        userId: req.auth!.userId,
+        role: req.auth!.role,
+        ipAddress: req.ip,
+      },
+    );
+    res.json(result);
   });
 
   router.post(

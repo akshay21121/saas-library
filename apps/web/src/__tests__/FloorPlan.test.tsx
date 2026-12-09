@@ -210,4 +210,90 @@ describe('Phase 6 Floor Plan Store & Builder UI', () => {
     expect(screen.getByRole('button', { name: /^Reception Desk$/i })).toBeInTheDocument();
     expect(screen.getByText('Bookable Seats: 1')).toBeInTheDocument();
   });
+
+  it('displays Restore Missing Seats panel when unplaced seats exist in workspace', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/owner/floors')) {
+          return {
+            ok: true,
+            json: async () => ({
+              floors: [
+                {
+                  id: 'f1',
+                  name: 'Ground Floor',
+                  level: 0,
+                  sortOrder: 0,
+                  seatCount: 2,
+                  objectCount: 1,
+                  publishedAt: null,
+                },
+              ],
+            }),
+          };
+        }
+        return {
+          ok: true,
+          json: async () => ({
+            floor: { id: 'f1', name: 'Ground Floor', level: 0 },
+            floorPlan: {
+              id: 'fp1',
+              floorId: 'f1',
+              canvasWidth: 1600,
+              canvasHeight: 1000,
+              gridSize: 20,
+              snapToGrid: true,
+              backgroundImageUrl: null,
+              backgroundOpacity: 0.4,
+              publishedVersionId: null,
+              publishedAt: null,
+            },
+            objects: [],
+            shifts: [],
+            seatStatuses: {},
+            unplacedSeats: [
+              {
+                id: 'seat-2',
+                seatNumber: 2,
+                label: null,
+                status: 'ACTIVE',
+                floorId: 'f1',
+                isUnassignedFloor: false,
+                lastPlacement: { floorId: 'f1', x: 160, y: 120, width: 76, height: 64, rotation: 0 },
+                activeBookingsCount: 1,
+                bookedShifts: [
+                  {
+                    bookingId: 'b1',
+                    shiftId: 'sh1',
+                    shiftName: 'Morning',
+                    shortLabel: 'M',
+                    status: 'BOOKED',
+                    studentName: 'Aman Verma',
+                  },
+                ],
+              },
+            ],
+            latestVersionNumber: 0,
+          }),
+        };
+      }),
+    );
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <FloorPlanBuilderPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText(/restore missing seats \(1\)/i)).toBeInTheDocument();
+    expect(screen.getByText('Seat #2')).toBeInTheDocument();
+  });
 });

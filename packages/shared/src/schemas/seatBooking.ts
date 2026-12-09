@@ -9,12 +9,14 @@ export const createSeatSchema = z.object({
   label: z.string().trim().max(40).optional(),
   status: z.enum(SEAT_STATUS_VALUES).default('ACTIVE'),
   notes: z.string().trim().max(500).optional(),
+  placeOnFloorPlan: z.boolean().optional().default(true),
 });
 
 export const bulkCreateSeatsSchema = z.object({
   count: z.coerce.number().int().min(1).max(500),
   startNumber: z.coerce.number().int().min(1).max(999999).optional(),
   floorId: z.string().uuid().nullable().optional(),
+  placeOnFloorPlan: z.boolean().optional().default(true),
 });
 
 export const updateSeatSchema = z.object({
