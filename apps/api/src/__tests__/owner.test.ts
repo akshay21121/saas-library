@@ -118,7 +118,13 @@ function createInMemoryOwnerPrisma() {
       findFirst: async () => null,
     },
     floorPlanObject: { count: async () => 5 },
-    websiteSetting: { findUnique: async () => ({ isPublished: false }) },
+    websiteSetting: {
+      findUnique: async () => ({
+        isPublished: false,
+        primaryColor: '#0B3954',
+        accentColor: '#FF8427',
+      }),
+    },
     admission: { findMany: async () => [] },
     auditLog: {
       create: async ({ data }: any) => {
@@ -285,9 +291,15 @@ describe('Phase 5 Tenant File Storage & Owner Dashboard APIs', () => {
 
     expect(overviewRes.status).toBe(200);
     expect(overviewRes.body.library.name).toBe('Apex Study Library');
+    expect(overviewRes.body.theme).toEqual({
+      primaryColor: '#0B3954',
+      accentColor: '#FF8427',
+    });
     expect(overviewRes.body.metrics.totalSeats).toBe(12);
     expect(overviewRes.body.metrics.monthlyCollections).toBe(4500);
     expect(overviewRes.body.metrics.pendingAmount).toBe(1000);
+    expect(overviewRes.body.analytics.occupancyTrend.daily).toHaveLength(7);
+    expect(overviewRes.body.analytics.monthlyRevenue).toHaveLength(6);
 
     const patchRes = await request(app)
       .patch('/api/v1/owner/settings')

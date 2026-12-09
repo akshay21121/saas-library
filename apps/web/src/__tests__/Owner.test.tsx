@@ -67,6 +67,47 @@ describe('Phase 5 Library Owner Dashboard UI', () => {
               seatsCreated: true,
               websitePublished: false,
             },
+            theme: {
+              primaryColor: '#0B3954',
+              accentColor: '#FF8427',
+            },
+            analytics: {
+              occupancyTrend: {
+                daily: [
+                  { label: 'Mon', occupied: 20, capacity: 60, rate: 33 },
+                  { label: 'Tue', occupied: 30, capacity: 60, rate: 50 },
+                ],
+                weekly: [{ label: 'This Wk', occupied: 30, capacity: 60, rate: 50 }],
+                monthly: [{ label: 'Dec', occupied: 30, capacity: 60, rate: 50 }],
+              },
+              monthlyRevenue: [
+                { key: '2026-11', label: 'Nov', collected: 18000, expenses: 3000 },
+                { key: '2026-12', label: 'Dec', collected: 25000, expenses: 4000 },
+              ],
+              shiftOccupancy: [
+                { shiftId: 'sh1', shiftName: 'Morning', shortLabel: 'M', bookedCount: 18, capacity: 20, occupancyPercent: 90 },
+                { shiftId: 'sh2', shiftName: 'Evening', shortLabel: 'E', bookedCount: 12, capacity: 20, occupancyPercent: 60 },
+              ],
+              paymentStatus: {
+                paidCount: 10,
+                pendingCount: 2,
+                overdueCount: 1,
+                paidAmount: 25000,
+                pendingAmount: 2000,
+                overdueAmount: 1000,
+              },
+            },
+            recentBookings: [
+              {
+                id: 'bk1',
+                studentName: 'Aman Verma',
+                seatNumber: 4,
+                shiftName: 'Morning',
+                shortLabel: 'M',
+                status: 'BOOKED',
+                startDate: '2026-12-01',
+              },
+            ],
             recentPayments: [],
             recentAdmissions: [],
           }),
@@ -142,6 +183,20 @@ describe('Phase 5 Library Owner Dashboard UI', () => {
 
     expect(await screen.findByText('30 / 20')).toBeInTheDocument();
     expect(screen.getByText('No fee payments recorded yet.')).toBeInTheDocument();
+    expect(screen.getByText('Seat Occupancy Trend')).toBeInTheDocument();
+    expect(screen.getByText('Monthly Fee Collections')).toBeInTheDocument();
+    expect(screen.getByText('Shift-Wise Occupancy')).toBeInTheDocument();
+    expect(screen.getByText('Invoice & Payment Status')).toBeInTheDocument();
+    expect(screen.getByText('2 / 5 (40%)')).toBeInTheDocument();
+    expect(screen.getByText('Aman Verma')).toBeInTheDocument();
+
+    // Verify dynamic tenant theme CSS variables derived from Website Builder colors
+    const shell = screen.getByRole('main').closest('[style]');
+    expect(shell).toHaveStyle({ '--tenant-primary': '#0b3954', '--tenant-accent': '#ff8427' });
+
+    // Switch Seat Occupancy Trend filter to Week / Month
+    fireEvent.click(screen.getByRole('button', { name: 'Week' }));
+    expect(screen.getByText('This Wk')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('link', { name: /branding & profile/i }));
 

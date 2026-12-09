@@ -5,6 +5,13 @@ import type {
 } from '@librarypilot/shared';
 import { apiRequest } from './api';
 
+export interface OccupancyPointDto {
+  label: string;
+  occupied: number;
+  capacity: number;
+  rate: number;
+}
+
 export interface OwnerOverviewDto {
   library: {
     id: string;
@@ -14,6 +21,10 @@ export interface OwnerOverviewDto {
     status: TenantStatus;
     currency: string;
     logoUrl: string | null;
+  };
+  theme?: {
+    primaryColor: string;
+    accentColor: string;
   };
   subscription: {
     planName: string;
@@ -42,6 +53,44 @@ export interface OwnerOverviewDto {
     seatsCreated: boolean;
     websitePublished: boolean;
   };
+  analytics?: {
+    occupancyTrend: {
+      daily: OccupancyPointDto[];
+      weekly: OccupancyPointDto[];
+      monthly: OccupancyPointDto[];
+    };
+    monthlyRevenue: Array<{
+      key: string;
+      label: string;
+      collected: number;
+      expenses: number;
+    }>;
+    shiftOccupancy: Array<{
+      shiftId: string;
+      shiftName: string;
+      shortLabel: string;
+      bookedCount: number;
+      capacity: number;
+      occupancyPercent: number;
+    }>;
+    paymentStatus: {
+      paidCount: number;
+      pendingCount: number;
+      overdueCount: number;
+      paidAmount: number;
+      pendingAmount: number;
+      overdueAmount: number;
+    };
+  };
+  recentBookings?: Array<{
+    id: string;
+    studentName: string;
+    seatNumber: number;
+    shiftName: string;
+    shortLabel: string;
+    status: string;
+    startDate: string;
+  }>;
   recentPayments: Array<{
     id: string;
     studentName: string;

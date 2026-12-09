@@ -22,6 +22,7 @@ export class OwnerService {
       async (tx) => {
         const now = new Date();
         const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+        const sixMonthsStart = new Date(now.getFullYear(), now.getMonth() - 5, 1);
 
         const [
           tenant,
@@ -33,14 +34,17 @@ export class OwnerService {
           activeShifts,
           activeBookings,
           activeStudents,
-          pendingInvoices,
-          monthlyPayments,
-          monthlyExpenses,
+          allInvoices,
+          recentPeriodPayments,
+          recentPeriodExpenses,
           unreadNotifications,
           floorPlanObjectCount,
           websiteSetting,
           recentPayments,
           recentAdmissions,
+          shiftsList,
+          periodBookings,
+          recentBookingsList,
         ] = await Promise.all([
           tx.tenant.findUnique({ where: { id: tenantId } }),
           tx.librarySetting.findUnique({ where: { tenantId } }),
@@ -56,22 +60,22 @@ export class OwnerService {
           tx.booking.count({ where: { tenantId, status: { in: ['BOOKED', 'RESERVED'] } } }),
           tx.student.count({ where: { tenantId, isActive: true } }),
           tx.invoice.findMany({
-            where: { tenantId, status: { in: ['UNPAID', 'PARTIAL', 'OVERDUE'] } },
-            select: { totalAmount: true, paidAmount: true },
+            where: { tenantId, status: { notIn: ['DRAFT', 'VOID'] } },
+            select: { status: true, totalAmount: true, paidAmount: true, dueDate: true },
           }),
           tx.payment.findMany({
-            where: { tenantId, status: 'SUCCESS', paidAt: { gte: monthStart } },
-            select: { amount: true },
+            where: { tenantId, status: 'SUCCESS', paidAt: { gte: sixMonthsStart } },
+            select: { amount: true, paidAt: true },
           }),
           tx.expense.findMany({
-            where: { tenantId, expenseDate: { gte: monthStart } },
-            select: { amount: true },
+            where: { tenantId, expenseDate: { gte: sixMonthsStart } },
+            select: { amount: true, expenseDate: true },
           }),
           tx.notification.count({ where: { tenantId, isRead: false } }),
           tx.floorPlanObject.count({ where: { tenantId } }),
           tx.websiteSetting.findUnique({
             where: { tenantId },
-            select: { isPublished: true },
+            select: { isPublished: true, primaryColor: true, accentColor: true },
           }),
           tx.payment.findMany({
             where: { tenantId, status: 'SUCCESS' },
@@ -85,30 +89,205 @@ export class OwnerService {
             take: 5,
             include: { student: { select: { fullName: true } } },
           }),
+          typeof tx.shift?.findMany === 'function'
+            ? tx.shift.findMany({
+                where: { tenantId, isActive: true },
+                orderBy: [{ sortOrder: 'asc' }, { startTime: 'asc' }],
+                select: { id: true, name: true, shortLabel: true },
+              })
+            : Promise.resolve([]),
+          typeof tx.booking?.findMany === 'function'
+            ? tx.booking.findMany({
+                where: {
+                  tenantId,
+                  status: { in: ['BOOKED', 'RESERVED', 'COMPLETED'] },
+                },
+                select: {
+                  id: true,
+                  shiftId: true,
+                  status: true,
+                  startDate: true,
+                  endDate: true,
+                },
+              })
+            : Promise.resolve([]),
+          typeof tx.booking?.findMany === 'function'
+            ? tx.booking.findMany({
+                where: { tenantId },
+                orderBy: { createdAt: 'desc' },
+                take: 6,
+                include: {
+                  student: { select: { fullName: true } },
+                  seat: { select: { seatNumber: true } },
+                  shift: { select: { name: true, shortLabel: true } },
+                },
+              })
+            : Promise.resolve([]),
         ]);
 
         if (!tenant) {
           throw new AppError(404, ERROR_CODES.TENANT_NOT_FOUND, 'Library not found');
         }
 
-        const pendingAmount = pendingInvoices.reduce(
-          (sum, inv) => sum + Math.max(0, Number(inv.totalAmount) - Number(inv.paidAmount)),
-          0,
-        );
-        const monthlyCollections = monthlyPayments.reduce(
-          (sum, p) => sum + Number(p.amount),
-          0,
-        );
-        const monthlyExpensesTotal = monthlyExpenses.reduce(
-          (sum, e) => sum + Number(e.amount),
-          0,
-        );
+        // Invoice / Payment Status breakdown
+        let pendingAmount = 0;
+        let pendingInvoicesCount = 0;
+        let paidCount = 0;
+        let pendingCount = 0;
+        let overdueCount = 0;
+        let paidInvoiceTotal = 0;
+        let pendingOnlyAmount = 0;
+        let overdueOnlyAmount = 0;
+
+        for (const inv of allInvoices) {
+          const total = Number(inv.totalAmount);
+          const paid = Number(inv.paidAmount);
+          const balance = Math.max(0, total - paid);
+          const rawStatus = inv.status;
+          const isPaid = rawStatus === 'PAID' || (rawStatus === undefined && balance <= 0);
+          const isOverdue =
+            rawStatus === 'OVERDUE' ||
+            (!isPaid && inv.dueDate !== undefined && inv.dueDate !== null && new Date(inv.dueDate) < now);
+
+          if (isPaid) {
+            paidCount += 1;
+            paidInvoiceTotal += total;
+          } else if (isOverdue) {
+            overdueCount += 1;
+            pendingInvoicesCount += 1;
+            pendingAmount += balance;
+            overdueOnlyAmount += balance;
+          } else {
+            pendingCount += 1;
+            pendingInvoicesCount += 1;
+            pendingAmount += balance;
+            pendingOnlyAmount += balance;
+          }
+        }
+
+        // Current month collections & expenses + 6-month revenue trend
+        const monthlyCollections = recentPeriodPayments.reduce((sum, p) => {
+          if (p.paidAt && new Date(p.paidAt) < monthStart) return sum;
+          return sum + Number(p.amount);
+        }, 0);
+        const monthlyExpensesTotal = recentPeriodExpenses.reduce((sum, e) => {
+          if (e.expenseDate && new Date(e.expenseDate) < monthStart) return sum;
+          return sum + Number(e.amount);
+        }, 0);
+
+        const monthLabels = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        const monthlyBuckets: Array<{ key: string; label: string; collected: number; expenses: number }> = [];
+        for (let offset = 5; offset >= 0; offset -= 1) {
+          const d = new Date(now.getFullYear(), now.getMonth() - offset, 1);
+          const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+          monthlyBuckets.push({
+            key,
+            label: monthLabels[d.getMonth()]!,
+            collected: 0,
+            expenses: 0,
+          });
+        }
+        const bucketMap = new Map(monthlyBuckets.map((b) => [b.key, b]));
+        for (const p of recentPeriodPayments) {
+          const dt = p.paidAt ? new Date(p.paidAt) : now;
+          const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+          const b = bucketMap.get(key);
+          if (b) b.collected += Number(p.amount);
+        }
+        for (const e of recentPeriodExpenses) {
+          const dt = e.expenseDate ? new Date(e.expenseDate) : now;
+          const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+          const b = bucketMap.get(key);
+          if (b) b.expenses += Number(e.amount);
+        }
 
         const totalShiftCapacity = activeSeats * activeShifts;
         const occupancyPercent =
           totalShiftCapacity > 0
             ? Math.min(100, Math.round((activeBookings / totalShiftCapacity) * 100))
             : 0;
+
+        // Helper for booking occupancy within a date window [winStart, winEnd]
+        const countOccupiedInWindow = (winStart: Date, winEnd: Date) => {
+          let count = 0;
+          for (const b of periodBookings) {
+            const bStart = new Date(b.startDate);
+            const bEnd = b.endDate ? new Date(b.endDate) : null;
+            if (bStart > winEnd) continue;
+            if (bEnd && bEnd < winStart) continue;
+            if (b.status === 'BOOKED' || b.status === 'RESERVED' || (b.status === 'COMPLETED' && bEnd)) {
+              count += 1;
+            }
+          }
+          return totalShiftCapacity > 0 ? Math.min(totalShiftCapacity, count) : count;
+        };
+
+        const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+        const dailyTrend = Array.from({ length: 7 }, (_, i) => {
+          const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (6 - i));
+          const winStart = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
+          const winEnd = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
+          const occupied = countOccupiedInWindow(winStart, winEnd);
+          const rate =
+            totalShiftCapacity > 0 ? Math.round((occupied / totalShiftCapacity) * 100) : 0;
+          return {
+            label: dayNames[d.getDay()]!,
+            occupied,
+            capacity: totalShiftCapacity,
+            rate,
+          };
+        });
+
+        const weeklyTrend = Array.from({ length: 6 }, (_, i) => {
+          const offsetWeeks = 5 - i;
+          const winEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offsetWeeks * 7, 23, 59, 59, 999);
+          const winStart = new Date(winEnd.getFullYear(), winEnd.getMonth(), winEnd.getDate() - 6, 0, 0, 0, 0);
+          const occupied = countOccupiedInWindow(winStart, winEnd);
+          const rate =
+            totalShiftCapacity > 0 ? Math.round((occupied / totalShiftCapacity) * 100) : 0;
+          return {
+            label: offsetWeeks === 0 ? 'This Wk' : `W-${offsetWeeks}`,
+            occupied,
+            capacity: totalShiftCapacity,
+            rate,
+          };
+        });
+
+        const monthlyTrend = monthlyBuckets.map((b, idx) => {
+          const d = new Date(now.getFullYear(), now.getMonth() - (5 - idx), 1);
+          const winStart = new Date(d.getFullYear(), d.getMonth(), 1, 0, 0, 0, 0);
+          const winEnd = new Date(d.getFullYear(), d.getMonth() + 1, 0, 23, 59, 59, 999);
+          const occupied = countOccupiedInWindow(winStart, winEnd);
+          const rate =
+            totalShiftCapacity > 0 ? Math.round((occupied / totalShiftCapacity) * 100) : 0;
+          return {
+            label: b.label,
+            occupied,
+            capacity: totalShiftCapacity,
+            rate,
+          };
+        });
+
+        // Shift-wise occupancy
+        const activeOnlyBookings = periodBookings.filter(
+          (b) => b.status === 'BOOKED' || b.status === 'RESERVED',
+        );
+        const shiftCountMap = new Map<string, number>();
+        for (const b of activeOnlyBookings) {
+          shiftCountMap.set(b.shiftId, (shiftCountMap.get(b.shiftId) ?? 0) + 1);
+        }
+        const shiftOccupancy = shiftsList.map((s) => {
+          const bookedCount = shiftCountMap.get(s.id) ?? 0;
+          return {
+            shiftId: s.id,
+            shiftName: s.name,
+            shortLabel: s.shortLabel,
+            bookedCount,
+            capacity: activeSeats,
+            occupancyPercent:
+              activeSeats > 0 ? Math.min(100, Math.round((bookedCount / activeSeats) * 100)) : 0,
+          };
+        });
 
         return {
           library: {
@@ -119,6 +298,10 @@ export class OwnerService {
             status: tenant.status,
             currency: librarySetting?.currency ?? 'INR',
             logoUrl: librarySetting?.logoUrl ?? null,
+          },
+          theme: {
+            primaryColor: websiteSetting?.primaryColor ?? '#2563eb',
+            accentColor: websiteSetting?.accentColor ?? '#0f172a',
           },
           subscription: latestSubscription
             ? {
@@ -137,7 +320,7 @@ export class OwnerService {
             occupancyPercent,
             activeStudents,
             monthlyCollections,
-            pendingInvoicesCount: pendingInvoices.length,
+            pendingInvoicesCount,
             pendingAmount,
             monthlyExpenses: monthlyExpensesTotal,
             unreadNotifications,
@@ -149,6 +332,32 @@ export class OwnerService {
             seatsCreated: totalSeats > 0,
             websitePublished: Boolean(websiteSetting?.isPublished),
           },
+          analytics: {
+            occupancyTrend: {
+              daily: dailyTrend,
+              weekly: weeklyTrend,
+              monthly: monthlyTrend,
+            },
+            monthlyRevenue: monthlyBuckets,
+            shiftOccupancy,
+            paymentStatus: {
+              paidCount,
+              pendingCount,
+              overdueCount,
+              paidAmount: paidInvoiceTotal,
+              pendingAmount: pendingOnlyAmount,
+              overdueAmount: overdueOnlyAmount,
+            },
+          },
+          recentBookings: recentBookingsList.map((b) => ({
+            id: b.id,
+            studentName: b.student?.fullName ?? 'Student',
+            seatNumber: b.seat?.seatNumber ?? 0,
+            shiftName: b.shift?.name ?? 'Shift',
+            shortLabel: b.shift?.shortLabel ?? 'S',
+            status: b.status,
+            startDate: b.startDate,
+          })),
           recentPayments: recentPayments.map((p) => ({
             id: p.id,
             studentName: p.student.fullName,
