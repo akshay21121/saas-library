@@ -837,6 +837,17 @@ describe('Phases 11-14 Websites, Custom Domains, CMS, Directory, Leads & Revenue
       .attach('file', validJpg, 'slide2.jpg');
     expect(media2.status).toBe(201);
 
+    const badSliderUrl = await request(app)
+      .post('/api/v1/owner/website/sliders')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        title: 'Broken Slider URL',
+        ctaLabel: 'Contact',
+        ctaUrl: '{slides[2].link}',
+        imageUrl: media1.body.imageUrl,
+      });
+    expect(badSliderUrl.status).toBe(400);
+
     const sl1 = await request(app)
       .post('/api/v1/owner/website/sliders')
       .set('Authorization', `Bearer ${ownerToken}`)

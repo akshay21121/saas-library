@@ -90,7 +90,8 @@ export function WebsiteAnnouncementsSection({
 
   return (
     <section
-      className="site-fade-up min-w-0 rounded-2xl border p-4 shadow-sm sm:p-5"
+      id="announcements"
+      className="site-fade-up min-w-0 scroll-mt-20 rounded-2xl border p-4 shadow-sm sm:p-5"
       style={{
         background: `linear-gradient(135deg, ${theme.sectionSurfaceWarm} 0%, #ffffff 100%)`,
         borderColor: theme.accentBorder,
@@ -152,7 +153,7 @@ export function WebsiteStatsSection({
   theme: PublicWebsiteTheme;
 }) {
   return (
-    <section className="site-fade-up min-w-0">
+    <section id="stats" className="site-fade-up min-w-0 scroll-mt-20">
       <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
         {/* Highlight gradient card */}
         <div

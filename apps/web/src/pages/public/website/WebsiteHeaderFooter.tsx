@@ -1,6 +1,7 @@
 import { ArrowUpRight, Mail, MapPin, Menu, MessageCircle, Phone, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { PublicTenantSiteDto } from '@/lib/platformGrowthApi';
+import { scrollToWebsiteSection } from '@/lib/sliderLinks';
 import type { PublicWebsiteTheme } from '@/lib/tenantTheme';
 
 export const PUBLIC_SITE_CONTAINER_CLASS =
@@ -74,6 +75,9 @@ export function WebsiteHeader({
               <a
                 key={item.href}
                 href={item.href}
+                onClick={(e) => {
+                  if (scrollToWebsiteSection(item.href)) e.preventDefault();
+                }}
                 className="whitespace-nowrap rounded-lg px-2.5 py-1.5 transition-colors hover:bg-slate-100 hover:text-slate-950"
               >
                 {item.label}
@@ -116,7 +120,10 @@ export function WebsiteHeader({
               <a
                 key={item.href}
                 href={item.href}
-                onClick={onCloseMobileNav}
+                onClick={(e) => {
+                  if (scrollToWebsiteSection(item.href)) e.preventDefault();
+                  onCloseMobileNav();
+                }}
                 className="rounded-lg border border-slate-200/80 bg-slate-50 px-3 py-1.5 transition-colors hover:bg-slate-100 hover:text-slate-950"
               >
                 {item.label}

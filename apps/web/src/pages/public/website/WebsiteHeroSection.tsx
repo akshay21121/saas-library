@@ -7,9 +7,11 @@ import {
   MessageCircle,
   Sparkles,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import type { PublicTenantSiteDto } from '@/lib/platformGrowthApi';
+import { resolveSliderCtaLink, scrollToWebsiteSection } from '@/lib/sliderLinks';
 import type { PublicWebsiteTheme } from '@/lib/tenantTheme';
 import { PUBLIC_SITE_CONTAINER_CLASS } from './WebsiteHeaderFooter';
 
@@ -45,6 +47,9 @@ export function WebsiteHeroSection({
     activeSlide?.subtitle ||
     website?.tagline ||
     'Quiet, comfortable study library with flexible shift timings and reserved seats.';
+  const resolvedCta = activeSlide
+    ? resolveSliderCtaLink(activeSlide.ctaUrl, { subdomainSlug: library.subdomainSlug })
+    : { kind: 'none' as const };
 
   return (
     <section
@@ -127,7 +132,12 @@ export function WebsiteHeroSection({
                 </Button>
               </a>
             )}
-            <a href="#availability">
+            <a
+              href="#availability"
+              onClick={(e) => {
+                if (scrollToWebsiteSection('availability')) e.preventDefault();
+              }}
+            >
               <Button
                 size="default"
                 variant="outline"
@@ -137,8 +147,45 @@ export function WebsiteHeroSection({
                 <ArrowRight className="h-4 w-4" />
               </Button>
             </a>
-            {activeSlide?.ctaLabel && activeSlide.ctaUrl && (
-              <a href={activeSlide.ctaUrl} target="_blank" rel="noreferrer">
+            {activeSlide?.ctaLabel && resolvedCta.kind === 'hash' && (
+              <a
+                key={activeSlide.id}
+                href={resolvedCta.href}
+                onClick={(e) => {
+                  if (scrollToWebsiteSection(resolvedCta.sectionId)) {
+                    e.preventDefault();
+                  }
+                }}
+              >
+                <Button
+                  size="default"
+                  variant="secondary"
+                  className="gap-1.5 rounded-xl font-semibold shadow-md transition-all hover:-translate-y-0.5"
+                >
+                  <Sparkles className="h-3.5 w-3.5" style={{ color: theme.primary }} />
+                  {activeSlide.ctaLabel}
+                </Button>
+              </a>
+            )}
+            {activeSlide?.ctaLabel && resolvedCta.kind === 'internal' && (
+              <Link key={activeSlide.id} to={resolvedCta.to}>
+                <Button
+                  size="default"
+                  variant="secondary"
+                  className="gap-1.5 rounded-xl font-semibold shadow-md transition-all hover:-translate-y-0.5"
+                >
+                  <Sparkles className="h-3.5 w-3.5" style={{ color: theme.primary }} />
+                  {activeSlide.ctaLabel}
+                </Button>
+              </Link>
+            )}
+            {activeSlide?.ctaLabel && resolvedCta.kind === 'external' && (
+              <a
+                key={activeSlide.id}
+                href={resolvedCta.href}
+                target={resolvedCta.sameTab ? undefined : '_blank'}
+                rel={resolvedCta.sameTab ? undefined : 'noopener noreferrer'}
+              >
                 <Button
                   size="default"
                   variant="secondary"

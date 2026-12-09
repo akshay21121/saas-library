@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { applyDocumentFavicon, DEFAULT_FAVICON_URL } from '@/lib/favicon';
 import { getClientHostClassification } from '@/lib/host';
 import { fetchPublicTenantSiteApi } from '@/lib/platformGrowthApi';
+import { scrollToWebsiteSection } from '@/lib/sliderLinks';
 import { buildPublicWebsiteTheme } from '@/lib/tenantTheme';
 import {
   WebsiteAboutFacilitiesSection,
@@ -30,6 +31,7 @@ import {
 
 export function TenantPublicWebsitePage() {
   const { slug } = useParams<{ slug: string }>();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const isPreview = searchParams.get('preview') === 'true';
   const [sliderIndex, setSliderIndex] = useState(0);
@@ -67,6 +69,15 @@ export function TenantPublicWebsitePage() {
       applyDocumentFavicon(DEFAULT_FAVICON_URL);
     };
   }, [data]);
+
+  useEffect(() => {
+    if (!data || !location.hash) return;
+    const rawHash = location.hash.slice(1);
+    const frame = window.requestAnimationFrame(() => {
+      scrollToWebsiteSection(rawHash, false);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [data, location.hash]);
 
   if (siteQuery.isLoading) {
     return (

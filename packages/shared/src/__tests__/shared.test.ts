@@ -3,7 +3,9 @@ import {
   classifyHost,
   customDomainSchema,
   isReservedSubdomainSlug,
+  isValidSliderCtaUrl,
   subdomainSlugSchema,
+  websiteSliderSchema,
 } from '../index.js';
 
 describe('subdomainSlugSchema', () => {
@@ -79,5 +81,38 @@ describe('classifyHost', () => {
       host: '100.53.134.35',
       slug: null,
     });
+  });
+});
+
+describe('websiteSliderSchema & isValidSliderCtaUrl', () => {
+  it('accepts hash sections, internal paths, and full HTTP/HTTPS URLs', () => {
+    expect(isValidSliderCtaUrl('#contact')).toBe(true);
+    expect(isValidSliderCtaUrl('#fees')).toBe(true);
+    expect(isValidSliderCtaUrl('#seats')).toBe(true);
+    expect(isValidSliderCtaUrl('/site/test5')).toBe(true);
+    expect(isValidSliderCtaUrl('https://google.com')).toBe(true);
+    expect(isValidSliderCtaUrl('https://test5.library.masterdesk.in/#contact')).toBe(true);
+    expect(
+      websiteSliderSchema.parse({
+        title: 'Contact Slide',
+        imageUrl: '/uploads/t1/slide.jpg',
+        ctaLabel: 'Contact Us Today',
+        ctaUrl: 'https://test5.library.masterdesk.in/#contact',
+      }).ctaUrl,
+    ).toBe('https://test5.library.masterdesk.in/#contact');
+  });
+
+  it('rejects literal template expressions, encoded braces, and dangerous URL schemes', () => {
+    expect(isValidSliderCtaUrl('{slides[2].link}')).toBe(false);
+    expect(isValidSliderCtaUrl('%7Bslides[2].link%7D')).toBe(false);
+    expect(isValidSliderCtaUrl('javascript:alert(1)')).toBe(false);
+    expect(() =>
+      websiteSliderSchema.parse({
+        title: 'Broken Slide',
+        imageUrl: '/uploads/t1/slide.jpg',
+        ctaLabel: 'Broken Link',
+        ctaUrl: '{slides[2].link}',
+      }),
+    ).toThrow();
   });
 });

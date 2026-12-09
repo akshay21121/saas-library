@@ -266,7 +266,7 @@ export function WebsiteOffersSection({
   if (offers.length === 0) return null;
 
   return (
-    <section className="site-fade-up min-w-0">
+    <section id="offers" className="site-fade-up min-w-0 scroll-mt-20">
       <div className="grid gap-3.5 md:grid-cols-2">
         {offers.map((offer) => (
           <div
@@ -402,7 +402,8 @@ export function WebsiteTestimonialsSection({
 
   return (
     <section
-      className="site-fade-up min-w-0 rounded-2xl border border-slate-200/80 p-5 shadow-sm sm:p-6"
+      id="testimonials"
+      className="site-fade-up min-w-0 scroll-mt-20 rounded-2xl border border-slate-200/80 p-5 shadow-sm sm:p-6"
       style={{ backgroundColor: theme.sectionSurfaceAlt }}
     >
       <div className="mb-4">

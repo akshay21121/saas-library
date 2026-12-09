@@ -45,12 +45,46 @@ export const websiteAnnouncementSchema = z.object({
   isActive: z.boolean().default(true),
 });
 
+const TEMPLATE_EXPR_PATTERN = /(\{|\}|%7b|%7d)/i;
+const DANGEROUS_SCHEME_PATTERN = /^\s*(javascript|data|vbscript):/i;
+const SAFE_HASH_LINK_PATTERN = /^#[a-zA-Z0-9_-]{1,80}$/;
+const SAFE_RELATIVE_PATH_PATTERN = /^\/(?!\/)[^\s<>]*$/;
+
+export function isValidSliderCtaUrl(raw?: string | null): boolean {
+  if (raw === null || raw === undefined) return true;
+  const trimmed = raw.trim();
+  if (!trimmed) return true;
+  if (TEMPLATE_EXPR_PATTERN.test(trimmed)) return false;
+  if (DANGEROUS_SCHEME_PATTERN.test(trimmed)) return false;
+  if (SAFE_HASH_LINK_PATTERN.test(trimmed)) return true;
+  if (SAFE_RELATIVE_PATH_PATTERN.test(trimmed)) return true;
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return Boolean(parsed.hostname) && !TEMPLATE_EXPR_PATTERN.test(parsed.pathname + parsed.search + parsed.hash);
+    }
+    return parsed.protocol === 'mailto:' || parsed.protocol === 'tel:';
+  } catch {
+    return false;
+  }
+}
+
+export const SLIDER_CTA_URL_ERROR =
+  'Enter a valid section link (#contact, #availability, #plans), internal path (/site/...), or full URL (https://...).';
+
 export const websiteSliderSchema = z.object({
   title: z.string().trim().min(2, 'Slider headline must be at least 2 characters').max(160),
   subtitle: z.string().trim().max(255).nullable().optional(),
   imageUrl: z.string().trim().min(1, 'Slider image is required').max(512),
   ctaLabel: z.string().trim().max(60).nullable().optional(),
-  ctaUrl: z.string().trim().max(512).nullable().optional(),
+  ctaUrl: z
+    .string()
+    .trim()
+    .max(512)
+    .nullable()
+    .optional()
+    .refine((val) => isValidSliderCtaUrl(val), SLIDER_CTA_URL_ERROR),
   sortOrder: z.coerce.number().int().min(0).max(500).default(0),
   isActive: z.boolean().default(true),
 });

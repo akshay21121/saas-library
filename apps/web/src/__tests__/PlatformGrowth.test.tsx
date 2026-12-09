@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { resolveSliderCtaLink } from '@/lib/sliderLinks';
 import { SubscriptionReportsPage } from '../pages/owner/SubscriptionReportsPage';
 import { WebsiteDomainsPage } from '../pages/owner/WebsiteDomainsPage';
 import { SaasMarketingSitePage } from '../pages/public/SaasMarketingSitePage';
@@ -24,6 +25,7 @@ describe('Phases 11-14 Website Builder, SaaS Site, Directory & Reports UI', () =
         inspection: null,
       },
     });
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
@@ -79,11 +81,12 @@ describe('Phases 11-14 Website Builder, SaaS Site, Directory & Reports UI', () =
   });
 
   it('supports direct Hero Slider upload preview and multi-file Gallery upload without URLs', async () => {
-    vi.stubGlobal('URL', {
-      ...URL,
-      createObjectURL: vi.fn(() => 'blob:mock-preview'),
-      revokeObjectURL: vi.fn(),
-    });
+    const NativeURL = globalThis.URL;
+    class MockURL extends NativeURL {
+      static override createObjectURL = vi.fn(() => 'blob:mock-preview');
+      static override revokeObjectURL = vi.fn();
+    }
+    vi.stubGlobal('URL', MockURL);
 
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -622,5 +625,164 @@ describe('Phases 11-14 Website Builder, SaaS Site, Directory & Reports UI', () =
 
     fireEvent.click(screen.getByAltText('Main AC Hall'));
     expect(screen.getByRole('button', { name: /Close image preview/i })).toBeInTheDocument();
+  });
+
+  it('resolves all Hero Slider Button Link types accurately, switches multi-slide CTAs, and ignores broken template expressions', async () => {
+    expect(
+      resolveSliderCtaLink('#contact', {
+        origin: 'https://test5.library.masterdesk.in',
+        pathname: '/',
+        subdomainSlug: 'test5',
+      }),
+    ).toEqual({ kind: 'hash', sectionId: 'contact', href: '#contact' });
+
+    expect(
+      resolveSliderCtaLink('#fees', {
+        origin: 'https://test5.library.masterdesk.in',
+        pathname: '/',
+        subdomainSlug: 'test5',
+      }),
+    ).toEqual({ kind: 'hash', sectionId: 'plans', href: '#plans' });
+
+    expect(
+      resolveSliderCtaLink('#seats', {
+        origin: 'https://test5.library.masterdesk.in',
+        pathname: '/',
+        subdomainSlug: 'test5',
+      }),
+    ).toEqual({ kind: 'hash', sectionId: 'availability', href: '#availability' });
+
+    expect(
+      resolveSliderCtaLink('https://test5.library.masterdesk.in/#contact', {
+        origin: 'https://test5.library.masterdesk.in',
+        pathname: '/',
+        subdomainSlug: 'test5',
+      }),
+    ).toEqual({ kind: 'hash', sectionId: 'contact', href: '#contact' });
+
+    expect(
+      resolveSliderCtaLink('/site/test5', {
+        origin: 'https://library.masterdesk.in',
+        pathname: '/site/test5',
+        subdomainSlug: 'test5',
+      }),
+    ).toEqual({ kind: 'internal', to: '/site/test5', href: '/site/test5' });
+
+    expect(
+      resolveSliderCtaLink('https://google.com', {
+        origin: 'https://test5.library.masterdesk.in',
+        pathname: '/',
+        subdomainSlug: 'test5',
+      }),
+    ).toEqual({ kind: 'external', href: 'https://google.com/' });
+
+    expect(resolveSliderCtaLink('{slides[2].link}')).toEqual({ kind: 'invalid' });
+    expect(resolveSliderCtaLink('%7Bslides[2].link%7D')).toEqual({ kind: 'invalid' });
+
+    const scrollSpy = vi.fn();
+    Element.prototype.scrollIntoView = scrollSpy;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({
+          library: {
+            id: 't5',
+            name: 'Test 5 Library',
+            subdomainSlug: 'test5',
+            logoUrl: null,
+            city: 'Delhi',
+            country: 'India',
+            address: 'Connaught Place',
+            contactNumber: '9876543210',
+            email: 'hi@test5.in',
+            currency: 'INR',
+          },
+          website: {
+            templateKey: 'modern',
+            primaryColor: '#0b3954',
+            accentColor: '#ff8427',
+            isPublished: true,
+            facilities: ['WiFi'],
+          },
+          sliders: [
+            {
+              id: 's1',
+              title: 'Slide One',
+              subtitle: 'Reach out anytime',
+              imageUrl: '/uploads/s1.jpg',
+              ctaLabel: 'Contact Us Today',
+              ctaUrl: 'https://test5.library.masterdesk.in/#contact',
+            },
+            {
+              id: 's2',
+              title: 'Slide Two',
+              subtitle: 'See seat plans',
+              imageUrl: '/uploads/s2.jpg',
+              ctaLabel: 'View Fee Plans',
+              ctaUrl: '#fees',
+            },
+            {
+              id: 's3',
+              title: 'Slide Three',
+              subtitle: 'Partner portal',
+              imageUrl: '/uploads/s3.jpg',
+              ctaLabel: 'Visit Google',
+              ctaUrl: 'https://google.com',
+            },
+            {
+              id: 's4',
+              title: 'Slide Four',
+              subtitle: 'Legacy corrupted placeholder',
+              imageUrl: '/uploads/s4.jpg',
+              ctaLabel: 'Broken Placeholder',
+              ctaUrl: '{slides[2].link}',
+            },
+          ],
+          announcements: [],
+          offers: [],
+          faqs: [],
+          gallery: [],
+          testimonials: [],
+          stats: { totalSeats: 50, totalShifts: 2, activeMembersCount: 20, openSlotsAcrossShifts: 30 },
+          pricing: [
+            { id: 'p1', name: 'Monthly Pass', durationType: 'MONTHLY', baseAmount: 1000, admissionFee: 0, securityDeposit: 0, shiftName: 'Morning' },
+          ],
+          seatAvailability: [
+            { shiftId: 'sh1', name: 'Morning', shortLabel: 'M', startTime: '06:00', endTime: '12:00', totalSeats: 50, availableSeats: 15 },
+          ],
+          sections: [],
+        }),
+      })),
+    );
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/site/test5?preview=true']}>
+          <TenantPublicWebsitePage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    const slide1Link = await screen.findByRole('link', { name: /Contact Us Today/i });
+    expect(slide1Link).toHaveAttribute('href', '#contact');
+    expect(slide1Link).not.toHaveAttribute('target', '_blank');
+    fireEvent.click(slide1Link);
+    expect(scrollSpy).toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /Next slide/i }));
+    const slide2Link = screen.getByRole('link', { name: /View Fee Plans/i });
+    expect(slide2Link).toHaveAttribute('href', '#plans');
+
+    fireEvent.click(screen.getByRole('button', { name: /Next slide/i }));
+    const slide3Link = screen.getByRole('link', { name: /Visit Google/i });
+    expect(slide3Link).toHaveAttribute('href', 'https://google.com/');
+    expect(slide3Link).toHaveAttribute('target', '_blank');
+
+    fireEvent.click(screen.getByRole('button', { name: /Next slide/i }));
+    expect(screen.getByText('Slide Four')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Broken Placeholder/i })).not.toBeInTheDocument();
   });
 });

@@ -1,3 +1,4 @@
+import { isValidSliderCtaUrl, SLIDER_CTA_URL_ERROR } from '@librarypilot/shared';
 import {
   ArrowDown,
   ArrowUp,
@@ -111,6 +112,10 @@ export function HeroSliderManager({ sliders, isReadOnly, onRefresh }: Props) {
 
     if (title.trim().length < 2) {
       setError('Slider headline must be at least 2 characters.');
+      return;
+    }
+    if (ctaUrl.trim() && !isValidSliderCtaUrl(ctaUrl.trim())) {
+      setError(SLIDER_CTA_URL_ERROR);
       return;
     }
     if (!selectedFile && !existingImageUrl) {
@@ -254,11 +259,25 @@ export function HeroSliderManager({ sliders, isReadOnly, onRefresh }: Props) {
               <Label htmlFor="slider-cta-url">Button Link</Label>
               <Input
                 id="slider-cta-url"
-                placeholder="e.g. #availability"
+                placeholder="e.g. #contact, #plans, or https://..."
                 value={ctaUrl}
                 onChange={(e) => setCtaUrl(e.target.value)}
                 disabled={isReadOnly || isSaving}
               />
+              <div className="flex flex-wrap items-center gap-1 pt-0.5 text-[10px] text-muted-foreground">
+                <span>Quick links:</span>
+                {['#contact', '#availability', '#plans', '#gallery'].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    disabled={isReadOnly || isSaving}
+                    onClick={() => setCtaUrl(preset)}
+                    className="rounded border bg-white px-1.5 py-0.5 font-medium text-slate-700 hover:bg-slate-100"
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -364,10 +383,16 @@ export function HeroSliderManager({ sliders, isReadOnly, onRefresh }: Props) {
                   />
                   <div className="min-w-0">
                     <p className="truncate font-medium text-foreground">{s.title}</p>
-                    {(s.subtitle || s.ctaLabel) && (
+                    {(s.subtitle || s.ctaLabel || s.ctaUrl) && (
                       <p className="truncate text-[11px] text-muted-foreground">
                         {s.subtitle || ''}
                         {s.ctaLabel ? ` • Button: ${s.ctaLabel}` : ''}
+                        {s.ctaUrl ? ` (${s.ctaUrl})` : ''}
+                      </p>
+                    )}
+                    {s.ctaUrl && !isValidSliderCtaUrl(s.ctaUrl) && (
+                      <p className="text-[11px] font-medium text-destructive">
+                        Invalid Button Link — click Edit to fix (use #contact, #plans, /path, or https://...)
                       </p>
                     )}
                   </div>
