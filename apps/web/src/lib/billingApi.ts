@@ -2,6 +2,7 @@ import type {
   CreateExpenseInput,
   CreateInvoiceInput,
   InvoiceStatusValue,
+  MarkManualWhatsappOpenedInput,
   PaymentMethod,
   RecordPaymentInput,
   SendWhatsappReminderInput,
@@ -231,6 +232,13 @@ export async function sendWhatsappReminderApi(input: SendWhatsappReminderInput) 
     log: WhatsappOverviewDto['logs'][number];
     deduplicated: boolean;
   }>('/owner/whatsapp/send-reminder', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function markManualWhatsappOpenedApi(input: MarkManualWhatsappOpenedInput) {
+  return apiRequest<{ channelStatus: 'MANUALLY_OPENED' }>('/owner/whatsapp/manual-opened', {
     method: 'POST',
     body: JSON.stringify(input),
   });

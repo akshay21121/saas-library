@@ -183,3 +183,38 @@ export async function startInspectionApi(tenantId: string): Promise<{
     body: JSON.stringify({ tenantId }),
   });
 }
+
+export interface AdminNotificationDto {
+  id: string;
+  category?: string;
+  eventType?: string | null;
+  title: string;
+  body: string;
+  actionPath?: string | null;
+  emailStatus?: string | null;
+  metadata?: Record<string, unknown>;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export async function fetchAdminNotifications(filter = 'all'): Promise<{
+  notifications: AdminNotificationDto[];
+  unreadCount: number;
+}> {
+  return apiRequest(`/admin/notifications?filter=${encodeURIComponent(filter)}`);
+}
+
+export async function markAdminNotificationRead(id: string): Promise<void> {
+  await apiRequest(`/admin/notifications/${id}/read`, { method: 'PATCH' });
+}
+
+export async function markAllAdminNotificationsRead(): Promise<{ updated: number }> {
+  return apiRequest('/admin/notifications/read-all', { method: 'PATCH' });
+}
+
+export async function runScheduledNotificationsApi(): Promise<{
+  whatsappSummary: unknown;
+  notificationSummary: unknown;
+}> {
+  return apiRequest('/admin/notifications/run-scheduled', { method: 'POST' });
+}

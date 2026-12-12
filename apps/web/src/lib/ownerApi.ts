@@ -1,7 +1,10 @@
 import type {
+  ListNotificationsQuery,
+  MembershipExpirySchedule,
   OwnerBrandingCategory,
   TenantStatus,
   UpdateLibrarySettingsInput,
+  UpdateNotificationPreferencesInput,
 } from '@librarypilot/shared';
 import { apiRequest } from './api';
 
@@ -128,10 +131,64 @@ export interface LibrarySettingDto {
 
 export interface OwnerNotificationDto {
   id: string;
+  tenantId?: string | null;
+  studentId?: string | null;
+  invoiceId?: string | null;
+  admissionId?: string | null;
+  subscriptionId?: string | null;
+  category?: string;
+  eventType?: string | null;
   title: string;
   body: string;
+  actionPath?: string | null;
+  whatsappStatus?: string | null;
+  emailStatus?: string | null;
+  metadata?: Record<string, unknown>;
   isRead: boolean;
+  readAt?: string | null;
   createdAt: string;
+  updatedAt?: string;
+}
+
+export interface SubscriptionAlertSummaryDto {
+  planName: string;
+  status: string;
+  expiryDate: string;
+  daysRemaining: number;
+  isExpired: boolean;
+}
+
+export interface OwnerNotificationsResponseDto {
+  notifications: OwnerNotificationDto[];
+  unreadCount: number;
+  subscriptionAlert?: SubscriptionAlertSummaryDto | null;
+  preferences?: {
+    studentEmailNotificationsEnabled: boolean;
+    membershipExpirySchedule: MembershipExpirySchedule;
+    whatsappReminderMode: 'MANUAL' | 'AUTOMATIC';
+    whatsappConfigured: boolean;
+  } | null;
+}
+
+export interface NotificationHistoryItemDto {
+  id: string;
+  source: 'IN_APP' | 'EMAIL' | 'WHATSAPP';
+  category: string;
+  eventType: string;
+  title: string;
+  subjectName: string;
+  recipient: string | null;
+  relatedLabel: string | null;
+  amount: number | null;
+  dueOrExpiryDate: string | null;
+  channel: 'IN_APP' | 'EMAIL' | 'WHATSAPP';
+  status: string;
+  failureReason: string | null;
+  isRead: boolean | null;
+  notificationId: string | null;
+  actionPath: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export async function fetchOwnerOverview(): Promise<OwnerOverviewDto> {
@@ -167,11 +224,48 @@ export async function uploadBrandingAssetApi(
   });
 }
 
-export async function fetchOwnerNotifications(): Promise<OwnerNotificationDto[]> {
-  const res = await apiRequest<{ notifications: OwnerNotificationDto[] }>('/owner/notifications');
-  return res.notifications;
+export async function fetchOwnerNotifications(
+  params: Partial<ListNotificationsQuery> = {},
+): Promise<OwnerNotificationsResponseDto> {
+  const qs = new URLSearchParams();
+  if (params.filter) qs.set('filter', params.filter);
+  if (params.limit) qs.set('limit', String(params.limit));
+  const query = qs.toString();
+  return apiRequest<OwnerNotificationsResponseDto>(
+    `/owner/notifications${query ? `?${query}` : ''}`,
+  );
+}
+
+export async function fetchOwnerNotificationHistory(
+  params: Partial<ListNotificationsQuery> = {},
+): Promise<{ items: NotificationHistoryItemDto[]; total: number }> {
+  const qs = new URLSearchParams();
+  if (params.filter) qs.set('filter', params.filter);
+  if (params.limit) qs.set('limit', String(params.limit));
+  const query = qs.toString();
+  return apiRequest<{ items: NotificationHistoryItemDto[]; total: number }>(
+    `/owner/notifications/history${query ? `?${query}` : ''}`,
+  );
 }
 
 export async function markOwnerNotificationRead(id: string): Promise<void> {
   await apiRequest(`/owner/notifications/${id}/read`, { method: 'PATCH' });
+}
+
+export async function markAllOwnerNotificationsRead(): Promise<{ updated: number }> {
+  return apiRequest<{ updated: number }>('/owner/notifications/read-all', { method: 'PATCH' });
+}
+
+export async function updateOwnerNotificationPreferencesApi(
+  input: UpdateNotificationPreferencesInput,
+): Promise<{
+  preferences: {
+    studentEmailNotificationsEnabled: boolean;
+    membershipExpirySchedule: MembershipExpirySchedule;
+  };
+}> {
+  return apiRequest('/owner/notifications/preferences', {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
 }

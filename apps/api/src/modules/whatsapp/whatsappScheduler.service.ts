@@ -291,12 +291,60 @@ export class WhatsappReminderScheduler {
             summary.deduplicatedCount += 1;
           } else if (dispatch.log.status === 'FAILED') {
             summary.failedCount += 1;
+            await withTenantContext(
+              setting.tenantId,
+              async (tx) => {
+                if (typeof tx.notification?.updateMany === 'function') {
+                  await tx.notification.updateMany({
+                    where: { tenantId: setting.tenantId, invoiceId: inv.id },
+                    data: { whatsappStatus: 'FAILED' },
+                  });
+                }
+                if (typeof tx.notification?.create === 'function') {
+                  const failDedupe = `wa-fail:${setting.tenantId}:${inv.id}:${scheduled.stage}`;
+                  const exists =
+                    typeof tx.notification.findFirst === 'function'
+                      ? await tx.notification.findFirst({ where: { dedupeKey: failDedupe } })
+                      : null;
+                  if (!exists) {
+                    await tx.notification.create({
+                      data: {
+                        tenantId: setting.tenantId,
+                        studentId: inv.studentId,
+                        invoiceId: inv.id,
+                        category: 'WHATSAPP',
+                        eventType: 'WHATSAPP_REMINDER_FAILED',
+                        dedupeKey: failDedupe,
+                        title: `WhatsApp Reminder Failed — ${inv.student.fullName}`,
+                        body: `Automatic reminder for ${inv.invoiceNumber} failed: ${dispatch.log.errorMessage ?? 'Delivery failed'}.`,
+                        actionPath: '/owner/billing',
+                        whatsappStatus: 'FAILED',
+                        metadata: {
+                          studentName: inv.student.fullName,
+                          invoiceNumber: inv.invoiceNumber,
+                          feeAmount: balanceDue,
+                          feeDueDate: new Date(inv.dueDate).toISOString().slice(0, 10),
+                          errorMessage: dispatch.log.errorMessage ?? 'Delivery failed',
+                        },
+                      },
+                    });
+                  }
+                }
+              },
+              { client: this.prisma },
+            );
           } else {
             dispatchedStageKeys.add(stageKey);
             summary.sentCount += 1;
             await withTenantContext(
               setting.tenantId,
               async (tx) => {
+                if (typeof tx.notification?.updateMany === 'function') {
+                  await tx.notification.updateMany({
+                    where: { tenantId: setting.tenantId, invoiceId: inv.id },
+                    data: { whatsappStatus: dispatch.log.status },
+                  });
+                }
                 await tx.auditLog.create({
                   data: {
                     tenantId: setting.tenantId,

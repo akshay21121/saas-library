@@ -1151,6 +1151,15 @@ export class BillingService {
     await withTenantContext(
       tenantId,
       async (tx) => {
+        if (typeof tx.notification?.updateMany === 'function') {
+          await tx.notification.updateMany({
+            where: {
+              tenantId,
+              ...(input.invoiceId ? { invoiceId: input.invoiceId } : { studentId: input.studentId }),
+            },
+            data: { whatsappStatus: dispatch.log.status },
+          });
+        }
         await tx.auditLog.create({
           data: {
             tenantId,

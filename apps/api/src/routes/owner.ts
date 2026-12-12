@@ -3,9 +3,12 @@ import { Router } from 'express';
 import multer from 'multer';
 import {
   ERROR_CODES,
+  listNotificationsQuerySchema,
+  markManualWhatsappOpenedSchema,
   OWNER_BRANDING_CATEGORIES,
   ownerChangePlanSchema,
   updateLibrarySettingsSchema,
+  updateNotificationPreferencesSchema,
   type OwnerBrandingCategory,
 } from '@librarypilot/shared';
 import type { AppEnv } from '../config/env.js';
@@ -17,6 +20,7 @@ import {
   resolveEffectiveTenant,
 } from '../middleware/auth.js';
 import { OwnerService } from '../modules/owner/owner.service.js';
+import { NotificationCenterService } from '../modules/notifications/notificationCenter.service.js';
 import { createFloorPlanRouter } from './floorPlan.js';
 import { createSeatBookingRouter } from './seatBooking.js';
 import { createShiftsFeesRouter } from './shiftsFees.js';
@@ -47,6 +51,7 @@ export function createOwnerRouter(
   const requireAuth = createRequireAuth(env, prisma);
   const readOnlyGuard = enforceReadOnlyInspection(prisma);
   const ownerService = new OwnerService(fileStorage, prisma);
+  const notificationCenter = new NotificationCenterService(prisma);
   const growthService = new PlatformGrowthService(env, emailService, prisma);
 
   router.use(
@@ -114,14 +119,50 @@ export function createOwnerRouter(
 
   router.get('/notifications', async (req, res) => {
     const { tenantId, readOnly } = resolveEffectiveTenant(req);
-    const notifications = await ownerService.listNotifications(tenantId, readOnly);
-    res.json({ notifications });
+    const query = listNotificationsQuerySchema.parse(req.query);
+    const data = await notificationCenter.listOwnerNotifications(tenantId, query, readOnly);
+    res.json(data);
+  });
+
+  router.get('/notifications/history', async (req, res) => {
+    const { tenantId, readOnly } = resolveEffectiveTenant(req);
+    const query = listNotificationsQuerySchema.parse(req.query);
+    const data = await notificationCenter.getOwnerNotificationHistory(tenantId, query, readOnly);
+    res.json(data);
+  });
+
+  router.patch('/notifications/read-all', async (req, res) => {
+    const { tenantId } = resolveEffectiveTenant(req);
+    const result = await notificationCenter.markAllNotificationsRead(tenantId);
+    res.json(result);
+  });
+
+  router.patch('/notifications/preferences', async (req, res) => {
+    const { tenantId } = resolveEffectiveTenant(req);
+    const input = updateNotificationPreferencesSchema.parse(req.body);
+    const preferences = await notificationCenter.updateOwnerPreferences(tenantId, input, {
+      userId: req.auth!.userId,
+      role: req.auth!.role,
+      ipAddress: req.ip,
+    });
+    res.json({ preferences });
   });
 
   router.patch('/notifications/:id/read', async (req, res) => {
     const { tenantId } = resolveEffectiveTenant(req);
     const notification = await ownerService.markNotificationRead(tenantId, req.params.id);
     res.json({ notification });
+  });
+
+  router.post('/whatsapp/manual-opened', async (req, res) => {
+    const { tenantId } = resolveEffectiveTenant(req);
+    const input = markManualWhatsappOpenedSchema.parse(req.body);
+    const result = await notificationCenter.recordManualWhatsappOpened(tenantId, input, {
+      userId: req.auth!.userId,
+      role: req.auth!.role,
+      ipAddress: req.ip,
+    });
+    res.status(201).json(result);
   });
 
   router.use(createFloorPlanRouter(prisma, fileStorage));

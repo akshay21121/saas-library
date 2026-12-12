@@ -18,7 +18,22 @@ export interface EmailTransport {
 export interface EmailDeliveryResult {
   logId: string;
   status: 'SENT' | 'FAILED';
+  channelStatus?: 'PROVIDER_ACCEPTED' | 'FAILED' | 'SKIPPED_NO_EMAIL' | 'SKIPPED_DISABLED';
   errorMessage: string | null;
+  deduplicated?: boolean;
+}
+
+export function isValidEmailAddress(raw: string | null | undefined): boolean {
+  if (!raw) return false;
+  const trimmed = raw.trim();
+  if (trimmed.length < 5 || trimmed.length > 255) return false;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmed);
+}
+
+function isTransientSmtpError(message: string): boolean {
+  return /(ETIMEDOUT|ECONNRESET|ECONNABORTED|EPIPE|421\b|450\b|451\b|temporarily|timeout|try again)/i.test(
+    message,
+  );
 }
 
 function escapeHtml(value: string): string {
@@ -302,6 +317,391 @@ export class EmailService {
       template: 'LOGIN_OTP',
       text,
       html,
+    });
+  }
+
+  async sendTrackedAlertEmail(params: {
+    tenantId?: string | null;
+    to: string;
+    subject: string;
+    template: string;
+    eventType: string;
+    idempotencyKey: string;
+    text: string;
+    html: string;
+    studentId?: string | null;
+    invoiceId?: string | null;
+    admissionId?: string | null;
+    subscriptionId?: string | null;
+    notificationId?: string | null;
+  }): Promise<EmailDeliveryResult> {
+    const existing = await withPlatformContext(async (tx) => {
+      if (typeof tx.emailLog?.findFirst !== 'function') return null;
+      return tx.emailLog.findFirst({
+        where: { idempotencyKey: params.idempotencyKey },
+      });
+    }, this.prisma);
+
+    if (existing && (existing.status === 'SENT' || existing.status === 'DELIVERED')) {
+      return {
+        logId: existing.id,
+        status: 'SENT',
+        channelStatus: existing.status === 'DELIVERED' ? 'PROVIDER_ACCEPTED' : 'PROVIDER_ACCEPTED',
+        errorMessage: null,
+        deduplicated: true,
+      };
+    }
+
+    const log = await withPlatformContext(async (tx) => {
+      if (existing) {
+        return tx.emailLog.update({
+          where: { id: existing.id },
+          data: {
+            status: 'QUEUED',
+            channelStatus: 'QUEUED',
+            attempts: (existing.attempts ?? 1) + 1,
+            errorMessage: null,
+            notificationId: params.notificationId ?? existing.notificationId ?? null,
+          },
+        });
+      }
+      return tx.emailLog.create({
+        data: {
+          tenantId: params.tenantId ?? null,
+          studentId: params.studentId ?? null,
+          invoiceId: params.invoiceId ?? null,
+          admissionId: params.admissionId ?? null,
+          subscriptionId: params.subscriptionId ?? null,
+          notificationId: params.notificationId ?? null,
+          recipient: params.to,
+          subject: params.subject,
+          template: params.template,
+          eventType: params.eventType,
+          idempotencyKey: params.idempotencyKey,
+          status: 'QUEUED',
+          channelStatus: 'QUEUED',
+          attempts: 1,
+        },
+      });
+    }, this.prisma);
+
+    let lastError = 'SMTP delivery failed';
+    let attemptCount = 0;
+
+    while (attemptCount < 2) {
+      attemptCount += 1;
+      try {
+        const sent = await this.transport.sendMail({
+          to: params.to,
+          subject: params.subject,
+          text: params.text,
+          html: params.html,
+        });
+
+        await withPlatformContext(async (tx) => {
+          await tx.emailLog.update({
+            where: { id: log.id },
+            data: {
+              status: 'SENT',
+              channelStatus: 'PROVIDER_ACCEPTED',
+              providerMsgId: sent.messageId ?? null,
+              sentAt: new Date(),
+              attempts: (existing?.attempts ?? 0) + attemptCount,
+              errorMessage: null,
+            },
+          });
+        }, this.prisma);
+
+        return {
+          logId: log.id,
+          status: 'SENT',
+          channelStatus: 'PROVIDER_ACCEPTED',
+          errorMessage: null,
+          deduplicated: false,
+        };
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : 'SMTP delivery failed';
+        if (attemptCount < 2 && isTransientSmtpError(lastError)) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          continue;
+        }
+        break;
+      }
+    }
+
+    await withPlatformContext(async (tx) => {
+      await tx.emailLog.update({
+        where: { id: log.id },
+        data: {
+          status: 'FAILED',
+          channelStatus: 'FAILED',
+          attempts: (existing?.attempts ?? 0) + attemptCount,
+          errorMessage: lastError.slice(0, 1000),
+        },
+      });
+    }, this.prisma);
+
+    return {
+      logId: log.id,
+      status: 'FAILED',
+      channelStatus: 'FAILED',
+      errorMessage: lastError,
+      deduplicated: false,
+    };
+  }
+
+  async recordSkippedAlertEmail(params: {
+    tenantId?: string | null;
+    recipient: string;
+    subject: string;
+    template: string;
+    eventType: string;
+    idempotencyKey: string;
+    channelStatus: 'SKIPPED_NO_EMAIL' | 'SKIPPED_DISABLED';
+    reason: string;
+    studentId?: string | null;
+    invoiceId?: string | null;
+    admissionId?: string | null;
+    notificationId?: string | null;
+  }): Promise<{ logId: string; deduplicated: boolean }> {
+    const existing = await withPlatformContext(async (tx) => {
+      if (typeof tx.emailLog?.findFirst !== 'function') return null;
+      return tx.emailLog.findFirst({ where: { idempotencyKey: params.idempotencyKey } });
+    }, this.prisma);
+
+    if (existing) {
+      return { logId: existing.id, deduplicated: true };
+    }
+
+    const log = await withPlatformContext(async (tx) => {
+      return tx.emailLog.create({
+        data: {
+          tenantId: params.tenantId ?? null,
+          studentId: params.studentId ?? null,
+          invoiceId: params.invoiceId ?? null,
+          admissionId: params.admissionId ?? null,
+          notificationId: params.notificationId ?? null,
+          recipient: params.recipient,
+          subject: params.subject,
+          template: params.template,
+          eventType: params.eventType,
+          idempotencyKey: params.idempotencyKey,
+          status: 'QUEUED',
+          channelStatus: params.channelStatus,
+          attempts: 0,
+          errorMessage: params.reason.slice(0, 500),
+        },
+      });
+    }, this.prisma);
+
+    return { logId: log.id, deduplicated: false };
+  }
+
+  async sendStudentAlertEmail(params: {
+    tenantId: string;
+    studentId: string;
+    studentName: string;
+    studentEmail: string;
+    libraryName: string;
+    libraryPhone?: string | null;
+    libraryEmail?: string | null;
+    currency?: string;
+    feeAlert?: {
+      invoiceId: string;
+      invoiceNumber: string;
+      amount: number;
+      dueDate: string;
+      isOverdue: boolean;
+    } | null;
+    membershipAlert?: {
+      admissionId: string;
+      admissionNo: string;
+      expiryDate: string;
+      daysRemaining: number;
+    } | null;
+    notificationId?: string | null;
+    idempotencyKey: string;
+    eventType: string;
+  }): Promise<EmailDeliveryResult> {
+    const currency = params.currency ?? 'INR';
+    const isCombined = Boolean(params.feeAlert && params.membershipAlert);
+    const subject = isCombined
+      ? `${params.libraryName} — Fee & Membership Reminder for ${params.studentName}`
+      : params.feeAlert
+        ? `${params.libraryName} — Fee ${params.feeAlert.isOverdue ? 'Overdue' : 'Due'} Reminder (${params.feeAlert.invoiceNumber})`
+        : `${params.libraryName} — Membership Expiry Reminder`;
+
+    const feeLines = params.feeAlert
+      ? [
+          `Fee ${params.feeAlert.isOverdue ? 'Overdue' : 'Due'}: ${currency} ${params.feeAlert.amount.toLocaleString('en-IN')}`,
+          `Fee Due Date: ${params.feeAlert.dueDate}`,
+          `Invoice Reference: ${params.feeAlert.invoiceNumber}`,
+        ]
+      : [];
+
+    const membershipLines = params.membershipAlert
+      ? [
+          params.membershipAlert.daysRemaining < 0
+            ? `Membership Status: Expired ${Math.abs(params.membershipAlert.daysRemaining)} day(s) ago`
+            : params.membershipAlert.daysRemaining === 0
+              ? 'Membership Status: Expires Today'
+              : `Membership Expires: In ${params.membershipAlert.daysRemaining} day(s)`,
+          `Membership Expiry Date: ${params.membershipAlert.expiryDate}`,
+          `Admission Reference: ${params.membershipAlert.admissionNo}`,
+        ]
+      : [];
+
+    const contactLine = [params.libraryPhone, params.libraryEmail].filter(Boolean).join(' • ');
+    const text = [
+      `Hello ${params.studentName},`,
+      '',
+      `This is an automated reminder from ${params.libraryName}:`,
+      ...feeLines,
+      ...membershipLines,
+      '',
+      contactLine ? `For assistance, contact: ${contactLine}` : 'Please contact the library desk for assistance.',
+    ].join('\n');
+
+    const feeHtmlRow = params.feeAlert
+      ? `<tr>
+          <td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;color:#475569;font-weight:600">Fee ${params.feeAlert.isOverdue ? 'Overdue' : 'Due'}</td>
+          <td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;color:#0f172a">
+            <strong>${escapeHtml(currency)} ${escapeHtml(params.feeAlert.amount.toLocaleString('en-IN'))}</strong>
+            (Due: ${escapeHtml(params.feeAlert.dueDate)} • Ref: ${escapeHtml(params.feeAlert.invoiceNumber)})
+          </td>
+        </tr>`
+      : '';
+
+    const membershipStatusLabel = params.membershipAlert
+      ? params.membershipAlert.daysRemaining < 0
+        ? `Expired (${Math.abs(params.membershipAlert.daysRemaining)} day(s) ago)`
+        : params.membershipAlert.daysRemaining === 0
+          ? 'Expires Today'
+          : `In ${params.membershipAlert.daysRemaining} day(s)`
+      : '';
+
+    const membershipHtmlRow = params.membershipAlert
+      ? `<tr>
+          <td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;color:#475569;font-weight:600">Membership</td>
+          <td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;color:#0f172a">
+            <strong>${escapeHtml(membershipStatusLabel)}</strong>
+            (Expiry Date: ${escapeHtml(params.membershipAlert.expiryDate)} • Ref: ${escapeHtml(params.membershipAlert.admissionNo)})
+          </td>
+        </tr>`
+      : '';
+
+    const html = `
+      <div style="font-family:Arial,sans-serif;line-height:1.6;color:#0f172a;max-width:600px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden">
+        <div style="background:#0B3954;color:#ffffff;padding:20px 24px">
+          <h2 style="margin:0;font-size:18px">${escapeHtml(params.libraryName)}</h2>
+          <p style="margin:4px 0 0;font-size:12px;color:#cbd5e1">${isCombined ? 'Fee & Membership Reminder' : params.feeAlert ? 'Fee Reminder' : 'Membership Expiry Reminder'}</p>
+        </div>
+        <div style="padding:24px;background:#ffffff">
+          <p style="margin-top:0">Dear <strong>${escapeHtml(params.studentName)}</strong>,</p>
+          <p>Here are your current library membership and fee reminder details:</p>
+          <table style="border-collapse:collapse;width:100%;margin:16px 0;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px">
+            ${feeHtmlRow}
+            ${membershipHtmlRow}
+          </table>
+          <p style="font-size:13px;color:#475569;margin-bottom:0">
+            ${contactLine ? `For assistance, please reach out to ${escapeHtml(contactLine)}.` : 'Please visit the library front desk for renewal or payment assistance.'}
+          </p>
+        </div>
+      </div>
+    `.trim();
+
+    return this.sendTrackedAlertEmail({
+      tenantId: params.tenantId,
+      to: params.studentEmail,
+      subject,
+      template: isCombined ? 'STUDENT_COMBINED_ALERT' : params.feeAlert ? 'STUDENT_FEE_ALERT' : 'STUDENT_MEMBERSHIP_ALERT',
+      eventType: params.eventType,
+      idempotencyKey: params.idempotencyKey,
+      text,
+      html,
+      studentId: params.studentId,
+      invoiceId: params.feeAlert?.invoiceId ?? null,
+      admissionId: params.membershipAlert?.admissionId ?? null,
+      notificationId: params.notificationId ?? null,
+    });
+  }
+
+  async sendOwnerSubscriptionExpiryEmail(params: {
+    tenantId: string;
+    subscriptionId: string;
+    libraryName: string;
+    ownerName: string;
+    ownerEmail: string;
+    planName: string;
+    expiryDate: string;
+    daysRemaining: number;
+    notificationId?: string | null;
+    idempotencyKey: string;
+    eventType: string;
+  }): Promise<EmailDeliveryResult> {
+    const reportsUrl = `${this.env.APP_BASE_URL.replace(/\/+$/, '')}/owner/reports`;
+    const isExpired = params.daysRemaining < 0;
+    const timingSentence = isExpired
+      ? `Your MasterDesk Library SaaS subscription expired on ${params.expiryDate}.`
+      : params.daysRemaining === 0
+        ? 'Your MasterDesk Library SaaS subscription expires today.'
+        : `Your MasterDesk Library SaaS subscription will expire in ${params.daysRemaining} day${params.daysRemaining === 1 ? '' : 's'}.`;
+
+    const subject = isExpired
+      ? `MasterDesk Subscription Expired Alert — ${params.libraryName}`
+      : `MasterDesk Subscription Expiry Alert — ${params.libraryName}`;
+
+    const text = [
+      'MasterDesk Subscription Expiry Alert',
+      '',
+      `Dear ${params.ownerName || 'Library Owner'},`,
+      '',
+      timingSentence,
+      '',
+      `Library: ${params.libraryName}`,
+      `Plan: ${params.planName}`,
+      `Expiry Date: ${params.expiryDate}`,
+      `Days Remaining: ${isExpired ? '0 (Expired)' : String(params.daysRemaining)}`,
+      '',
+      'Please review your subscription to avoid interruption.',
+      `Manage Subscription: ${reportsUrl}`,
+    ].join('\n');
+
+    const html = `
+      <div style="font-family:Arial,sans-serif;line-height:1.6;color:#0f172a;max-width:600px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden">
+        <div style="background:#0B3954;color:#ffffff;padding:20px 24px">
+          <h2 style="margin:0;font-size:18px">MasterDesk Subscription Expiry Alert</h2>
+          <p style="margin:4px 0 0;font-size:12px;color:#cbd5e1">${escapeHtml(params.libraryName)}</p>
+        </div>
+        <div style="padding:24px;background:#ffffff">
+          <p style="margin-top:0">Dear <strong>${escapeHtml(params.ownerName || 'Library Owner')}</strong>,</p>
+          <p>${escapeHtml(timingSentence)}</p>
+          <table style="border-collapse:collapse;width:100%;margin:16px 0;background:#f8fafc;border:1px solid #e2e8f0">
+            <tr><td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;color:#475569"><strong>Plan:</strong></td><td style="padding:8px 12px;border-bottom:1px solid #e2e8f0">${escapeHtml(params.planName)}</td></tr>
+            <tr><td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;color:#475569"><strong>Expiry Date:</strong></td><td style="padding:8px 12px;border-bottom:1px solid #e2e8f0">${escapeHtml(params.expiryDate)}</td></tr>
+            <tr><td style="padding:8px 12px;color:#475569"><strong>Days Remaining:</strong></td><td style="padding:8px 12px">${isExpired ? 'Expired' : `${params.daysRemaining} day(s)`}</td></tr>
+          </table>
+          <p>Please review your subscription to avoid interruption.</p>
+          <p>
+            <a href="${escapeHtml(reportsUrl)}" style="display:inline-block;background:#FF8427;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px;font-weight:600">
+              Review Subscription Plan
+            </a>
+          </p>
+        </div>
+      </div>
+    `.trim();
+
+    return this.sendTrackedAlertEmail({
+      tenantId: params.tenantId,
+      to: params.ownerEmail,
+      subject,
+      template: isExpired ? 'OWNER_SUBSCRIPTION_EXPIRED' : 'OWNER_SUBSCRIPTION_EXPIRING',
+      eventType: params.eventType,
+      idempotencyKey: params.idempotencyKey,
+      text,
+      html,
+      subscriptionId: params.subscriptionId,
+      notificationId: params.notificationId ?? null,
     });
   }
 

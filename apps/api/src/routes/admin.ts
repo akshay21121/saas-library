@@ -7,6 +7,7 @@ import {
   createLibrarySchema,
   listEnquiriesQuerySchema,
   listLibrariesQuerySchema,
+  listNotificationsQuerySchema,
   sendEnquiryEmailSchema,
   updateBlogPostSchema,
   updateEnquirySchema,
@@ -21,6 +22,10 @@ import { getPrismaClient } from '../db/prisma.js';
 import { createRequireAuth, requireRole } from '../middleware/auth.js';
 import { AdminService } from '../modules/admin/admin.service.js';
 import { EmailService } from '../modules/email/email.service.js';
+import {
+  NotificationCenterService,
+  NotificationSchedulerService,
+} from '../modules/notifications/notificationCenter.service.js';
 import { PlatformGrowthService } from '../modules/platform/platformGrowth.service.js';
 import { WhatsappReminderScheduler } from '../modules/whatsapp/whatsappScheduler.service.js';
 
@@ -33,6 +38,8 @@ export function createAdminRouter(
   const requireAuth = createRequireAuth(env, prisma);
   const adminService = new AdminService(env, emailService, prisma);
   const growthService = new PlatformGrowthService(env, emailService, prisma);
+  const notificationCenter = new NotificationCenterService(prisma);
+  const notificationScheduler = new NotificationSchedulerService(env, emailService, prisma);
   const whatsappScheduler = new WhatsappReminderScheduler(env, prisma);
 
   router.use(requireAuth, requireRole('SUPREME_ADMIN'));
@@ -213,6 +220,31 @@ export function createAdminRouter(
       req.auth!.userId,
     );
     res.json({ subscription });
+  });
+
+  router.get('/notifications', async (req, res) => {
+    const query = listNotificationsQuerySchema.parse(req.query);
+    const data = await notificationCenter.listAdminNotifications(req.auth!.userId, query);
+    res.json(data);
+  });
+
+  router.patch('/notifications/read-all', async (req, res) => {
+    const result = await notificationCenter.markAllAdminNotificationsRead(req.auth!.userId);
+    res.json(result);
+  });
+
+  router.patch('/notifications/:id/read', async (req, res) => {
+    const notification = await notificationCenter.markAdminNotificationRead(
+      req.auth!.userId,
+      String(req.params.id),
+    );
+    res.json({ notification });
+  });
+
+  router.post('/notifications/run-scheduled', async (_req, res) => {
+    const whatsappSummary = await whatsappScheduler.runOnce();
+    const notificationSummary = await notificationScheduler.runOnce();
+    res.json({ whatsappSummary, notificationSummary });
   });
 
   router.get('/analytics/revenue', async (_req, res) => {

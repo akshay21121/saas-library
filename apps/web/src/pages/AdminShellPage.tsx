@@ -2,7 +2,9 @@ import type { TenantStatus } from '@librarypilot/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
+  Bell,
   Building2,
+  CheckCheck,
   CheckCircle2,
   Edit3,
   Eye,
@@ -14,6 +16,7 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  X,
 } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -22,10 +25,14 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import {
+  fetchAdminNotifications,
   fetchAdminOverview,
   fetchLibrariesApi,
   fetchSubscriptionPlans,
+  markAdminNotificationRead,
+  markAllAdminNotificationsRead,
   resendLibraryInviteApi,
+  runScheduledNotificationsApi,
   startInspectionApi,
   updateLibraryStatusApi,
   type EmailDeliveryDto,
@@ -47,6 +54,7 @@ export function AdminShellPage() {
   const { user, setAuth } = useAuthStore();
 
   const [adminTab, setAdminTab] = useState<'libraries' | 'leads' | 'cms' | 'revenue'>('libraries');
+  const [notifOpen, setNotifOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<TenantStatus | ''>('');
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -70,6 +78,33 @@ export function AdminShellPage() {
   const librariesQuery = useQuery({
     queryKey: ['admin-libraries', search, statusFilter],
     queryFn: () => fetchLibrariesApi({ search, status: statusFilter }),
+  });
+
+  const adminNotifsQuery = useQuery({
+    queryKey: ['admin-notifications'],
+    queryFn: () => fetchAdminNotifications('all'),
+  });
+
+  const markAdminReadMutation = useMutation({
+    mutationFn: (id: string) => markAdminNotificationRead(id),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['admin-notifications'] }),
+  });
+
+  const markAllAdminReadMutation = useMutation({
+    mutationFn: markAllAdminNotificationsRead,
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['admin-notifications'] }),
+  });
+
+  const runAlertSchedulerMutation = useMutation({
+    mutationFn: runScheduledNotificationsApi,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['admin-notifications'] });
+      void queryClient.invalidateQueries({ queryKey: ['admin-overview'] });
+      setFeedbackBanner({
+        type: 'success',
+        message: 'Scheduled fee, membership, WhatsApp, email, and subscription alert checks completed.',
+      });
+    },
   });
 
   const statusMutation = useMutation({
@@ -162,7 +197,97 @@ export function AdminShellPage() {
               Signed in as {user?.name} ({user?.email})
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="relative flex items-center gap-2">
+            <button
+              type="button"
+              aria-label="Admin Notifications"
+              onClick={() => setNotifOpen((prev) => !prev)}
+              className="relative inline-flex h-9 items-center gap-1.5 rounded-md border bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <Bell className="h-4 w-4 text-primary" />
+              <span>{adminNotifsQuery.data?.unreadCount ?? 0}</span>
+            </button>
+            {notifOpen && (
+              <div
+                role="dialog"
+                aria-label="Admin Notification Center"
+                className="fixed inset-x-3 top-16 z-50 max-h-[75vh] overflow-hidden rounded-xl border bg-white shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96"
+              >
+                <div className="flex items-center justify-between border-b bg-slate-50 px-3.5 py-2.5">
+                  <span className="text-xs font-semibold text-slate-900">
+                    Platform Alerts ({adminNotifsQuery.data?.unreadCount ?? 0} unread)
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {(adminNotifsQuery.data?.unreadCount ?? 0) > 0 && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-[11px]"
+                        onClick={() => markAllAdminReadMutation.mutate()}
+                      >
+                        <CheckCheck className="mr-1 h-3 w-3" />
+                        Read All
+                      </Button>
+                    )}
+                    <button
+                      type="button"
+                      aria-label="Close admin notifications"
+                      onClick={() => setNotifOpen(false)}
+                      className="rounded p-1 text-slate-500 hover:bg-slate-200/60"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+                <div className="max-h-80 divide-y overflow-y-auto">
+                  {(adminNotifsQuery.data?.notifications ?? []).length === 0 ? (
+                    <p className="px-4 py-6 text-center text-xs text-muted-foreground">
+                      No platform alerts yet.
+                    </p>
+                  ) : (
+                    (adminNotifsQuery.data?.notifications ?? []).map((n) => (
+                      <div
+                        key={n.id}
+                        className={`px-3.5 py-2.5 text-xs ${n.isRead ? 'bg-white' : 'bg-blue-50/40'}`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-slate-900">{n.title}</span>
+                          {!n.isRead && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-6 px-1.5 text-[10px]"
+                              onClick={() => markAdminReadMutation.mutate(n.id)}
+                            >
+                              Mark Read
+                            </Button>
+                          )}
+                        </div>
+                        <p className="mt-1 text-[11px] text-slate-600">{n.body}</p>
+                        <p className="mt-1 text-[10px] text-muted-foreground">
+                          {new Date(n.createdAt).toLocaleString()}
+                        </p>
+                      </div>
+                    ))
+                  )}
+                </div>
+                <div className="border-t bg-slate-50 px-3.5 py-2 text-right">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-[11px]"
+                    disabled={runAlertSchedulerMutation.isPending}
+                    onClick={() => runAlertSchedulerMutation.mutate()}
+                  >
+                    <RefreshCw className="mr-1 h-3 w-3" />
+                    Run Alert Check Now
+                  </Button>
+                </div>
+              </div>
+            )}
             <Button size="sm" onClick={() => setShowCreateModal(true)}>
               <Plus className="mr-1.5 h-4 w-4" />
               Create Library

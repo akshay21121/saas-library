@@ -36,6 +36,7 @@ import {
   fetchExpensesApi,
   fetchInvoicesApi,
   fetchWhatsappOverviewApi,
+  markManualWhatsappOpenedApi,
   recordPaymentApi,
   sendWhatsappReminderApi,
   updateWhatsappConfigApi,
@@ -726,6 +727,17 @@ export function BillingWhatsappPage() {
           isSavingManualNumber={saveWhatsappConfigMutation.isPending}
           onSaveSchedule={(schedule) => saveWhatsappScheduleMutation.mutate(schedule)}
           isSavingSchedule={saveWhatsappScheduleMutation.isPending}
+          onManualWhatsappOpen={(params) => {
+            if (!isReadOnly) {
+              void markManualWhatsappOpenedApi(params)
+                .then(() => {
+                  void queryClient.invalidateQueries({ queryKey: ['owner-notifications-drawer'] });
+                  void queryClient.invalidateQueries({ queryKey: ['owner-notifications'] });
+                  void queryClient.invalidateQueries({ queryKey: ['owner-notification-history'] });
+                })
+                .catch(() => undefined);
+            }
+          }}
           onSaveTemplate={(payload) => saveWhatsappTemplateMutation.mutate(payload)}
           isSavingTemplate={saveWhatsappTemplateMutation.isPending}
           onSendCloudReminder={(params) => sendReminderMutation.mutate(params)}

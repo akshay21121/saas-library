@@ -132,6 +132,8 @@ export class WhatsappService {
     tenantId: string;
     studentId: string;
     invoiceId?: string;
+    admissionId?: string;
+    notificationId?: string;
     eventType?: string;
     recipient: string;
     phoneNumberId: string;
@@ -160,8 +162,10 @@ export class WhatsappService {
             where: { id: existing.id },
             data: {
               status: 'QUEUED',
+              channelStatus: 'PENDING',
               attempts: existing.attempts + 1,
               errorMessage: null,
+              ...(params.notificationId ? { notificationId: params.notificationId } : {}),
             },
           });
         }
@@ -170,11 +174,14 @@ export class WhatsappService {
             tenantId: params.tenantId,
             studentId: params.studentId,
             invoiceId: params.invoiceId ?? null,
+            admissionId: params.admissionId ?? null,
+            notificationId: params.notificationId ?? null,
             eventType: params.eventType ?? null,
             recipient: params.recipient,
             templateName: params.templateName,
             idempotencyKey: params.idempotencyKey,
             status: 'QUEUED',
+            channelStatus: 'PENDING',
             attempts: 1,
           },
         });
@@ -197,12 +204,14 @@ export class WhatsappService {
           data: result.success
             ? {
                 status: 'SENT',
+                channelStatus: 'SENT',
                 wamid: result.wamid ?? null,
                 sentAt: new Date(),
                 errorMessage: null,
               }
             : {
                 status: 'FAILED',
+                channelStatus: 'FAILED',
                 errorMessage: result.errorMessage ?? 'Delivery failed',
               },
         }),
@@ -264,11 +273,25 @@ export class WhatsappService {
             where: { id: log.id },
             data: {
               status: mappedStatus,
+              channelStatus: mappedStatus,
               ...(mappedStatus === 'DELIVERED' ? { deliveredAt: new Date() } : {}),
               ...(mappedStatus === 'READ' ? { readAt: new Date() } : {}),
               ...(st.errorMessage ? { errorMessage: st.errorMessage } : {}),
             },
           });
+          if (typeof tx.notification?.updateMany === 'function') {
+            if (log.notificationId) {
+              await tx.notification.updateMany({
+                where: { tenantId: log.tenantId, id: log.notificationId },
+                data: { whatsappStatus: mappedStatus },
+              });
+            } else if (log.invoiceId) {
+              await tx.notification.updateMany({
+                where: { tenantId: log.tenantId, invoiceId: log.invoiceId },
+                data: { whatsappStatus: mappedStatus },
+              });
+            }
+          }
           updated += 1;
         }
       }

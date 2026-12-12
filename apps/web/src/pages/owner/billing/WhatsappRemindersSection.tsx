@@ -32,6 +32,7 @@ interface WhatsappRemindersSectionProps {
   isSavingManualNumber: boolean;
   onSaveSchedule: (schedule: WhatsappReminderSchedule) => void;
   isSavingSchedule: boolean;
+  onManualWhatsappOpen?: (params: { studentId: string; invoiceId: string }) => void;
   onSaveTemplate: (payload: {
     whatsappCustomMessage: string;
     pendingMetaTemplateName?: string | null;
@@ -60,6 +61,7 @@ export function WhatsappRemindersSection({
   isSavingManualNumber,
   onSaveSchedule,
   isSavingSchedule,
+  onManualWhatsappOpen,
   onSaveTemplate,
   isSavingTemplate,
   onSendCloudReminder,
@@ -407,6 +409,12 @@ export function WhatsappRemindersSection({
                             target="_blank"
                             rel="noopener noreferrer"
                             className="shrink-0"
+                            onClick={() =>
+                              onManualWhatsappOpen?.({
+                                studentId: target.studentId,
+                                invoiceId: target.invoiceId,
+                              })
+                            }
                           >
                             <Button
                               type="button"

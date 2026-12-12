@@ -447,6 +447,8 @@ model LibrarySetting {
   whatsappPendingMetaTemplateName  String?              @map("whatsapp_pending_meta_template_name") @db.VarChar(120)
   whatsappMetaTemplateStatus       String               @default("APPROVED") @map("whatsapp_meta_template_status") @db.VarChar(30)
   whatsappSchedule                 Json                 @default("{\"beforeDueEnabled\":true,\"beforeDueDays\":3,\"onDueEnabled\":true,\"afterDueEnabled\":true,\"afterDueDays\":3}") @map("whatsapp_schedule")
+  studentEmailNotificationsEnabled Boolean              @default(true) @map("student_email_notifications_enabled")
+  membershipExpirySchedule         Json                 @default("{\"before7Enabled\":true,\"before3Enabled\":true,\"before1Enabled\":true,\"onExpiryEnabled\":true,\"afterExpiryEnabled\":true,\"afterExpiryDays\":3}") @map("membership_expiry_schedule")
   createdAt             DateTime             @default(now()) @map("created_at")
   updatedAt           DateTime @updatedAt @map("updated_at")
 
@@ -654,6 +656,7 @@ model Student {
   payments          Payment[]
   attendanceRecords Attendance[]
   whatsappLogs      WhatsappLog[]
+  notifications     Notification[]
 
   @@index([tenantId])
   @@index([tenantId, mobile])
@@ -1082,19 +1085,32 @@ model EnquiryNote {
 model EmailLog {
   id             String         @id @default(uuid()) @db.Uuid
   tenantId       String?        @map("tenant_id") @db.Uuid
+  studentId      String?        @map("student_id") @db.Uuid
+  invoiceId      String?        @map("invoice_id") @db.Uuid
+  admissionId    String?        @map("admission_id") @db.Uuid
+  subscriptionId String?        @map("subscription_id") @db.Uuid
+  notificationId String?        @map("notification_id") @db.Uuid
   recipient      String         @db.VarChar(255)
   subject        String         @db.VarChar(255)
   template       String         @db.VarChar(80)
+  eventType      String?        @map("event_type") @db.VarChar(60)
+  idempotencyKey String?        @unique @map("idempotency_key") @db.VarChar(180)
   status         DeliveryStatus @default(QUEUED)
+  channelStatus  String?        @map("channel_status") @db.VarChar(40)
+  attempts       Int            @default(1)
   providerMsgId  String?        @map("provider_msg_id") @db.VarChar(255)
   errorMessage   String?        @map("error_message") @db.Text
   sentAt         DateTime?      @map("sent_at")
+  deliveredAt    DateTime?      @map("delivered_at")
   createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
 
   tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([tenantId])
+  @@index([tenantId, status])
   @@index([status])
+  @@index([notificationId])
   @@map("email_logs")
 }
 
@@ -1103,11 +1119,14 @@ model WhatsappLog {
   tenantId       String         @map("tenant_id") @db.Uuid
   studentId      String?        @map("student_id") @db.Uuid
   invoiceId      String?        @map("invoice_id") @db.Uuid
+  admissionId    String?        @map("admission_id") @db.Uuid
+  notificationId String?        @map("notification_id") @db.Uuid
   eventType      String?        @map("event_type") @db.VarChar(40)
   recipient      String         @db.VarChar(30)
   templateName   String         @map("template_name") @db.VarChar(120)
   idempotencyKey String         @unique @map("idempotency_key") @db.VarChar(128)
   status         DeliveryStatus @default(QUEUED)
+  channelStatus  String?        @map("channel_status") @db.VarChar(40)
   wamid          String?        @db.VarChar(160)
   attempts       Int            @default(0)
   errorMessage   String?        @map("error_message") @db.Text
@@ -1122,24 +1141,39 @@ model WhatsappLog {
 
   @@index([tenantId, status])
   @@index([tenantId, invoiceId])
+  @@index([notificationId])
   @@index([wamid])
   @@map("whatsapp_logs")
 }
 
 model Notification {
-  id        String    @id @default(uuid()) @db.Uuid
-  tenantId  String?   @map("tenant_id") @db.Uuid
-  userId    String?   @map("user_id") @db.Uuid
-  title     String    @db.VarChar(160)
-  body      String    @db.Text
-  isRead    Boolean   @default(false) @map("is_read")
-  readAt    DateTime? @map("read_at")
-  createdAt DateTime  @default(now()) @map("created_at")
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String?   @map("tenant_id") @db.Uuid
+  userId         String?   @map("user_id") @db.Uuid
+  studentId      String?   @map("student_id") @db.Uuid
+  invoiceId      String?   @map("invoice_id") @db.Uuid
+  admissionId    String?   @map("admission_id") @db.Uuid
+  subscriptionId String?   @map("subscription_id") @db.Uuid
+  category       String    @default("SYSTEM") @db.VarChar(40)
+  eventType      String?   @map("event_type") @db.VarChar(60)
+  dedupeKey      String?   @unique @map("dedupe_key") @db.VarChar(180)
+  title          String    @db.VarChar(200)
+  body           String    @db.Text
+  actionPath     String?   @map("action_path") @db.VarChar(255)
+  whatsappStatus String?   @map("whatsapp_status") @db.VarChar(40)
+  emailStatus    String?   @map("email_status") @db.VarChar(40)
+  metadata       Json      @default("{}")
+  isRead         Boolean   @default(false) @map("is_read")
+  readAt         DateTime? @map("read_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
 
-  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  user   User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant  Tenant?  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user    User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  student Student? @relation(fields: [studentId], references: [id], onDelete: SetNull)
 
   @@index([tenantId, isRead])
+  @@index([tenantId, category])
   @@index([userId, isRead])
   @@map("notifications")
 }

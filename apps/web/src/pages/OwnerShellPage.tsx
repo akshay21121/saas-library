@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import {
+  AlertTriangle,
   Armchair,
   BarChart3,
-  Bell,
   Building2,
   Clock,
   Globe,
@@ -16,14 +16,16 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { OwnerNotificationDrawer } from '@/components/notifications/OwnerNotificationDrawer';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { logoutApi } from '@/lib/api';
-import { fetchOwnerOverview } from '@/lib/ownerApi';
+import { fetchOwnerNotifications, fetchOwnerOverview } from '@/lib/ownerApi';
 import { buildTenantThemeTokens, TenantThemeContext } from '@/lib/tenantTheme';
 import { useAuthStore } from '@/store/authStore';
 import { FloorPlanBuilderPage } from './owner/FloorPlanBuilderPage';
+import { NotificationsCenterPage } from './owner/NotificationsCenterPage';
 import { OwnerBrandingPage } from './owner/OwnerBrandingPage';
 import { OwnerOverviewPage } from './owner/OwnerOverviewPage';
 import { SeatManagementPage } from './owner/SeatManagementPage';
@@ -51,6 +53,12 @@ export function OwnerShellPage() {
     queryKey: ['owner-overview'],
     queryFn: fetchOwnerOverview,
   });
+
+  const subAlertQuery = useQuery({
+    queryKey: ['owner-notifications-drawer'],
+    queryFn: () => fetchOwnerNotifications({ filter: 'all', limit: 15 }),
+  });
+  const subscriptionAlert = subAlertQuery.data?.subscriptionAlert;
 
   const isReadOnly = user?.inspection?.readOnly === true;
   const libraryName =
@@ -169,19 +177,10 @@ export function OwnerShellPage() {
             </div>
 
             <div className="flex shrink-0 items-center gap-2.5">
-              <div
-                className="relative flex items-center gap-1.5 rounded-lg border bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-2xs"
-                aria-label={`${unreadCount} unread notifications`}
-              >
-                <Bell className="h-3.5 w-3.5" style={{ color: themeTokens.primary }} />
-                <span>{unreadCount}</span>
-                {unreadCount > 0 && (
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: themeTokens.accent }}
-                  />
-                )}
-              </div>
+              <OwnerNotificationDrawer
+                fallbackUnreadCount={unreadCount}
+                isReadOnly={isReadOnly}
+              />
               <Button variant="outline" size="sm" onClick={handleLogout} className="rounded-lg">
                 <LogOut className="mr-1.5 h-4 w-4" />
                 Sign Out
@@ -221,6 +220,30 @@ export function OwnerShellPage() {
             ref={mainRef}
             className="min-w-0 flex-1 py-4 sm:py-6 lg:h-full lg:overflow-y-auto lg:pr-1"
           >
+            {subscriptionAlert && (
+              <div
+                role="status"
+                className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-950 shadow-2xs"
+              >
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                  <span>
+                    <strong>
+                      {subscriptionAlert.isExpired
+                        ? `MasterDesk Subscription Expired (${subscriptionAlert.planName})`
+                        : `MasterDesk Subscription Expires in ${subscriptionAlert.daysRemaining} Day(s)`}
+                    </strong>{' '}
+                    • Plan: {subscriptionAlert.planName} • Expiry Date: {subscriptionAlert.expiryDate}
+                  </span>
+                </div>
+                <Link
+                  to="/owner/reports"
+                  className="font-semibold text-amber-900 underline hover:text-amber-700"
+                >
+                  Review Subscription
+                </Link>
+              </div>
+            )}
             <Routes>
               <Route index element={<OwnerOverviewPage />} />
               <Route path="floor-plan" element={<FloorPlanBuilderPage />} />
@@ -231,6 +254,7 @@ export function OwnerShellPage() {
               <Route path="website" element={<WebsiteDomainsPage />} />
               <Route path="reports" element={<SubscriptionReportsPage />} />
               <Route path="settings" element={<OwnerBrandingPage />} />
+              <Route path="notifications" element={<NotificationsCenterPage />} />
             </Routes>
           </main>
         </div>

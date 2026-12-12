@@ -1,20 +1,26 @@
 import 'dotenv/config';
 import { createApp } from './app.js';
 import { loadEnv } from './config/env.js';
+import { EmailService } from './modules/email/email.service.js';
+import { NotificationSchedulerService } from './modules/notifications/notificationCenter.service.js';
 import { WhatsappReminderScheduler } from './modules/whatsapp/whatsappScheduler.service.js';
 
 const env = loadEnv();
 const app = createApp(env);
+const emailService = new EmailService(env);
 const whatsappScheduler = new WhatsappReminderScheduler(env);
+const notificationScheduler = new NotificationSchedulerService(env, emailService);
 
 const server = app.listen(env.PORT, () => {
   console.log(`[LibraryPilot API] listening on port ${env.PORT} (${env.NODE_ENV})`);
   whatsappScheduler.start();
+  notificationScheduler.start();
 });
 
 function shutdown(signal: string): void {
   console.log(`[LibraryPilot API] received ${signal}, shutting down gracefully`);
   whatsappScheduler.stop();
+  notificationScheduler.stop();
   server.close(() => {
     process.exit(0);
   });
