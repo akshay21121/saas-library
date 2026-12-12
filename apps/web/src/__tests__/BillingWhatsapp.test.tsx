@@ -239,4 +239,121 @@ describe('Phase 10 Billing, Expenses & WhatsApp UI', () => {
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   });
+
+  it('supports custom Message Template editing, placeholder insertion, validation, live preview, and manual WhatsApp link substitution', async () => {
+    const customSavedMsg =
+      'Dear {{student_name}}, Seat {{seat_number}} pending {{pending_amount}} due {{due_date}} at {{library_name}}. Contact {{owner_phone}}.';
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/owner/whatsapp/template') && init?.method === 'PATCH') {
+        return {
+          ok: true,
+          json: async () => ({
+            config: {
+              whatsappReminderMode: 'MANUAL',
+              whatsappManualNumber: '+91 9988776655',
+              whatsappEnabled: false,
+              whatsappPhoneId: '',
+              whatsappCustomMessage: customSavedMsg,
+            },
+          }),
+        };
+      }
+      if (url.includes('/owner/whatsapp')) {
+        return {
+          ok: true,
+          json: async () => ({
+            config: {
+              whatsappReminderMode: 'MANUAL',
+              whatsappManualNumber: '+91 9988776655',
+              whatsappEnabled: false,
+              whatsappPhoneId: '',
+              whatsappTemplateName: 'fee_due_reminder',
+              whatsappCustomMessage: customSavedMsg,
+              whatsappSchedule: {
+                beforeDueEnabled: true,
+                beforeDueDays: 3,
+                onDueEnabled: true,
+                afterDueEnabled: true,
+                afterDueDays: 3,
+              },
+            },
+            libraryName: 'Apex Study Library',
+            currency: 'INR',
+            logs: [],
+            unpaidTargets: [
+              {
+                invoiceId: '33333333-3333-4333-8333-333333333331',
+                invoiceNumber: 'INV-2026-0001',
+                dueDate: '2026-12-10',
+                balanceDue: 1500,
+                studentId: '44444444-4444-4444-8444-444444444441',
+                studentName: 'Aman Verma',
+                studentMobile: '9876543210',
+                studentSeatNumber: 'Seat #14',
+                studentWhatsappOptIn: true,
+              },
+            ],
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          invoices: [],
+          students: [],
+          branding: { currency: 'INR', libraryDisplayName: 'Apex Study Library' },
+          whatsapp: {
+            whatsappReminderMode: 'MANUAL',
+            whatsappManualNumber: '+91 9988776655',
+            whatsappCustomMessage: customSavedMsg,
+          },
+          summary: { totalBilled: 0, totalCollected: 0, totalOutstanding: 0 },
+        }),
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <BillingWhatsappPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /whatsapp reminders/i }));
+    expect(await screen.findByText('Message Template')).toBeInTheDocument();
+
+    // Check saved custom template substituted into Send WhatsApp Reminder link including Seat #14
+    const waLink = await screen.findByRole('link', { name: /Send WhatsApp Reminder/i });
+    const decodedHref = decodeURIComponent(waLink.getAttribute('href') || '');
+    expect(decodedHref).toContain('Dear Aman Verma, Seat Seat #14 pending INR 1,500 due 2026-12-10 at Apex Study Library. Contact +91 9988776655.');
+
+    // Check live sample preview
+    const previewBox = screen.getByLabelText('WhatsApp template live preview');
+    expect(previewBox.textContent).toContain('Aarav Sharma');
+    expect(previewBox.textContent).toContain('Seat #12');
+
+    // Validation blocks unsafe script tags and unknown placeholders
+    const editor = screen.getByLabelText(/Fee Reminder Message Editor/i);
+    fireEvent.change(editor, { target: { value: 'Hi <script>alert(1)</script>' } });
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Save Message Template/i })).toBeDisabled();
+
+    // Reset to valid text and insert clickable placeholder
+    fireEvent.change(editor, { target: { value: 'Reminder for ' } });
+    fireEvent.click(screen.getByRole('button', { name: '{{student_name}}' }));
+    expect((editor as HTMLTextAreaElement).value).toContain('{{student_name}}');
+
+    fireEvent.click(screen.getByRole('button', { name: /Save Message Template/i }));
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/owner/whatsapp/template'),
+        expect.objectContaining({ method: 'PATCH' }),
+      );
+    });
+  });
 });

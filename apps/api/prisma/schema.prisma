@@ -439,10 +439,14 @@ model LibrarySetting {
   adminDirectoryAllow   Boolean              @default(true) @map("admin_directory_allow")
   whatsappReminderMode  WhatsappReminderMode @default(MANUAL) @map("whatsapp_reminder_mode")
   whatsappManualNumber  String?              @map("whatsapp_manual_number") @db.VarChar(30)
-  whatsappEnabled       Boolean              @default(false) @map("whatsapp_enabled")
-  whatsappPhoneId       String?              @map("whatsapp_phone_id") @db.VarChar(120)
-  whatsappTemplateName  String               @default("fee_due_reminder") @map("whatsapp_template_name") @db.VarChar(120)
-  whatsappSchedule      Json                 @default("{\"beforeDueEnabled\":true,\"beforeDueDays\":3,\"onDueEnabled\":true,\"afterDueEnabled\":true,\"afterDueDays\":3}") @map("whatsapp_schedule")
+  whatsappEnabled                  Boolean              @default(false) @map("whatsapp_enabled")
+  whatsappPhoneId                  String?              @map("whatsapp_phone_id") @db.VarChar(120)
+  whatsappTemplateName             String               @default("fee_due_reminder") @map("whatsapp_template_name") @db.VarChar(120)
+  whatsappTemplateApproved         Boolean              @default(true) @map("whatsapp_template_approved")
+  whatsappCustomMessage            String?              @map("whatsapp_custom_message") @db.Text
+  whatsappPendingMetaTemplateName  String?              @map("whatsapp_pending_meta_template_name") @db.VarChar(120)
+  whatsappMetaTemplateStatus       String               @default("APPROVED") @map("whatsapp_meta_template_status") @db.VarChar(30)
+  whatsappSchedule                 Json                 @default("{\"beforeDueEnabled\":true,\"beforeDueDays\":3,\"onDueEnabled\":true,\"afterDueEnabled\":true,\"afterDueDays\":3}") @map("whatsapp_schedule")
   createdAt             DateTime             @default(now()) @map("created_at")
   updatedAt           DateTime @updatedAt @map("updated_at")
 

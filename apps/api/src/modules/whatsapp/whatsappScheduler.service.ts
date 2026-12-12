@@ -113,6 +113,8 @@ export class WhatsappReminderScheduler {
           (s) =>
             s.whatsappReminderMode === 'AUTOMATIC' &&
             s.whatsappEnabled === true &&
+            s.whatsappTemplateApproved !== false &&
+            Boolean(s.whatsappTemplateName?.trim()) &&
             Boolean(s.whatsappPhoneId?.trim()),
         );
       }, this.prisma);

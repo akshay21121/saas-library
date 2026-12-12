@@ -172,6 +172,10 @@ export class AdminService {
                 whatsappEnabled: true,
                 whatsappPhoneId: true,
                 whatsappTemplateName: true,
+                whatsappTemplateApproved: true,
+                whatsappCustomMessage: true,
+                whatsappPendingMetaTemplateName: true,
+                whatsappMetaTemplateStatus: true,
                 whatsappSchedule: true,
               },
             },
@@ -220,6 +224,13 @@ export class AdminService {
               whatsappEnabled: ls?.whatsappEnabled ?? false,
               whatsappPhoneId: ls?.whatsappPhoneId ?? '',
               whatsappTemplateName: ls?.whatsappTemplateName ?? 'fee_due_reminder',
+              whatsappTemplateApproved: ls?.whatsappTemplateApproved ?? true,
+              whatsappCustomMessage: ls?.whatsappCustomMessage ?? '',
+              whatsappPendingMetaTemplateName: ls?.whatsappPendingMetaTemplateName ?? '',
+              whatsappMetaTemplateStatus: (ls?.whatsappMetaTemplateStatus ?? 'APPROVED') as
+                | 'APPROVED'
+                | 'PENDING_APPROVAL'
+                | 'REJECTED',
               whatsappSchedule: scheduleParsed.success
                 ? scheduleParsed.data
                 : { ...DEFAULT_WHATSAPP_REMINDER_SCHEDULE },
@@ -614,6 +625,26 @@ export class AdminService {
           ? currentScheduleParsed.data
           : { ...DEFAULT_WHATSAPP_REMINDER_SCHEDULE });
 
+      const pendingName = existingSetting?.whatsappPendingMetaTemplateName?.trim() || '';
+      const approvePending = Boolean(input.approvePendingTemplate && pendingName);
+      const nextTemplateName = approvePending
+        ? pendingName
+        : input.whatsappTemplateName?.trim() ||
+          existingSetting?.whatsappTemplateName ||
+          'fee_due_reminder';
+      const nextTemplateStatus = approvePending
+        ? 'APPROVED'
+        : input.whatsappMetaTemplateStatus ??
+          existingSetting?.whatsappMetaTemplateStatus ??
+          'APPROVED';
+      const nextTemplateApproved = approvePending
+        ? true
+        : input.whatsappTemplateApproved !== undefined
+          ? input.whatsappTemplateApproved
+          : nextTemplateStatus === 'APPROVED'
+            ? true
+            : (existingSetting?.whatsappTemplateApproved ?? true);
+
       const nextData = {
         whatsappReminderMode: input.whatsappReminderMode,
         whatsappEnabled:
@@ -624,10 +655,10 @@ export class AdminService {
           input.whatsappPhoneId !== undefined
             ? (input.whatsappPhoneId?.trim() || null)
             : (existingSetting?.whatsappPhoneId ?? null),
-        whatsappTemplateName:
-          input.whatsappTemplateName?.trim() ||
-          existingSetting?.whatsappTemplateName ||
-          'fee_due_reminder',
+        whatsappTemplateName: nextTemplateName,
+        whatsappTemplateApproved: nextTemplateApproved,
+        whatsappMetaTemplateStatus: nextTemplateStatus,
+        ...(approvePending ? { whatsappPendingMetaTemplateName: null } : {}),
         whatsappSchedule: nextSchedule as unknown as Prisma.InputJsonValue,
       };
 
@@ -663,6 +694,10 @@ export class AdminService {
         whatsappEnabled: setting.whatsappEnabled,
         whatsappPhoneId: setting.whatsappPhoneId ?? '',
         whatsappTemplateName: setting.whatsappTemplateName ?? 'fee_due_reminder',
+        whatsappTemplateApproved: setting.whatsappTemplateApproved ?? true,
+        whatsappCustomMessage: setting.whatsappCustomMessage ?? '',
+        whatsappPendingMetaTemplateName: setting.whatsappPendingMetaTemplateName ?? '',
+        whatsappMetaTemplateStatus: setting.whatsappMetaTemplateStatus ?? 'APPROVED',
         whatsappSchedule: nextSchedule,
       };
     }, this.prisma);

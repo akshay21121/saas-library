@@ -687,4 +687,155 @@ describe('Phase 10 Billing, Receipts PDF, Expenses & Meta WhatsApp Cloud API', (
     expect(postBlocked.status).toBe(403);
     expect(postBlocked.body.error.code).toBe('READ_ONLY_ACCESS_DENIED');
   });
+
+  it('manages custom WhatsApp fee reminder templates per tenant, validates safety, and enforces Meta approval in Automatic Mode', async () => {
+    const tenantB = randomUUID();
+    const ownerBId = randomUUID();
+    db.tenants.set(tenantB, {
+      id: tenantB,
+      name: 'Bright Hall',
+      subdomainSlug: 'bright',
+      status: 'ACTIVE',
+    });
+    db.librarySettings.set(randomUUID(), {
+      id: randomUUID(),
+      tenantId: tenantB,
+      libraryDisplayName: 'Bright Hall',
+      currency: 'INR',
+      whatsappReminderMode: 'MANUAL',
+    });
+    db.users.set(ownerBId, {
+      id: ownerBId,
+      tenantId: tenantB,
+      name: 'Owner B',
+      email: 'ownerb@bright.com',
+      role: 'LIBRARY_OWNER',
+      isActive: true,
+    });
+    const sidB = randomUUID();
+    db.sessions.set(sidB, {
+      id: sidB,
+      userId: ownerBId,
+      tokenFamily: randomUUID(),
+      refreshTokenHash: sidB,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      revokedAt: null,
+      replacedById: null,
+    });
+    const ownerBToken = await signAccessToken(
+      { sub: ownerBId, role: 'LIBRARY_OWNER', tenantId: tenantB, sid: sidB },
+      testEnv,
+    );
+
+    // Reject unsafe HTML/JS and unknown placeholder expressions
+    const badHtml = await request(app)
+      .patch('/api/v1/owner/whatsapp/template')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ whatsappCustomMessage: '<b>Pay {{student_name}}</b> <script>x()</script>' });
+    expect(badHtml.status).toBe(400);
+
+    const badVar = await request(app)
+      .patch('/api/v1/owner/whatsapp/template')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ whatsappCustomMessage: 'Hi {{student_name}} pay {{unsupported_field}} now.' });
+    expect(badVar.status).toBe(400);
+
+    // Owner cannot alter reminder mode or approval flags via template endpoint
+    const blockedModeOverride = await request(app)
+      .patch('/api/v1/owner/whatsapp/template')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        whatsappCustomMessage: 'Hi {{student_name}}, fee {{pending_amount}} at {{library_name}}.',
+        whatsappReminderMode: 'AUTOMATIC',
+      });
+    expect(blockedModeOverride.status).toBe(403);
+
+    // Owner saves valid custom template with all 6 placeholders
+    const savedTpl = await request(app)
+      .patch('/api/v1/owner/whatsapp/template')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        whatsappCustomMessage:
+          'Dear {{student_name}}, Seat {{seat_number}} fee {{pending_amount}} due {{due_date}} at {{library_name}}. Contact {{owner_phone}}.',
+      });
+    expect(savedTpl.status).toBe(200);
+    expect(savedTpl.body.config.whatsappCustomMessage).toContain('{{seat_number}}');
+
+    // Tenant B remains completely isolated
+    const tenantBOverview = await request(app)
+      .get('/api/v1/owner/whatsapp')
+      .set('Authorization', `Bearer ${ownerBToken}`);
+    expect(tenantBOverview.status).toBe(200);
+    expect(tenantBOverview.body.config.whatsappCustomMessage).toBe('');
+
+    // In Automatic Mode, submitting a replacement preserves active approved template until Super Admin approves
+    await request(app)
+      .patch(`/api/v1/admin/libraries/${tenantId}/whatsapp`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        whatsappReminderMode: 'AUTOMATIC',
+        whatsappEnabled: true,
+        whatsappPhoneId: '1122334455',
+        whatsappTemplateName: 'fee_due_reminder',
+        whatsappTemplateApproved: true,
+      });
+
+    const submitReplacement = await request(app)
+      .patch('/api/v1/owner/whatsapp/template')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        whatsappCustomMessage:
+          'Updated draft {{student_name}} fee {{pending_amount}} due {{due_date}} at {{library_name}}.',
+        pendingMetaTemplateName: 'apex_fee_v2',
+      });
+    expect(submitReplacement.status).toBe(200);
+    expect(submitReplacement.body.config.whatsappTemplateName).toBe('fee_due_reminder');
+    expect(submitReplacement.body.config.whatsappPendingMetaTemplateName).toBe('apex_fee_v2');
+    expect(submitReplacement.body.config.whatsappMetaTemplateStatus).toBe('PENDING_APPROVAL');
+
+    // Automated dispatch still uses currently approved template until replacement is approved
+    const sendWithExisting = await request(app)
+      .post('/api/v1/owner/whatsapp/send-reminder')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ studentId, idempotencyKey: 'keep-approved-tpl-key' });
+    expect(sendWithExisting.status).toBe(200);
+    expect(sendWithExisting.body.log.templateName).toBe('fee_due_reminder');
+
+    // Unapproved template must not dispatch automatically
+    await request(app)
+      .patch(`/api/v1/admin/libraries/${tenantId}/whatsapp`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        whatsappReminderMode: 'AUTOMATIC',
+        whatsappEnabled: true,
+        whatsappPhoneId: '1122334455',
+        whatsappTemplateApproved: false,
+      });
+    const blockedUnapproved = await request(app)
+      .post('/api/v1/owner/whatsapp/send-reminder')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ studentId, idempotencyKey: 'unapproved-blocked-key' });
+    expect(blockedUnapproved.status).toBe(400);
+
+    // Super Admin approves replacement template -> new template becomes active and dispatches
+    const approveReplacement = await request(app)
+      .patch(`/api/v1/admin/libraries/${tenantId}/whatsapp`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        whatsappReminderMode: 'AUTOMATIC',
+        whatsappEnabled: true,
+        whatsappPhoneId: '1122334455',
+        approvePendingTemplate: true,
+      });
+    expect(approveReplacement.status).toBe(200);
+    expect(approveReplacement.body.whatsappConfig.whatsappTemplateName).toBe('apex_fee_v2');
+    expect(approveReplacement.body.whatsappConfig.whatsappMetaTemplateStatus).toBe('APPROVED');
+
+    const sendWithNew = await request(app)
+      .post('/api/v1/owner/whatsapp/send-reminder')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ studentId, idempotencyKey: 'approved-replacement-key' });
+    expect(sendWithNew.status).toBe(200);
+    expect(sendWithNew.body.log.templateName).toBe('apex_fee_v2');
+  });
 });

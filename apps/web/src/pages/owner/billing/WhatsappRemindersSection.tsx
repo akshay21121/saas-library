@@ -20,6 +20,7 @@ import {
   buildManualWhatsappReminderUrl,
   formatScheduleDaysLabel,
 } from '@/lib/whatsappReminder';
+import { MessageTemplateEditor } from './MessageTemplateEditor';
 
 interface WhatsappRemindersSectionProps {
   overview: WhatsappOverviewDto | undefined;
@@ -28,6 +29,11 @@ interface WhatsappRemindersSectionProps {
   onManualNumberChange: (val: string) => void;
   onSaveManualNumber: () => void;
   isSavingManualNumber: boolean;
+  onSaveTemplate: (payload: {
+    whatsappCustomMessage: string;
+    pendingMetaTemplateName?: string | null;
+  }) => void;
+  isSavingTemplate: boolean;
   onSendCloudReminder: (params: { studentId: string; invoiceId: string }) => void;
   isSendingCloudReminder: boolean;
   libraryName: string;
@@ -49,6 +55,8 @@ export function WhatsappRemindersSection({
   onManualNumberChange,
   onSaveManualNumber,
   isSavingManualNumber,
+  onSaveTemplate,
+  isSavingTemplate,
   onSendCloudReminder,
   isSendingCloudReminder,
   libraryName,
@@ -58,7 +66,18 @@ export function WhatsappRemindersSection({
   const schedule = overview?.config.whatsappSchedule ?? DEFAULT_WHATSAPP_REMINDER_SCHEDULE;
   const targets = overview?.unpaidTargets ?? [];
   const logs = overview?.logs ?? [];
-  const cloudEnabled = Boolean(overview?.config.whatsappEnabled && overview?.config.whatsappPhoneId);
+  const cloudEnabled = Boolean(
+    overview?.config.whatsappEnabled &&
+      overview?.config.whatsappPhoneId &&
+      overview?.config.whatsappTemplateApproved !== false &&
+      overview?.config.whatsappTemplateName?.trim(),
+  );
+  const customTemplate = overview?.config.whatsappCustomMessage ?? '';
+  const approvedTemplateName = overview?.config.whatsappTemplateName || 'fee_due_reminder';
+  const templateApproved = overview?.config.whatsappTemplateApproved !== false;
+  const pendingMetaTemplateName = overview?.config.whatsappPendingMetaTemplateName ?? '';
+  const metaTemplateStatus = overview?.config.whatsappMetaTemplateStatus ?? 'APPROVED';
+  const ownerPhoneForTemplate = manualNumber || overview?.config.contactNumber || '';
 
   const scheduleRows = [
     {
@@ -210,8 +229,10 @@ export function WhatsappRemindersSection({
                     currency,
                     balanceDue: target.balanceDue,
                     dueDate: target.dueDate,
+                    seatNumber: target.studentSeatNumber,
                     invoiceNumber: target.invoiceNumber,
-                    ownerWhatsappNumber: manualNumber,
+                    ownerWhatsappNumber: ownerPhoneForTemplate,
+                    customTemplate,
                   });
 
                   return (
@@ -316,6 +337,21 @@ export function WhatsappRemindersSection({
           )}
         </div>
       </div>
+
+      <MessageTemplateEditor
+        mode={mode}
+        savedCustomMessage={customTemplate}
+        approvedTemplateName={approvedTemplateName}
+        templateApproved={templateApproved}
+        pendingMetaTemplateName={pendingMetaTemplateName}
+        metaTemplateStatus={metaTemplateStatus}
+        libraryName={libraryName}
+        currency={currency}
+        ownerPhone={ownerPhoneForTemplate}
+        isReadOnly={isReadOnly}
+        isSaving={isSavingTemplate}
+        onSaveTemplate={onSaveTemplate}
+      />
     </div>
   );
 }

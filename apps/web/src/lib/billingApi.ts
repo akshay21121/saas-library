@@ -6,6 +6,8 @@ import type {
   RecordPaymentInput,
   SendWhatsappReminderInput,
   UpdateOwnerManualWhatsappInput,
+  UpdateOwnerWhatsappTemplateInput,
+  WhatsappMetaTemplateStatus,
   WhatsappReminderModeValue,
   WhatsappReminderSchedule,
 } from '@librarypilot/shared';
@@ -15,7 +17,7 @@ export interface InvoiceDto {
   id: string;
   invoiceNumber: string;
   studentId: string;
-  student: { id: string; fullName: string; mobile: string };
+  student: { id: string; fullName: string; mobile: string; seatNumber?: string | null };
   admissionId: string | null;
   issueDate: string;
   dueDate: string;
@@ -67,6 +69,7 @@ export interface InvoicesListResponseDto {
   whatsapp?: {
     whatsappReminderMode: WhatsappReminderModeValue;
     whatsappManualNumber: string;
+    whatsappCustomMessage?: string;
   };
   summary: {
     totalBilled: number;
@@ -99,9 +102,14 @@ export interface WhatsappOverviewDto {
   config: {
     whatsappReminderMode?: WhatsappReminderModeValue;
     whatsappManualNumber?: string;
+    contactNumber?: string;
     whatsappEnabled: boolean;
     whatsappPhoneId: string;
     whatsappTemplateName?: string;
+    whatsappTemplateApproved?: boolean;
+    whatsappCustomMessage?: string;
+    whatsappPendingMetaTemplateName?: string;
+    whatsappMetaTemplateStatus?: WhatsappMetaTemplateStatus;
     whatsappSchedule?: WhatsappReminderSchedule;
   };
   libraryName?: string;
@@ -128,6 +136,7 @@ export interface WhatsappOverviewDto {
     studentId: string;
     studentName: string;
     studentMobile: string;
+    studentSeatNumber?: string | null;
     studentWhatsappOptIn?: boolean;
   }>;
 }
@@ -197,6 +206,13 @@ export async function fetchWhatsappOverviewApi(): Promise<WhatsappOverviewDto> {
 
 export async function updateWhatsappConfigApi(input: UpdateOwnerManualWhatsappInput) {
   return apiRequest('/owner/whatsapp/config', {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateWhatsappTemplateApi(input: UpdateOwnerWhatsappTemplateInput) {
+  return apiRequest<{ config: WhatsappOverviewDto['config'] }>('/owner/whatsapp/template', {
     method: 'PATCH',
     body: JSON.stringify(input),
   });

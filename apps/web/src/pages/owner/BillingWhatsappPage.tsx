@@ -39,6 +39,7 @@ import {
   recordPaymentApi,
   sendWhatsappReminderApi,
   updateWhatsappConfigApi,
+  updateWhatsappTemplateApi,
   voidInvoiceApi,
   type InvoiceDto,
 } from '@/lib/billingApi';
@@ -141,6 +142,10 @@ export function BillingWhatsappPage() {
     waManualNumberDraft ??
     whatsappQuery.data?.config.whatsappManualNumber ??
     invoicesQuery.data?.whatsapp?.whatsappManualNumber ??
+    '';
+  const waCustomMessage =
+    whatsappQuery.data?.config.whatsappCustomMessage ??
+    invoicesQuery.data?.whatsapp?.whatsappCustomMessage ??
     '';
 
   function invalidateBilling() {
@@ -261,6 +266,19 @@ export function BillingWhatsappPage() {
       invalidateBilling();
     },
     onError: (err) => setFeedbackError(getErrorMsg(err, 'Failed to save WhatsApp number')),
+  });
+
+  const saveWhatsappTemplateMutation = useMutation({
+    mutationFn: (payload: {
+      whatsappCustomMessage: string;
+      pendingMetaTemplateName?: string | null;
+    }) => updateWhatsappTemplateApi(payload),
+    onSuccess: () => {
+      setFeedbackError(null);
+      setFeedbackSuccess('WhatsApp message template saved.');
+      invalidateBilling();
+    },
+    onError: (err) => setFeedbackError(getErrorMsg(err, 'Failed to save message template')),
   });
 
   const sendReminderMutation = useMutation({
@@ -484,8 +502,10 @@ export function BillingWhatsappPage() {
                               currency,
                               balanceDue: inv.balanceDue,
                               dueDate: inv.dueDate,
+                              seatNumber: inv.student.seatNumber,
                               invoiceNumber: inv.invoiceNumber,
-                              ownerWhatsappNumber: waManualNumber,
+                              ownerWhatsappNumber: waManualNumber || branding?.contactNumber || '',
+                              customTemplate: waCustomMessage,
                             })}
                             target="_blank"
                             rel="noopener noreferrer"
@@ -693,6 +713,8 @@ export function BillingWhatsappPage() {
           onManualNumberChange={setWaManualNumberDraft}
           onSaveManualNumber={() => saveWhatsappConfigMutation.mutate()}
           isSavingManualNumber={saveWhatsappConfigMutation.isPending}
+          onSaveTemplate={(payload) => saveWhatsappTemplateMutation.mutate(payload)}
+          isSavingTemplate={saveWhatsappTemplateMutation.isPending}
           onSendCloudReminder={(params) => sendReminderMutation.mutate(params)}
           isSendingCloudReminder={sendReminderMutation.isPending}
           libraryName={libraryDisplayName}

@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_WHATSAPP_FEE_TEMPLATE,
   classifyHost,
   customDomainSchema,
   isReservedSubdomainSlug,
   isValidSliderCtaUrl,
+  renderWhatsappMessageTemplate,
   subdomainSlugSchema,
+  validateWhatsappMessageTemplate,
   websiteSliderSchema,
 } from '../index.js';
 
@@ -114,5 +117,50 @@ describe('websiteSliderSchema & isValidSliderCtaUrl', () => {
         ctaUrl: '{slides[2].link}',
       }),
     ).toThrow();
+  });
+});
+
+describe('validateWhatsappMessageTemplate & renderWhatsappMessageTemplate', () => {
+  it('validates supported plain-text placeholders and rejects unsafe or unknown expressions', () => {
+    expect(
+      validateWhatsappMessageTemplate(
+        'Hi {{student_name}}, seat {{seat_number}} due {{pending_amount}} on {{due_date}} at {{library_name}}. Call {{owner_phone}}.',
+      ),
+    ).toEqual({ valid: true });
+
+    expect(validateWhatsappMessageTemplate('')).toEqual({ valid: true });
+    expect(validateWhatsappMessageTemplate('Short')).toEqual(
+      expect.objectContaining({ valid: false }),
+    );
+    expect(validateWhatsappMessageTemplate('<script>alert(1)</script>')).toEqual(
+      expect.objectContaining({ valid: false }),
+    );
+    expect(validateWhatsappMessageTemplate('Hi ${student_name} please pay')).toEqual(
+      expect.objectContaining({ valid: false }),
+    );
+    expect(validateWhatsappMessageTemplate('Hi {{unknown_var}} please pay')).toEqual(
+      expect.objectContaining({ valid: false }),
+    );
+    expect(validateWhatsappMessageTemplate('Hi {student_name} please pay')).toEqual(
+      expect.objectContaining({ valid: false }),
+    );
+  });
+
+  it('replaces all 6 dynamic placeholders and falls back to default template when empty', () => {
+    const renderedDefault = renderWhatsappMessageTemplate(null, {
+      studentName: 'Aarav',
+      libraryName: 'Apex Library',
+      pendingAmount: 'INR 1,200',
+      dueDate: '2026-12-20T00:00:00.000Z',
+      seatNumber: 'Seat #7',
+      ownerPhone: '+91 9999999999',
+    });
+    expect(renderedDefault).toContain('Aarav');
+    expect(renderedDefault).toContain('Apex Library');
+    expect(renderedDefault).toContain('Seat #7');
+    expect(renderedDefault).toContain('INR 1,200');
+    expect(renderedDefault).toContain('2026-12-20');
+    expect(renderedDefault).toContain('+91 9999999999');
+    expect(DEFAULT_WHATSAPP_FEE_TEMPLATE).toContain('{{student_name}}');
   });
 });

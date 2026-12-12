@@ -10,6 +10,7 @@ import {
   sendWhatsappReminderSchema,
   updateExpenseSchema,
   updateOwnerManualWhatsappSchema,
+  updateOwnerWhatsappTemplateSchema,
 } from '@librarypilot/shared';
 import { getPrismaClient } from '../db/prisma.js';
 import { resolveEffectiveTenant } from '../middleware/auth.js';
@@ -155,6 +156,38 @@ export function createBillingRouter(
 
     const input = updateOwnerManualWhatsappSchema.parse(req.body);
     const config = await service.updateWhatsappConfig(tenantId, input, {
+      userId: req.auth!.userId,
+      role: req.auth!.role,
+      ipAddress: req.ip,
+    });
+    res.json({ config });
+  });
+
+  router.patch('/whatsapp/template', async (req, res) => {
+    const { tenantId } = resolveEffectiveTenant(req);
+    const forbiddenAdminFields = [
+      'whatsappReminderMode',
+      'whatsappSchedule',
+      'whatsappEnabled',
+      'whatsappPhoneId',
+      'whatsappTemplateName',
+      'whatsappTemplateApproved',
+      'whatsappMetaTemplateStatus',
+    ];
+    if (
+      req.body &&
+      typeof req.body === 'object' &&
+      forbiddenAdminFields.some((field) => field in (req.body as Record<string, unknown>))
+    ) {
+      throw new AppError(
+        403,
+        ERROR_CODES.FORBIDDEN,
+        'Only Super Admin can change WhatsApp reminder mode, schedule, or Meta template approval status.',
+      );
+    }
+
+    const input = updateOwnerWhatsappTemplateSchema.parse(req.body);
+    const config = await service.updateWhatsappTemplate(tenantId, input, {
       userId: req.auth!.userId,
       role: req.auth!.role,
       ipAddress: req.ip,

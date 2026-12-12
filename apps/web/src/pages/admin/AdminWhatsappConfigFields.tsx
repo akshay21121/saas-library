@@ -15,6 +15,11 @@ interface AdminWhatsappConfigFieldsProps {
   onWhatsappPhoneIdChange: (phoneId: string) => void;
   whatsappTemplateName: string;
   onWhatsappTemplateNameChange: (templateName: string) => void;
+  whatsappTemplateApproved?: boolean;
+  onWhatsappTemplateApprovedChange?: (approved: boolean) => void;
+  pendingMetaTemplateName?: string;
+  approvePendingTemplate?: boolean;
+  onApprovePendingTemplateChange?: (approve: boolean) => void;
   schedule: WhatsappReminderSchedule;
   onScheduleChange: (next: WhatsappReminderSchedule) => void;
 }
@@ -29,6 +34,11 @@ export function AdminWhatsappConfigFields({
   onWhatsappPhoneIdChange,
   whatsappTemplateName,
   onWhatsappTemplateNameChange,
+  whatsappTemplateApproved = true,
+  onWhatsappTemplateApprovedChange,
+  pendingMetaTemplateName,
+  approvePendingTemplate = false,
+  onApprovePendingTemplateChange,
   schedule,
   onScheduleChange,
 }: AdminWhatsappConfigFieldsProps) {
@@ -89,6 +99,31 @@ export function AdminWhatsappConfigFields({
               />
             </div>
           </div>
+
+          {onWhatsappTemplateApprovedChange && (
+            <label className="flex items-center gap-2 text-xs text-slate-700">
+              <input
+                type="checkbox"
+                checked={whatsappTemplateApproved}
+                onChange={(e) => onWhatsappTemplateApprovedChange(e.target.checked)}
+              />
+              Active Meta template is approved &amp; enabled for automated dispatch
+            </label>
+          )}
+
+          {pendingMetaTemplateName && onApprovePendingTemplateChange && (
+            <label className="flex items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+              <input
+                type="checkbox"
+                checked={approvePendingTemplate}
+                onChange={(e) => onApprovePendingTemplateChange(e.target.checked)}
+              />
+              <span>
+                Approve &amp; activate pending replacement template:{' '}
+                <strong>{pendingMetaTemplateName}</strong>
+              </span>
+            </label>
+          )}
 
           <div className="space-y-2 rounded-md border bg-white p-3">
             <div className="text-xs font-semibold text-slate-800">

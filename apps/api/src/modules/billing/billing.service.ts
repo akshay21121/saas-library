@@ -12,6 +12,7 @@ import {
   type SendWhatsappReminderInput,
   type UpdateExpenseInput,
   type UpdateOwnerManualWhatsappInput,
+  type UpdateOwnerWhatsappTemplateInput,
   type WhatsappReminderModeValue,
 } from '@librarypilot/shared';
 import { getPrismaClient } from '../../db/prisma.js';
@@ -47,6 +48,29 @@ function resolveWhatsappSchedule(raw: unknown) {
   return parsed.success ? parsed.data : { ...DEFAULT_WHATSAPP_REMINDER_SCHEDULE };
 }
 
+async function loadActiveSeatNumbersByStudent(
+  tx: any,
+  tenantId: string,
+): Promise<Map<string, string>> {
+  const map = new Map<string, string>();
+  if (!tx.booking?.findMany) return map;
+  const bookings = await tx.booking.findMany({
+    where: { tenantId, status: { in: ['BOOKED', 'RESERVED'] } },
+    include: { seat: { select: { seatNumber: true, label: true } } },
+  });
+  for (const b of bookings ?? []) {
+    if (!b.studentId || map.has(b.studentId)) continue;
+    const seatNum = b.seat?.seatNumber ?? null;
+    const label = b.seat?.label ?? null;
+    if (seatNum !== null && seatNum !== undefined) {
+      map.set(b.studentId, label ? `${label} (#${seatNum})` : `Seat #${seatNum}`);
+    } else if (label) {
+      map.set(b.studentId, label);
+    }
+  }
+  return map;
+}
+
 export class BillingService {
   constructor(
     private readonly prisma: PrismaClient = getPrismaClient(),
@@ -57,7 +81,7 @@ export class BillingService {
     return withTenantContext(
       tenantId,
       async (tx) => {
-        const [invoices, students, setting] = await Promise.all([
+        const [invoices, students, setting, seatByStudent] = await Promise.all([
           tx.invoice.findMany({
             where: { tenantId },
             orderBy: { createdAt: 'desc' },
@@ -91,10 +115,12 @@ export class BillingService {
               receiptFooter: true,
               whatsappReminderMode: true,
               whatsappManualNumber: true,
+              whatsappCustomMessage: true,
               whatsappEnabled: true,
               whatsappPhoneId: true,
             },
           }),
+          loadActiveSeatNumbersByStudent(tx, tenantId),
         ]);
 
         const now = new Date();
@@ -113,7 +139,10 @@ export class BillingService {
               id: inv.id,
               invoiceNumber: inv.invoiceNumber,
               studentId: inv.studentId,
-              student: inv.student,
+              student: {
+                ...inv.student,
+                seatNumber: seatByStudent.get(inv.studentId) ?? null,
+              },
               admissionId: inv.admissionId,
               issueDate: inv.issueDate,
               dueDate: inv.dueDate,
@@ -175,6 +204,7 @@ export class BillingService {
           whatsapp: {
             whatsappReminderMode: resolveWhatsappMode(setting),
             whatsappManualNumber: setting?.whatsappManualNumber ?? '',
+            whatsappCustomMessage: setting?.whatsappCustomMessage ?? '',
           },
           summary: {
             totalBilled,
@@ -769,15 +799,20 @@ export class BillingService {
     return withTenantContext(
       tenantId,
       async (tx) => {
-        const [setting, logs, unpaidInvoices] = await Promise.all([
+        const [setting, logs, unpaidInvoices, seatByStudent] = await Promise.all([
           tx.librarySetting.findFirst({
             where: { tenantId },
             select: {
               whatsappReminderMode: true,
               whatsappManualNumber: true,
+              contactNumber: true,
               whatsappEnabled: true,
               whatsappPhoneId: true,
               whatsappTemplateName: true,
+              whatsappTemplateApproved: true,
+              whatsappCustomMessage: true,
+              whatsappPendingMetaTemplateName: true,
+              whatsappMetaTemplateStatus: true,
               whatsappSchedule: true,
               libraryDisplayName: true,
               currency: true,
@@ -799,6 +834,7 @@ export class BillingService {
               },
             },
           }),
+          loadActiveSeatNumbersByStudent(tx, tenantId),
         ]);
 
         const mode = resolveWhatsappMode(setting);
@@ -808,9 +844,17 @@ export class BillingService {
           config: {
             whatsappReminderMode: mode,
             whatsappManualNumber: setting?.whatsappManualNumber ?? '',
+            contactNumber: setting?.contactNumber ?? '',
             whatsappEnabled: setting?.whatsappEnabled ?? false,
             whatsappPhoneId: setting?.whatsappPhoneId ?? '',
             whatsappTemplateName: setting?.whatsappTemplateName ?? 'fee_due_reminder',
+            whatsappTemplateApproved: setting?.whatsappTemplateApproved ?? true,
+            whatsappCustomMessage: setting?.whatsappCustomMessage ?? '',
+            whatsappPendingMetaTemplateName: setting?.whatsappPendingMetaTemplateName ?? '',
+            whatsappMetaTemplateStatus: (setting?.whatsappMetaTemplateStatus ?? 'APPROVED') as
+              | 'APPROVED'
+              | 'PENDING_APPROVAL'
+              | 'REJECTED',
             whatsappSchedule: schedule,
           },
           libraryName: setting?.libraryDisplayName ?? 'Study Library',
@@ -826,11 +870,80 @@ export class BillingService {
               studentId: i.studentId,
               studentName: i.student.fullName,
               studentMobile: i.student.mobile,
+              studentSeatNumber: seatByStudent.get(i.studentId) ?? null,
               studentWhatsappOptIn: i.student.whatsappOptIn !== false,
             })),
         };
       },
       { readOnly, client: this.prisma },
+    );
+  }
+
+  async updateWhatsappTemplate(
+    tenantId: string,
+    input: UpdateOwnerWhatsappTemplateInput,
+    actor: BillingActor,
+  ) {
+    return withTenantContext(
+      tenantId,
+      async (tx) => {
+        const current = await tx.librarySetting.findFirst({ where: { tenantId } });
+        if (!current) {
+          throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Library settings not found');
+        }
+        const mode = resolveWhatsappMode(current);
+        const pendingName = input.pendingMetaTemplateName?.trim() || null;
+        const nextCustomMessage = input.whatsappCustomMessage.trim() || null;
+
+        // Preserve existing approved Meta template name & approval flag until Super Admin activates a replacement
+        const updateData: Record<string, unknown> = {
+          whatsappCustomMessage: nextCustomMessage,
+        };
+        if (mode === 'AUTOMATIC' && pendingName) {
+          updateData.whatsappPendingMetaTemplateName = pendingName;
+          updateData.whatsappMetaTemplateStatus = 'PENDING_APPROVAL';
+        }
+
+        const setting = await tx.librarySetting.update({
+          where: { tenantId },
+          data: updateData,
+        });
+
+        await tx.auditLog.create({
+          data: {
+            tenantId,
+            actorId: actor.userId,
+            actorRole: actor.role,
+            action: 'WHATSAPP_TEMPLATE_UPDATED',
+            entityType: 'LibrarySetting',
+            entityId: setting.id,
+            ipAddress: actor.ipAddress?.slice(0, 64),
+            metadata: {
+              mode,
+              hasCustomMessage: Boolean(nextCustomMessage),
+              pendingMetaTemplateName: pendingName,
+            },
+          },
+        });
+
+        return {
+          whatsappReminderMode: resolveWhatsappMode(setting),
+          whatsappManualNumber: setting.whatsappManualNumber ?? '',
+          contactNumber: setting.contactNumber ?? '',
+          whatsappEnabled: setting.whatsappEnabled ?? false,
+          whatsappPhoneId: setting.whatsappPhoneId ?? '',
+          whatsappTemplateName: setting.whatsappTemplateName ?? 'fee_due_reminder',
+          whatsappTemplateApproved: setting.whatsappTemplateApproved ?? true,
+          whatsappCustomMessage: setting.whatsappCustomMessage ?? '',
+          whatsappPendingMetaTemplateName: setting.whatsappPendingMetaTemplateName ?? '',
+          whatsappMetaTemplateStatus: (setting.whatsappMetaTemplateStatus ?? 'APPROVED') as
+            | 'APPROVED'
+            | 'PENDING_APPROVAL'
+            | 'REJECTED',
+          whatsappSchedule: resolveWhatsappSchedule(setting.whatsappSchedule),
+        };
+      },
+      { client: this.prisma },
     );
   }
 
@@ -923,6 +1036,14 @@ export class BillingService {
             400,
             ERROR_CODES.VALIDATION_ERROR,
             'Automatic WhatsApp Cloud API is not configured by Super Admin for this library.',
+          );
+        }
+        const activeTemplateName = setting.whatsappTemplateName?.trim();
+        if (setting.whatsappTemplateApproved === false || !activeTemplateName) {
+          throw new AppError(
+            400,
+            ERROR_CODES.VALIDATION_ERROR,
+            'An approved active Meta WhatsApp template is required before sending automated reminders.',
           );
         }
         if (student.whatsappOptIn === false) {

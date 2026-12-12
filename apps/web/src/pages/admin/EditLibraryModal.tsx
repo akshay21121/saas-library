@@ -15,6 +15,7 @@ import { Label } from '@/components/ui/label';
 import { ApiClientError } from '@/lib/api';
 import {
   updateLibraryApi,
+  updateLibraryWhatsappApi,
   type LibraryListItemDto,
   type SubscriptionPlanDto,
 } from '@/lib/adminApi';
@@ -43,6 +44,10 @@ export function EditLibraryModal({
   const [waTemplateName, setWaTemplateName] = useState<string>(
     initialWa?.whatsappTemplateName || 'fee_due_reminder',
   );
+  const [waTemplateApproved, setWaTemplateApproved] = useState<boolean>(
+    initialWa?.whatsappTemplateApproved ?? true,
+  );
+  const [approvePendingTemplate, setApprovePendingTemplate] = useState<boolean>(false);
   const [waSchedule, setWaSchedule] = useState<WhatsappReminderSchedule>(
     initialWa?.whatsappSchedule ?? { ...DEFAULT_WHATSAPP_REMINDER_SCHEDULE },
   );
@@ -65,12 +70,14 @@ export function EditLibraryModal({
   const onSubmit = form.handleSubmit(async (values) => {
     setError(null);
     try {
-      await updateLibraryApi(library.id, {
-        ...values,
+      await updateLibraryApi(library.id, values);
+      await updateLibraryWhatsappApi(library.id, {
         whatsappReminderMode: waMode,
         whatsappEnabled: waMode === 'AUTOMATIC' ? waEnabled : false,
         whatsappPhoneId: waPhoneId.trim() || null,
         whatsappTemplateName: waTemplateName.trim() || 'fee_due_reminder',
+        whatsappTemplateApproved: waTemplateApproved,
+        approvePendingTemplate,
         whatsappSchedule: waSchedule,
       });
       onSaved();
@@ -152,6 +159,11 @@ export function EditLibraryModal({
               onWhatsappPhoneIdChange={setWaPhoneId}
               whatsappTemplateName={waTemplateName}
               onWhatsappTemplateNameChange={setWaTemplateName}
+              whatsappTemplateApproved={waTemplateApproved}
+              onWhatsappTemplateApprovedChange={setWaTemplateApproved}
+              pendingMetaTemplateName={initialWa?.whatsappPendingMetaTemplateName}
+              approvePendingTemplate={approvePendingTemplate}
+              onApprovePendingTemplateChange={setApprovePendingTemplate}
               schedule={waSchedule}
               onScheduleChange={setWaSchedule}
             />

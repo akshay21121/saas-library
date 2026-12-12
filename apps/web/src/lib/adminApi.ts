@@ -4,6 +4,7 @@ import type {
   CreateLibraryInput,
   TenantStatus,
   UpdateLibraryInput,
+  WhatsappMetaTemplateStatus,
   WhatsappReminderModeValue,
   WhatsappReminderSchedule,
 } from '@librarypilot/shared';
@@ -58,6 +59,10 @@ export interface LibraryListItemDto {
     whatsappEnabled: boolean;
     whatsappPhoneId: string;
     whatsappTemplateName: string;
+    whatsappTemplateApproved?: boolean;
+    whatsappCustomMessage?: string;
+    whatsappPendingMetaTemplateName?: string;
+    whatsappMetaTemplateStatus?: WhatsappMetaTemplateStatus;
     whatsappSchedule: WhatsappReminderSchedule;
   };
 }
