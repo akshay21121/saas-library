@@ -294,10 +294,26 @@ export function StudentProfileModal({
                   </p>
                 ) : (
                   <div className="space-y-1.5 text-xs">
-                    {profile.invoices.slice(0, 5).map((inv) => (
-                      <div key={inv.id} className="rounded border p-2">
-                        {inv.invoiceNumber}: ₹{inv.paidAmount} / ₹{inv.totalAmount} (
-                        {inv.status})
+                    {profile.invoices.slice(0, 8).map((inv) => (
+                      <div key={inv.id} className="rounded border p-2 space-y-0.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-semibold">{inv.invoiceNumber}</span>
+                          <Badge variant={inv.status === 'PAID' ? 'success' : 'outline'}>
+                            {inv.status}
+                          </Badge>
+                        </div>
+                        <p className="text-slate-700">
+                          Paid ₹{inv.paidAmount} / ₹{inv.totalAmount} • Due:{' '}
+                          {inv.dueDate.slice(0, 10)}
+                        </p>
+                        {(inv.membershipPlan || inv.billingPeriodStart) && (
+                          <p className="text-[11px] text-muted-foreground">
+                            {inv.membershipPlan ? `${inv.membershipPlan} • ` : ''}
+                            {inv.billingPeriodStart
+                              ? `Period: ${inv.billingPeriodStart} to ${inv.billingPeriodEnd ?? '—'}`
+                              : ''}
+                          </p>
+                        )}
                       </div>
                     ))}
                   </div>

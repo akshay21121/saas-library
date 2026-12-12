@@ -20,6 +20,9 @@ export interface PrintableDocumentInput {
   dueDate?: string;
   studentName: string;
   studentMobile: string;
+  membershipPlan?: string | null;
+  billingPeriod?: string | null;
+  paymentDate?: string | null;
   currency: string;
   items: Array<{
     description: string;
@@ -51,6 +54,9 @@ export function generateBrandedDocumentPdfBuffer(doc: PrintableDocumentInput): B
     '----------------------------------------------------------------',
     `Document #: ${doc.documentNumber}    Date: ${doc.issueDate}`,
     ...(doc.dueDate ? [`Due Date: ${doc.dueDate}`] : []),
+    ...(doc.membershipPlan ? [`Plan: ${doc.membershipPlan}`] : []),
+    ...(doc.billingPeriod ? [`Billing Period: ${doc.billingPeriod}`] : []),
+    ...(doc.paymentDate ? [`Payment Date: ${doc.paymentDate}`] : []),
     `Student: ${doc.studentName} (${doc.studentMobile})`,
     '----------------------------------------------------------------',
     'ITEMS:',

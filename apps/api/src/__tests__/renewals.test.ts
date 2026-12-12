@@ -34,6 +34,7 @@ function createRenewalTestPrisma() {
   const invoices = new Map<string, any>();
   const invoiceItems = new Map<string, any>();
   const payments = new Map<string, any>();
+  const receipts = new Map<string, any>();
   const membershipRenewals = new Map<string, any>();
   const notifications = new Map<string, any>();
   const auditLogs: any[] = [];
@@ -226,15 +227,66 @@ function createRenewalTestPrisma() {
         updateMany: async () => ({ count: 0 }),
       },
       invoice: {
-        findFirst: async ({ where }: any) =>
-          [...invoices.values()].find((i) => matchWhere(i, where)) ?? null,
+        findFirst: async ({ where, include }: any) => {
+          const inv = [...invoices.values()].find((i) => matchWhere(i, where)) ?? null;
+          if (!inv) return null;
+          const adm = inv.admissionId ? admissions.get(inv.admissionId) ?? null : null;
+          return {
+            ...inv,
+            ...(include?.student ? { student: students.get(inv.studentId) ?? null } : {}),
+            ...(include?.admission
+              ? {
+                  admission: adm
+                    ? {
+                        ...adm,
+                        feeStructure: adm.feeStructureId
+                          ? feeStructures.get(adm.feeStructureId) ?? null
+                          : null,
+                      }
+                    : null,
+                }
+              : {}),
+            ...(include?.items
+              ? { items: [...invoiceItems.values()].filter((it) => it.invoiceId === inv.id) }
+              : {}),
+          };
+        },
         findMany: async ({ where, include }: any) =>
           [...invoices.values()]
             .filter((i) => matchWhere(i, where))
-            .map((i) => ({
-              ...i,
-              ...(include?.student ? { student: students.get(i.studentId) } : {}),
-            })),
+            .map((i) => {
+              const adm = i.admissionId ? admissions.get(i.admissionId) ?? null : null;
+              return {
+                ...i,
+                ...(include?.student ? { student: students.get(i.studentId) } : {}),
+                ...(include?.admission
+                  ? {
+                      admission: adm
+                        ? {
+                            ...adm,
+                            feeStructure: adm.feeStructureId
+                              ? feeStructures.get(adm.feeStructureId) ?? null
+                              : null,
+                          }
+                        : null,
+                    }
+                  : {}),
+                ...(include?.items
+                  ? { items: [...invoiceItems.values()].filter((it) => it.invoiceId === i.id) }
+                  : {}),
+                ...(include?.payments
+                  ? {
+                      payments: [...payments.values()]
+                        .filter((p) => p.invoiceId === i.id)
+                        .map((p) => ({
+                          ...p,
+                          receipt:
+                            [...receipts.values()].find((r) => r.paymentId === p.id) ?? null,
+                        })),
+                    }
+                  : {}),
+              };
+            }),
         create: async ({ data }: any) => {
           const rec = {
             id: randomUUID(),
@@ -262,6 +314,47 @@ function createRenewalTestPrisma() {
       payment: {
         findMany: async ({ where }: any) =>
           [...payments.values()].filter((p) => matchWhere(p, where)),
+        create: async ({ data }: any) => {
+          const rec = { id: randomUUID(), createdAt: new Date(), updatedAt: new Date(), ...data };
+          payments.set(rec.id, rec);
+          return rec;
+        },
+      },
+      receipt: {
+        findFirst: async ({ where, include }: any) => {
+          const rcp = [...receipts.values()].find((r) => matchWhere(r, where)) ?? null;
+          if (!rcp) return null;
+          if (!include?.payment) return rcp;
+          const pay = payments.get(rcp.paymentId);
+          const inv = invoices.get(pay.invoiceId);
+          const adm = inv?.admissionId ? admissions.get(inv.admissionId) ?? null : null;
+          return {
+            ...rcp,
+            payment: {
+              ...pay,
+              student: students.get(pay.studentId),
+              invoice: {
+                ...inv,
+                items: [...invoiceItems.values()].filter((it) => it.invoiceId === inv.id),
+                admission: adm
+                  ? {
+                      ...adm,
+                      feeStructure: adm.feeStructureId
+                        ? feeStructures.get(adm.feeStructureId) ?? null
+                        : null,
+                    }
+                  : null,
+              },
+            },
+          };
+        },
+        findMany: async ({ where }: any) =>
+          [...receipts.values()].filter((r) => matchWhere(r, where)),
+        create: async ({ data }: any) => {
+          const rec = { id: randomUUID(), pdfUrl: null, ...data };
+          receipts.set(rec.id, rec);
+          return rec;
+        },
       },
       attendance: {
         findMany: async () => [],
@@ -716,8 +809,9 @@ describe('One-Click Student Membership & Seat Renewal System', () => {
     });
 
     // Blocker occupies Seat #1 for Full Day (06:00-22:00), which overlaps Morning (06:00-12:00)!
-    db.bookings.set(randomUUID(), {
-      id: randomUUID(), tenantId: tenantA, seatId: seat1Id, shiftId: shiftFullDayId, studentId: blockerStuId,
+    const bk1Id = randomUUID();
+    db.bookings.set(bk1Id, {
+      id: bk1Id, tenantId: tenantA, seatId: seat1Id, shiftId: shiftFullDayId, studentId: blockerStuId,
       status: 'BOOKED', startDate: new Date('2026-01-01T00:00:00.000Z'), endDate: null, createdAt: new Date(),
     });
 
@@ -829,8 +923,9 @@ describe('One-Click Student Membership & Seat Renewal System', () => {
       id: fallbackAdmId, tenantId: tenantA, studentId: fallbackStuId, feeStructureId: feeMonthlyId, admissionNo: 'ADM-FB-1',
       status: 'ACTIVE', startDate: new Date(`${shiftDateIso(today, -15)}T00:00:00.000Z`), endDate: null, discountAmount: 0, createdAt: new Date(),
     });
-    db.bookings.set(randomUUID(), {
-      id: randomUUID(), tenantId: tenantA, seatId: seat2Id, shiftId: shiftMorningId, studentId: fallbackStuId, admissionId: fallbackAdmId,
+    const bk1Id = randomUUID();
+    db.bookings.set(bk1Id, {
+      id: bk1Id, tenantId: tenantA, seatId: seat2Id, shiftId: shiftMorningId, studentId: fallbackStuId, admissionId: fallbackAdmId,
       status: 'BOOKED', startDate: new Date(`${shiftDateIso(today, -15)}T00:00:00.000Z`), endDate: new Date(`${expectedEndIso}T00:00:00.000Z`), createdAt: new Date(),
     });
     db.invoices.set(randomUUID(), {
@@ -915,5 +1010,215 @@ describe('One-Click Student Membership & Seat Renewal System', () => {
     expect(expContPrev.status).toBe(200);
     expect(expContPrev.body.proposedPeriod.newStartDate).toBe(shiftDateIso(today, -4));
     expect(expContPrev.body.proposedPeriod.expiredStartMode).toBe('CONTINUOUS_FROM_EXPIRY');
+  });
+
+  it('maintains separate monthly billing invoices, per-invoice selective payment tracking, continuous 29 Dec -> 28 Jan -> 29 Jan -> 28 Feb -> 01 Mar dates, partial payments, and PDF receipts without double-counting', async () => {
+    const monthlyMId = randomUUID();
+    db.feeStructures.set(monthlyMId, {
+      id: monthlyMId,
+      tenantId: tenantA,
+      name: 'Monthly-M',
+      shiftId: shiftMorningId,
+      seatId: null,
+      durationType: 'MONTHLY',
+      durationDays: null,
+      baseAmount: 500,
+      isActive: true,
+    });
+
+    const stuId = randomUUID();
+    db.students.set(stuId, {
+      id: stuId,
+      tenantId: tenantA,
+      fullName: 'Priya Singh',
+      mobile: '9876500111',
+      isActive: true,
+    });
+
+    const adm1Id = randomUUID();
+    db.admissions.set(adm1Id, {
+      id: adm1Id,
+      tenantId: tenantA,
+      studentId: stuId,
+      feeStructureId: monthlyMId,
+      admissionNo: 'ADM-2026-1001',
+      status: 'ACTIVE',
+      startDate: new Date('2026-12-29T00:00:00.000Z'),
+      endDate: new Date('2027-01-28T00:00:00.000Z'),
+      discountAmount: 0,
+      createdAt: new Date('2026-12-29T00:00:00.000Z'),
+    });
+    const bk1Id = randomUUID();
+    db.bookings.set(bk1Id, {
+      id: bk1Id,
+      tenantId: tenantA,
+      seatId: seat3Id,
+      shiftId: shiftMorningId,
+      studentId: stuId,
+      admissionId: adm1Id,
+      status: 'BOOKED',
+      startDate: new Date('2026-12-29T00:00:00.000Z'),
+      endDate: new Date('2027-01-28T00:00:00.000Z'),
+      createdAt: new Date('2026-12-29T00:00:00.000Z'),
+    });
+
+    // Invoice 1 for Current Membership (29 Dec 2026 – 28 Jan 2027), ₹500 UNPAID
+    const inv1Id = randomUUID();
+    db.invoices.set(inv1Id, {
+      id: inv1Id,
+      tenantId: tenantA,
+      studentId: stuId,
+      admissionId: adm1Id,
+      invoiceNumber: 'INV-2026-1001',
+      issueDate: new Date('2026-12-29T00:00:00.000Z'),
+      dueDate: new Date('2026-12-29T00:00:00.000Z'),
+      subtotal: 500,
+      discountTotal: 0,
+      lateFeeTotal: 0,
+      extraCharges: 0,
+      totalAmount: 500,
+      paidAmount: 0,
+      status: 'UNPAID',
+      notes: 'Monthly-M (2026-12-29 to 2027-01-28)',
+    });
+
+    // Advance renewal preview: Current UNPAID, Upcoming starts 2027-01-29 -> 2027-02-28 (₹500)
+    const prev1 = await request(app)
+      .get(`/api/v1/owner/students/${stuId}/renewal-preview?durationOption=1_MONTH`)
+      .set('Authorization', `Bearer ${ownerAToken}`);
+    expect(prev1.status).toBe(200);
+    expect(prev1.body.currentMembership).toMatchObject({
+      planName: 'Monthly-M',
+      startDate: '2026-12-29',
+      endDate: '2027-01-28',
+      feeAmount: 500,
+      paidAmount: 0,
+      pendingAmount: 500,
+      paymentStatus: 'UNPAID',
+      paidThroughDate: null,
+    });
+    expect(prev1.body.proposedPeriod).toMatchObject({
+      newStartDate: '2027-01-29',
+      newEndDate: '2027-02-28',
+      inclusiveDays: 31,
+    });
+    expect(prev1.body.feeBreakdown).toMatchObject({
+      renewalFee: 500,
+      newRenewalAmount: 500,
+      existingPendingBalance: 500,
+      totalOutstandingAfterRenewal: 1000,
+    });
+
+    // Renew once -> generates separate Invoice 2 for 2027-01-29 to 2027-02-28
+    const ren1 = await request(app)
+      .post(`/api/v1/owner/students/${stuId}/renew`)
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send({
+        durationOption: '1_MONTH',
+        seatId: seat3Id,
+        shiftId: shiftMorningId,
+        feeStructureId: monthlyMId,
+        generateInvoice: true,
+        idempotencyKey: `key-29dec-${randomUUID()}`,
+      });
+    expect(ren1.status).toBe(201);
+    const inv2Id = ren1.body.invoice.id;
+    expect(inv2Id).not.toBe(inv1Id);
+    expect(ren1.body.invoice.totalAmount).toBe(500);
+    expect(ren1.body.invoice.paidAmount).toBe(0);
+    expect(ren1.body.invoice.status).toBe('UNPAID');
+    expect(db.invoices.get(inv1Id).status).toBe('UNPAID');
+    expect(db.invoices.get(inv1Id).totalAmount).toBe(500);
+
+    // Consecutive 3rd renewal preview MUST begin on 2027-03-01, NOT 2027-01-29!
+    const prev2 = await request(app)
+      .get(`/api/v1/owner/students/${stuId}/renewal-preview?durationOption=1_MONTH`)
+      .set('Authorization', `Bearer ${ownerAToken}`);
+    expect(prev2.status).toBe(200);
+    expect(prev2.body.proposedPeriod.newStartDate).toBe('2027-03-01');
+    expect(prev2.body.proposedPeriod.newEndDate).toBe('2027-03-31');
+
+    // Invoices & Receipts API shows BOTH separate monthly periods and exact ₹1,000 totals (no double counting!)
+    const listBeforePay = await request(app)
+      .get(`/api/v1/owner/invoices?studentId=${stuId}`)
+      .set('Authorization', `Bearer ${ownerAToken}`);
+    expect(listBeforePay.status).toBe(200);
+    expect(listBeforePay.body.invoices).toHaveLength(2);
+    expect(listBeforePay.body.summary).toEqual({
+      totalBilled: 1000,
+      totalCollected: 0,
+      totalOutstanding: 1000,
+    });
+    const apiInv1 = listBeforePay.body.invoices.find((i: any) => i.id === inv1Id);
+    const apiInv2 = listBeforePay.body.invoices.find((i: any) => i.id === inv2Id);
+    expect(apiInv1).toMatchObject({
+      membershipPlan: 'Monthly-M',
+      billingPeriodStart: '2026-12-29',
+      billingPeriodEnd: '2027-01-28',
+      totalAmount: 500,
+      paidAmount: 0,
+      balanceDue: 500,
+    });
+    expect(apiInv2).toMatchObject({
+      membershipPlan: 'Monthly-M',
+      billingPeriodStart: '2027-01-29',
+      billingPeriodEnd: '2027-02-28',
+      totalAmount: 500,
+      paidAmount: 0,
+      balanceDue: 500,
+    });
+
+    // Collect ₹500 ONLY against Invoice 2 -> Invoice 2 becomes PAID, Invoice 1 stays UNPAID, Total Outstanding = ₹500!
+    const payInv2 = await request(app)
+      .post('/api/v1/owner/payments')
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send({ invoiceId: inv2Id, amount: 500, method: 'UPI', referenceNo: 'TXN-INV2' });
+    expect(payInv2.status).toBe(201);
+    expect(payInv2.body.invoice.status).toBe('PAID');
+    expect(payInv2.body.invoice.paidAmount).toBe(500);
+    expect(db.invoices.get(inv1Id).status).toBe('UNPAID');
+    expect(db.invoices.get(inv1Id).paidAmount).toBe(0);
+
+    // Partial payment ₹200 against Invoice 1 -> PARTIAL (₹300 pending), Total Collected ₹700, Total Outstanding ₹300
+    const payInv1Partial = await request(app)
+      .post('/api/v1/owner/payments')
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send({ invoiceId: inv1Id, amount: 200, method: 'CASH' });
+    expect(payInv1Partial.status).toBe(201);
+    expect(payInv1Partial.body.invoice.status).toBe('PARTIAL');
+
+    const listAfterPays = await request(app)
+      .get(`/api/v1/owner/invoices?studentId=${stuId}`)
+      .set('Authorization', `Bearer ${ownerAToken}`);
+    expect(listAfterPays.status).toBe(200);
+    expect(listAfterPays.body.summary).toEqual({
+      totalBilled: 1000,
+      totalCollected: 700,
+      totalOutstanding: 300,
+    });
+
+    // Current membership is STILL active, yet preview MUST report PARTIAL and NEVER claim Paid Through!
+    const prevPartial = await request(app)
+      .get(`/api/v1/owner/students/${stuId}/renewal-preview`)
+      .set('Authorization', `Bearer ${ownerAToken}`);
+    expect(prevPartial.status).toBe(200);
+    expect(prevPartial.body.currentMembership.paymentStatus).toBe('PARTIAL');
+    expect(prevPartial.body.currentMembership.paidAmount).toBe(200);
+    expect(prevPartial.body.currentMembership.pendingAmount).toBe(300);
+    expect(prevPartial.body.currentMembership.paidThroughDate).toBeNull();
+
+    // Invoice PDF and Receipt PDF still generate cleanly with billing period metadata!
+    const invPdf = await request(app)
+      .get(`/api/v1/owner/invoices/${inv2Id}/pdf`)
+      .set('Authorization', `Bearer ${ownerAToken}`);
+    expect(invPdf.status).toBe(200);
+    expect(invPdf.headers['content-type']).toContain('application/pdf');
+
+    const rcpId = payInv2.body.receipt.id;
+    const rcpPdf = await request(app)
+      .get(`/api/v1/owner/receipts/${rcpId}/pdf`)
+      .set('Authorization', `Bearer ${ownerAToken}`);
+    expect(rcpPdf.status).toBe(200);
+    expect(rcpPdf.headers['content-type']).toContain('application/pdf');
   });
 });

@@ -59,6 +59,8 @@ export function AdmissionModal({
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['owner-students'] });
+      void queryClient.invalidateQueries({ queryKey: ['owner-renewals'] });
+      void queryClient.invalidateQueries({ queryKey: ['owner-invoices'] });
       void queryClient.invalidateQueries({ queryKey: ['student-profile', student.id] });
       void queryClient.invalidateQueries({ queryKey: ['owner-seats'] });
       void queryClient.invalidateQueries({ queryKey: ['floor-plan-workspace'] });

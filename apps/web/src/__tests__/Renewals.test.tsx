@@ -216,8 +216,8 @@ describe('One-Click Membership Renewal & Renewal History UI', () => {
 
     // Open Renew Membership Modal -> shows Current vs Upcoming comparison, Payment Coverage & Seat Conflict
     fireEvent.click(screen.getByRole('button', { name: /Renew Membership/i }));
-    expect(await screen.findByText(/Seat Conflict Detected/i)).toBeInTheDocument();
-    expect(screen.getByText('Partially Paid')).toBeInTheDocument();
+    expect((await screen.findAllByText(/Seat Conflict Detected/i)).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Partially Paid').length).toBeGreaterThan(0);
     expect(screen.queryByText('Paid Through')).not.toBeInTheDocument();
     expect(screen.getByText(/Current Membership Ends:/i)).toBeInTheDocument();
     const confirmBtn = screen.getByRole('button', { name: /Confirm Renewal/i });

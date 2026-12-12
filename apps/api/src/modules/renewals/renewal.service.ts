@@ -675,15 +675,13 @@ export class RenewalService {
                   : 'ACTIVE';
 
         // Payment coverage computed separately from validity dates!
+        // Strictly match invoices tied to the current admission (never leak a future renewal's invoice!)
         const currentInvoices = currentAdmission
           ? allStudentInvoices.filter((i) => i.admissionId === currentAdmission.id)
           : [];
-        const relevantInvoices =
-          currentInvoices.length > 0
-            ? currentInvoices
-            : allStudentInvoices.length > 0
-              ? [allStudentInvoices[0]!]
-              : [];
+        const relevantInvoices = currentAdmission
+          ? currentInvoices
+          : allStudentInvoices.filter((i) => !i.admissionId);
         const currentFeeAmount = relevantInvoices.reduce(
           (sum, inv) => sum + Number(inv.totalAmount),
           0,
@@ -1260,9 +1258,25 @@ export class RenewalService {
           }
         }
 
-        // Optional Invoice generation (never auto-marks >0 balance as paid)
+        // Optional Invoice generation (never auto-marks >0 balance as paid, never duplicates period invoice)
         let generatedInvoice: any = null;
         if (input.generateInvoice) {
+          const periodTag = `(${newStartDateIso} to ${newEndDateIso})`;
+          const existingStudentInvoices = await tx.invoice.findMany({
+            where: { tenantId, studentId, status: { notIn: ['VOID'] } },
+            select: { id: true, admissionId: true, notes: true },
+          });
+          const duplicatePeriodInv = existingStudentInvoices.find(
+            (i) => i.admissionId === newAdmission.id || (i.notes && i.notes.includes(periodTag)),
+          );
+          if (duplicatePeriodInv) {
+            throw new AppError(
+              409,
+              ERROR_CODES.CONFLICT,
+              `An invoice already exists for renewal period ${newStartDateIso} to ${newEndDateIso}.`,
+            );
+          }
+
           const allInvoices = await tx.invoice.findMany({
             where: { tenantId },
             select: { invoiceNumber: true },

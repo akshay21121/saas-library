@@ -64,6 +64,18 @@ function formatMoney(currency: string, val: number): string {
   })}`;
 }
 
+function formatDateBadge(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const dt = new Date(`${iso.slice(0, 10)}T00:00:00.000Z`);
+  if (Number.isNaN(dt.getTime())) return iso.slice(0, 10);
+  return new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(dt);
+}
+
 export function BillingWhatsappPage() {
   const queryClient = useQueryClient();
   const { user, accessToken } = useAuthStore();
@@ -155,6 +167,10 @@ export function BillingWhatsappPage() {
     void queryClient.invalidateQueries({ queryKey: ['owner-expenses'] });
     void queryClient.invalidateQueries({ queryKey: ['owner-whatsapp'] });
     void queryClient.invalidateQueries({ queryKey: ['owner-overview'] });
+    void queryClient.invalidateQueries({ queryKey: ['owner-renewals'] });
+    void queryClient.invalidateQueries({ queryKey: ['renewal-preview'] });
+    void queryClient.invalidateQueries({ queryKey: ['student-profile'] });
+    void queryClient.invalidateQueries({ queryKey: ['owner-students'] });
   }
 
   const createInvoiceMutation = useMutation({
@@ -483,11 +499,26 @@ export function BillingWhatsappPage() {
                           >
                             {inv.status}
                           </Badge>
+                          {inv.membershipPlan && (
+                            <Badge variant="secondary">{inv.membershipPlan}</Badge>
+                          )}
                         </div>
                         <p className="text-sm font-medium">{inv.student.fullName}</p>
                         <p className="text-xs text-muted-foreground">
-                          {inv.student.mobile} • Due: {inv.dueDate.slice(0, 10)}
+                          {inv.student.mobile} • Due: {formatDateBadge(inv.dueDate)}
                         </p>
+                        {(inv.billingPeriodStart || inv.billingPeriodEnd) && (
+                          <p className="mt-0.5 text-xs font-medium text-blue-900">
+                            Billing Period:{' '}
+                            {inv.billingPeriodStart ? formatDateBadge(inv.billingPeriodStart) : '—'} –{' '}
+                            {inv.billingPeriodEnd ? formatDateBadge(inv.billingPeriodEnd) : '—'}
+                          </p>
+                        )}
+                        {inv.items.length > 0 && (
+                          <p className="text-[11px] text-muted-foreground">
+                            {inv.items.map((item) => item.description).join(', ')}
+                          </p>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
@@ -599,7 +630,7 @@ export function BillingWhatsappPage() {
                           >
                             <span>
                               {p.receipt?.receiptNumber ?? 'RCP'}:{' '}
-                              {formatMoney(currency, p.amount)} ({p.method})
+                              {formatMoney(currency, p.amount)} ({p.method} • {formatDateBadge(p.paidAt)})
                             </span>
                             {p.receipt && (
                               <button
@@ -1080,6 +1111,13 @@ export function BillingWhatsappPage() {
               </div>
               <div className="text-right">
                 <p className="font-mono font-semibold">{printInvoice.invoiceNumber}</p>
+                {printInvoice.membershipPlan && <p>Plan: {printInvoice.membershipPlan}</p>}
+                {(printInvoice.billingPeriodStart || printInvoice.billingPeriodEnd) && (
+                  <p>
+                    Period: {formatDateBadge(printInvoice.billingPeriodStart)} –{' '}
+                    {formatDateBadge(printInvoice.billingPeriodEnd)}
+                  </p>
+                )}
                 <p>Issue: {printInvoice.issueDate.slice(0, 10)}</p>
                 <p>Due: {printInvoice.dueDate.slice(0, 10)}</p>
               </div>

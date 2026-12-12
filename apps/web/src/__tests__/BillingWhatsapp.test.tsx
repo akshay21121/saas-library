@@ -89,7 +89,11 @@ describe('Phase 10 Billing, Expenses & WhatsApp UI', () => {
                 fullName: 'Aman Verma',
                 mobile: '9876543210',
               },
-              admissionId: null,
+              admissionId: 'adm-1',
+              admissionNo: 'ADM-2026-0001',
+              membershipPlan: 'Monthly-M',
+              billingPeriodStart: '2026-12-29',
+              billingPeriodEnd: '2027-01-28',
               issueDate: '2026-12-01',
               dueDate: '2026-12-10',
               subtotal: 1500,
@@ -152,6 +156,8 @@ describe('Phase 10 Billing, Expenses & WhatsApp UI', () => {
     );
 
     expect(await screen.findByText('INV-2026-0001')).toBeInTheDocument();
+    expect(screen.getByText('Monthly-M')).toBeInTheDocument();
+    expect(screen.getByText(/Billing Period: 29 Dec 2026 – 28 Jan 2027/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /collect payment/i }));
     fireEvent.click(screen.getByRole('button', { name: /confirm & issue receipt/i }));

@@ -20,6 +20,10 @@ export interface InvoiceDto {
   studentId: string;
   student: { id: string; fullName: string; mobile: string; seatNumber?: string | null };
   admissionId: string | null;
+  admissionNo?: string | null;
+  membershipPlan?: string | null;
+  billingPeriodStart?: string | null;
+  billingPeriodEnd?: string | null;
   issueDate: string;
   dueDate: string;
   subtotal: number;

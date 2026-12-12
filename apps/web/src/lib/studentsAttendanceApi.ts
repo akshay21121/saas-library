@@ -111,11 +111,17 @@ export interface StudentProfileDto {
   };
   invoices: Array<{
     id: string;
+    admissionId?: string | null;
     invoiceNumber: string;
     totalAmount: number;
     paidAmount: number;
+    balanceDue?: number;
     status: string;
+    issueDate?: string | null;
     dueDate: string;
+    membershipPlan?: string | null;
+    billingPeriodStart?: string | null;
+    billingPeriodEnd?: string | null;
   }>;
   payments: Array<{
     id: string;

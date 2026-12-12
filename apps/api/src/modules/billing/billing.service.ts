@@ -33,6 +33,65 @@ function formatDateOnly(value: Date | string): string {
   return d.toISOString().slice(0, 10);
 }
 
+function formatLocalTodayIso(timezone?: string | null): string {
+  const tz = timezone?.trim() || 'Asia/Kolkata';
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
+function extractBillingPeriodMetadata(inv: {
+  admission?: {
+    admissionNo?: string | null;
+    startDate?: Date | string | null;
+    endDate?: Date | string | null;
+    feeStructure?: { name?: string | null } | null;
+  } | null;
+  items?: Array<{ description?: string | null }>;
+  notes?: string | null;
+}) {
+  const admStart = inv.admission?.startDate ? formatDateOnly(inv.admission.startDate) : null;
+  const admEnd = inv.admission?.endDate ? formatDateOnly(inv.admission.endDate) : null;
+  let billingPeriodStart = admStart;
+  let billingPeriodEnd = admEnd;
+  let membershipPlan = inv.admission?.feeStructure?.name ?? null;
+
+  const searchSources = [
+    ...(inv.items ?? []).map((item) => item.description ?? ''),
+    inv.notes ?? '',
+  ];
+
+  for (const src of searchSources) {
+    if (!billingPeriodStart || !billingPeriodEnd) {
+      const rangeMatch = /\((\d{4}-\d{2}-\d{2})\s+to\s+(\d{4}-\d{2}-\d{2})\)/.exec(src);
+      if (rangeMatch) {
+        billingPeriodStart = billingPeriodStart ?? rangeMatch[1]!;
+        billingPeriodEnd = billingPeriodEnd ?? rangeMatch[2]!;
+      }
+    }
+    if (!membershipPlan) {
+      const planMatch = /Membership Renewal\s+—\s+(.+?)\s+\(\d{4}-\d{2}-\d{2}\s+to/i.exec(src);
+      if (planMatch) {
+        membershipPlan = planMatch[1]!.trim();
+      }
+    }
+  }
+
+  return {
+    admissionNo: inv.admission?.admissionNo ?? null,
+    membershipPlan,
+    billingPeriodStart,
+    billingPeriodEnd,
+  };
+}
+
 function resolveWhatsappMode(setting: {
   whatsappReminderMode?: string | null;
   whatsappEnabled?: boolean | null;
@@ -121,6 +180,15 @@ export class BillingService {
             orderBy: { createdAt: 'desc' },
             include: {
               student: { select: { id: true, fullName: true, mobile: true } },
+              admission: {
+                select: {
+                  id: true,
+                  admissionNo: true,
+                  startDate: true,
+                  endDate: true,
+                  feeStructure: { select: { id: true, name: true, durationType: true } },
+                },
+              },
               items: true,
               payments: {
                 orderBy: { paidAt: 'desc' },
@@ -137,6 +205,7 @@ export class BillingService {
             where: { tenantId },
             select: {
               currency: true,
+              timezone: true,
               libraryDisplayName: true,
               logoUrl: true,
               signatureUrl: true,
@@ -157,79 +226,86 @@ export class BillingService {
           loadActiveSeatNumbersByStudent(tx, tenantId),
         ]);
 
-        const now = new Date();
-        const enriched = invoices
-          .map((inv) => {
-            const totalAmount = Number(inv.totalAmount);
-            const paidAmount = Number(inv.paidAmount);
-            const balanceDue = Math.max(0, totalAmount - paidAmount);
-            const isPastDue =
-              balanceDue > 0 &&
-              (inv.status === 'UNPAID' || inv.status === 'PARTIAL') &&
-              inv.dueDate < now;
-            const effectiveStatus = isPastDue ? 'OVERDUE' : inv.status;
+        const todayIso = formatLocalTodayIso(setting?.timezone);
+        const enrichedAll = invoices.map((inv) => {
+          const totalAmount = Number(inv.totalAmount);
+          const paidAmount = Number(inv.paidAmount);
+          const balanceDue = Math.max(0, Math.round((totalAmount - paidAmount) * 100) / 100);
+          const dueDateIso = formatDateOnly(inv.dueDate);
+          const isPastDue =
+            balanceDue > 0 &&
+            (inv.status === 'UNPAID' || inv.status === 'PARTIAL') &&
+            dueDateIso < todayIso;
+          const effectiveStatus = isPastDue ? 'OVERDUE' : inv.status;
+          const periodMeta = extractBillingPeriodMetadata(inv as any);
 
-            return {
-              id: inv.id,
-              invoiceNumber: inv.invoiceNumber,
-              studentId: inv.studentId,
-              student: {
-                ...inv.student,
-                seatNumber: seatByStudent.get(inv.studentId) ?? null,
-              },
-              admissionId: inv.admissionId,
-              issueDate: inv.issueDate,
-              dueDate: inv.dueDate,
-              subtotal: Number(inv.subtotal),
-              discountTotal: Number(inv.discountTotal),
-              lateFeeTotal: Number(inv.lateFeeTotal),
-              extraCharges: Number(inv.extraCharges),
-              totalAmount,
-              paidAmount,
-              balanceDue,
-              status: effectiveStatus,
-              notes: inv.notes,
-              items: inv.items.map((item) => ({
-                id: item.id,
-                description: item.description,
-                quantity: item.quantity,
-                unitPrice: Number(item.unitPrice),
-                totalPrice: Number(item.totalPrice),
-              })),
-              payments: inv.payments.map((p) => ({
-                id: p.id,
-                amount: Number(p.amount),
-                method: p.method,
-                status: p.status,
-                referenceNo: p.referenceNo,
-                paidAt: p.paidAt,
-                receipt: p.receipt ?? null,
-              })),
-            };
-          })
-          .filter((inv) => {
-            if (query.status && inv.status !== query.status) return false;
-            if (query.studentId && inv.studentId !== query.studentId) return false;
-            if (query.search) {
-              const q = query.search.toLowerCase();
-              const hit =
-                inv.invoiceNumber.toLowerCase().includes(q) ||
-                inv.student.fullName.toLowerCase().includes(q) ||
-                inv.student.mobile.toLowerCase().includes(q);
-              if (!hit) return false;
-            }
-            return true;
-          });
+          return {
+            id: inv.id,
+            invoiceNumber: inv.invoiceNumber,
+            studentId: inv.studentId,
+            student: {
+              ...inv.student,
+              seatNumber: seatByStudent.get(inv.studentId) ?? null,
+            },
+            admissionId: inv.admissionId,
+            admissionNo: periodMeta.admissionNo,
+            membershipPlan: periodMeta.membershipPlan,
+            billingPeriodStart: periodMeta.billingPeriodStart,
+            billingPeriodEnd: periodMeta.billingPeriodEnd,
+            issueDate: inv.issueDate,
+            dueDate: inv.dueDate,
+            subtotal: Number(inv.subtotal),
+            discountTotal: Number(inv.discountTotal),
+            lateFeeTotal: Number(inv.lateFeeTotal),
+            extraCharges: Number(inv.extraCharges),
+            totalAmount,
+            paidAmount,
+            balanceDue,
+            status: effectiveStatus,
+            notes: inv.notes,
+            items: inv.items.map((item) => ({
+              id: item.id,
+              description: item.description,
+              quantity: item.quantity,
+              unitPrice: Number(item.unitPrice),
+              totalPrice: Number(item.totalPrice),
+            })),
+            payments: inv.payments.map((p) => ({
+              id: p.id,
+              amount: Number(p.amount),
+              method: p.method,
+              status: p.status,
+              referenceNo: p.referenceNo,
+              paidAt: p.paidAt,
+              receipt: p.receipt ?? null,
+            })),
+          };
+        });
 
-        const totalBilled = enriched
-          .filter((i) => i.status !== 'VOID')
-          .reduce((acc, i) => acc + i.totalAmount, 0);
-        const totalCollected = enriched
-          .filter((i) => i.status !== 'VOID')
-          .reduce((acc, i) => acc + i.paidAmount, 0);
-        const totalOutstanding = enriched
-          .filter((i) => i.status !== 'VOID')
-          .reduce((acc, i) => acc + i.balanceDue, 0);
+        const enriched = enrichedAll.filter((inv) => {
+          if (query.status && inv.status !== query.status) return false;
+          if (query.studentId && inv.studentId !== query.studentId) return false;
+          if (query.search) {
+            const q = query.search.toLowerCase();
+            const hit =
+              inv.invoiceNumber.toLowerCase().includes(q) ||
+              inv.student.fullName.toLowerCase().includes(q) ||
+              inv.student.mobile.toLowerCase().includes(q);
+            if (!hit) return false;
+          }
+          return true;
+        });
+
+        const summarySource = query.studentId
+          ? enrichedAll.filter((i) => i.studentId === query.studentId && i.status !== 'VOID')
+          : enrichedAll.filter((i) => i.status !== 'VOID');
+
+        const totalBilled =
+          Math.round(summarySource.reduce((acc, i) => acc + i.totalAmount, 0) * 100) / 100;
+        const totalCollected =
+          Math.round(summarySource.reduce((acc, i) => acc + i.paidAmount, 0) * 100) / 100;
+        const totalOutstanding =
+          Math.round(summarySource.reduce((acc, i) => acc + i.balanceDue, 0) * 100) / 100;
 
         return {
           invoices: enriched,
@@ -479,7 +555,10 @@ export class BillingService {
           },
         });
 
-        const nextPaidAmount = Math.min(totalAmount, alreadyPaid + input.amount);
+        const nextPaidAmount = Math.min(
+          totalAmount,
+          Math.round((alreadyPaid + input.amount) * 100) / 100,
+        );
         const nextStatus = nextPaidAmount >= totalAmount ? 'PAID' : 'PARTIAL';
 
         const updatedInvoice = await tx.invoice.update({
@@ -531,6 +610,14 @@ export class BillingService {
             where: { id: invoiceId, tenantId },
             include: {
               student: true,
+              admission: {
+                select: {
+                  admissionNo: true,
+                  startDate: true,
+                  endDate: true,
+                  feeStructure: { select: { name: true } },
+                },
+              },
               items: true,
             },
           }),
@@ -542,6 +629,7 @@ export class BillingService {
           throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Invoice not found');
         }
 
+        const invMeta = extractBillingPeriodMetadata(invoice as any);
         const buffer = generateBrandedDocumentPdfBuffer({
           title: 'TAX / FEE INVOICE',
           libraryName: setting?.libraryDisplayName ?? tenant?.name ?? 'LibraryPilot',
@@ -554,6 +642,11 @@ export class BillingService {
           documentNumber: invoice.invoiceNumber,
           issueDate: formatDateOnly(invoice.issueDate),
           dueDate: formatDateOnly(invoice.dueDate),
+          membershipPlan: invMeta.membershipPlan,
+          billingPeriod:
+            invMeta.billingPeriodStart && invMeta.billingPeriodEnd
+              ? `${invMeta.billingPeriodStart} to ${invMeta.billingPeriodEnd}`
+              : null,
           studentName: invoice.student.fullName,
           studentMobile: invoice.student.mobile,
           currency: setting?.currency ?? 'INR',
@@ -591,7 +684,19 @@ export class BillingService {
               payment: {
                 include: {
                   student: true,
-                  invoice: { include: { items: true } },
+                  invoice: {
+                    include: {
+                      items: true,
+                      admission: {
+                        select: {
+                          admissionNo: true,
+                          startDate: true,
+                          endDate: true,
+                          feeStructure: { select: { name: true } },
+                        },
+                      },
+                    },
+                  },
                 },
               },
             },
@@ -605,6 +710,7 @@ export class BillingService {
         }
 
         const inv = receipt.payment.invoice;
+        const rcpMeta = extractBillingPeriodMetadata(inv as any);
         const buffer = generateBrandedDocumentPdfBuffer({
           title: 'PAYMENT RECEIPT',
           libraryName: setting?.libraryDisplayName ?? tenant?.name ?? 'LibraryPilot',
@@ -616,6 +722,12 @@ export class BillingService {
           receiptFooter: setting?.receiptFooter,
           documentNumber: `${receipt.receiptNumber} (Inv: ${inv.invoiceNumber})`,
           issueDate: formatDateOnly(receipt.issuedAt),
+          membershipPlan: rcpMeta.membershipPlan,
+          billingPeriod:
+            rcpMeta.billingPeriodStart && rcpMeta.billingPeriodEnd
+              ? `${rcpMeta.billingPeriodStart} to ${rcpMeta.billingPeriodEnd}`
+              : null,
+          paymentDate: formatDateOnly(receipt.payment.paidAt),
           studentName: receipt.payment.student.fullName,
           studentMobile: receipt.payment.student.mobile,
           currency: setting?.currency ?? 'INR',

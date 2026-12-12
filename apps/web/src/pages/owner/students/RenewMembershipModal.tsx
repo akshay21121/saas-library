@@ -801,6 +801,15 @@ export function RenewMembershipModal({
               </div>
               <div className="grid gap-x-4 gap-y-1 sm:grid-cols-2 text-slate-700">
                 <div>
+                  Current Membership Period:{' '}
+                  <strong>
+                    {formatDisplayDate(preview.currentMembership.startDate)} –{' '}
+                    {formatDisplayDate(
+                      preview.currentMembership.endDate ?? (resolvedCurrentEndDate || null),
+                    )}
+                  </strong>
+                </div>
+                <div>
                   Current Membership Ends:{' '}
                   <strong>
                     {formatDisplayDate(
@@ -809,21 +818,51 @@ export function RenewMembershipModal({
                   </strong>
                 </div>
                 <div>
+                  Current Invoice Status:{' '}
+                  <strong>{getPaymentStatusLabel(preview.currentMembership.paymentStatus)}</strong>
+                </div>
+                <div>
+                  Current Pending Dues:{' '}
+                  <strong>
+                    {currency} {preview.feeBreakdown.existingPendingBalance.toLocaleString('en-IN')}
+                  </strong>
+                </div>
+                <div>
                   Renewal Plan:{' '}
                   <strong>{preview.selectedFeeStructure?.name || selectedDurationLabel}</strong>
                 </div>
                 <div>
-                  New Membership Starts:{' '}
+                  New Renewal Start Date:{' '}
                   <strong>{formatDisplayDate(preview.proposedPeriod.newStartDate)}</strong>
                 </div>
                 <div>
-                  New Membership Ends:{' '}
+                  New Renewal End Date:{' '}
                   <strong>{formatDisplayDate(preview.proposedPeriod.newEndDate)}</strong>
                 </div>
-                <div className="sm:col-span-2">
-                  Renewal Fee:{' '}
+                <div>
+                  New Renewal Fee:{' '}
                   <strong>
-                    {currency} {preview.feeBreakdown.newRenewalAmount.toLocaleString('en-IN')}
+                    {currency} {preview.feeBreakdown.renewalFee.toLocaleString('en-IN')}
+                  </strong>
+                </div>
+                <div>
+                  New Invoice Amount:{' '}
+                  <strong>
+                    {currency}{' '}
+                    {(generateInvoice
+                      ? preview.feeBreakdown.newRenewalAmount
+                      : 0
+                    ).toLocaleString('en-IN')}
+                  </strong>
+                </div>
+                <div>
+                  Total Outstanding After Renewal:{' '}
+                  <strong>
+                    {currency}{' '}
+                    {(generateInvoice
+                      ? preview.feeBreakdown.totalOutstandingAfterRenewal
+                      : preview.feeBreakdown.existingPendingBalance
+                    ).toLocaleString('en-IN')}
                   </strong>
                 </div>
               </div>

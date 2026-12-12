@@ -129,7 +129,21 @@ export class OwnerService {
           throw new AppError(404, ERROR_CODES.TENANT_NOT_FOUND, 'Library not found');
         }
 
-        // Invoice / Payment Status breakdown
+        // Invoice / Payment Status breakdown (compare due dates against library local date so due-today invoices aren't prematurely OVERDUE)
+        const todayLocalIso = (() => {
+          const tz = librarySetting?.timezone?.trim() || 'Asia/Kolkata';
+          try {
+            return new Intl.DateTimeFormat('en-CA', {
+              timeZone: tz,
+              year: 'numeric',
+              month: '2-digit',
+              day: '2-digit',
+            }).format(now);
+          } catch {
+            return now.toISOString().slice(0, 10);
+          }
+        })();
+
         let pendingAmount = 0;
         let pendingInvoicesCount = 0;
         let paidCount = 0;
@@ -142,12 +156,15 @@ export class OwnerService {
         for (const inv of allInvoices) {
           const total = Number(inv.totalAmount);
           const paid = Number(inv.paidAmount);
-          const balance = Math.max(0, total - paid);
+          const balance = Math.max(0, Math.round((total - paid) * 100) / 100);
           const rawStatus = inv.status;
           const isPaid = rawStatus === 'PAID' || (rawStatus === undefined && balance <= 0);
+          const dueIso =
+            inv.dueDate !== undefined && inv.dueDate !== null
+              ? new Date(inv.dueDate).toISOString().slice(0, 10)
+              : null;
           const isOverdue =
-            rawStatus === 'OVERDUE' ||
-            (!isPaid && inv.dueDate !== undefined && inv.dueDate !== null && new Date(inv.dueDate) < now);
+            rawStatus === 'OVERDUE' || (!isPaid && dueIso !== null && dueIso < todayLocalIso);
 
           if (isPaid) {
             paidCount += 1;

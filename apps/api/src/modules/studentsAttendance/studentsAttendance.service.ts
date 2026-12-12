@@ -231,11 +231,23 @@ export class StudentsAttendanceService {
               orderBy: { issueDate: 'desc' },
               select: {
                 id: true,
+                admissionId: true,
                 invoiceNumber: true,
                 totalAmount: true,
                 paidAmount: true,
                 status: true,
+                issueDate: true,
                 dueDate: true,
+                notes: true,
+                admission: {
+                  select: {
+                    admissionNo: true,
+                    startDate: true,
+                    endDate: true,
+                    feeStructure: { select: { name: true } },
+                  },
+                },
+                items: { select: { description: true } },
               },
             }),
             tx.payment.findMany({
@@ -279,11 +291,31 @@ export class StudentsAttendanceService {
           bookings,
           attendanceRecords,
           attendanceSummary,
-          invoices: invoices.map((i) => ({
-            ...i,
-            totalAmount: Number(i.totalAmount),
-            paidAmount: Number(i.paidAmount),
-          })),
+          invoices: invoices.map((i: any) => {
+            const totalAmount = Number(i.totalAmount);
+            const paidAmount = Number(i.paidAmount);
+            const balanceDue = Math.max(0, Math.round((totalAmount - paidAmount) * 100) / 100);
+            const admStart = i.admission?.startDate
+              ? new Date(i.admission.startDate).toISOString().slice(0, 10)
+              : null;
+            const admEnd = i.admission?.endDate
+              ? new Date(i.admission.endDate).toISOString().slice(0, 10)
+              : null;
+            return {
+              id: i.id,
+              admissionId: i.admissionId ?? null,
+              invoiceNumber: i.invoiceNumber,
+              totalAmount,
+              paidAmount,
+              balanceDue,
+              status: i.status,
+              issueDate: i.issueDate ?? null,
+              dueDate: i.dueDate,
+              membershipPlan: i.admission?.feeStructure?.name ?? null,
+              billingPeriodStart: admStart,
+              billingPeriodEnd: admEnd,
+            };
+          }),
           payments: payments.map((p) => ({
             ...p,
             amount: Number(p.amount),
