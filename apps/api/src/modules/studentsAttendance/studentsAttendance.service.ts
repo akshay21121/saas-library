@@ -313,6 +313,7 @@ export class StudentsAttendanceService {
             idProofType: input.idProofType?.trim() || null,
             idProofNumber: input.idProofNumber?.trim() || null,
             examPreparing: input.examPreparing?.trim() || null,
+            whatsappOptIn: input.whatsappOptIn ?? true,
             isActive: input.isActive,
             joinedAt,
           },
@@ -389,6 +390,7 @@ export class StudentsAttendanceService {
             ...(input.examPreparing !== undefined
               ? { examPreparing: input.examPreparing?.trim() || null }
               : {}),
+            ...(input.whatsappOptIn !== undefined ? { whatsappOptIn: input.whatsappOptIn } : {}),
             ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
           },
         });

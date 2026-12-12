@@ -88,6 +88,8 @@ function createInMemoryAdminPrisma() {
             .filter((s) => s.tenantId === t.id)
             .map((s) => ({ ...s, plan: plans.get(s.planId) })),
           emailLogs: [...emailLogs.values()].filter((e) => e.tenantId === t.id),
+          librarySetting:
+            [...librarySettings.values()].find((ls) => ls.tenantId === t.id) ?? null,
         }));
       },
       create: async ({ data }: any) => {
@@ -220,12 +222,28 @@ function createInMemoryAdminPrisma() {
       },
     },
     librarySetting: {
+      findFirst: async ({ where }: any) =>
+        [...librarySettings.values()].find((ls) => ls.tenantId === where.tenantId) ?? null,
       create: async ({ data }: any) => {
         const record = { id: randomUUID(), ...data };
         librarySettings.set(record.id, record);
         return record;
       },
-      updateMany: async () => ({ count: 1 }),
+      update: async ({ where, data }: any) => {
+        const current = [...librarySettings.values()].find((ls) => ls.tenantId === where.tenantId);
+        const updated = { ...current, ...data };
+        librarySettings.set(updated.id, updated);
+        return updated;
+      },
+      updateMany: async ({ where, data }: any = {}) => {
+        let count = 0;
+        for (const [id, ls] of librarySettings.entries()) {
+          if (where?.tenantId && ls.tenantId !== where.tenantId) continue;
+          librarySettings.set(id, { ...ls, ...data });
+          count++;
+        }
+        return { count };
+      },
     },
     branch: {
       create: async ({ data }: any) => {

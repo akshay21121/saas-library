@@ -7,6 +7,7 @@ import { loadEnv } from '../config/env.js';
 import { hashPassword } from '../modules/auth/password.js';
 import { signAccessToken } from '../modules/auth/tokens.js';
 import type { WhatsappTransport } from '../modules/whatsapp/whatsapp.service.js';
+import { WhatsappReminderScheduler } from '../modules/whatsapp/whatsappScheduler.service.js';
 
 const testEnv = loadEnv({
   NODE_ENV: 'test',
@@ -38,6 +39,10 @@ function createInMemoryBillingPrisma() {
     $executeRawUnsafe: async () => 0,
     tenant: {
       findUnique: async ({ where }: any) => tenants.get(where.id) ?? null,
+      findMany: async ({ where }: any = {}) =>
+        [...tenants.values()].filter((t) =>
+          where?.status?.in ? where.status.in.includes(t.status) : true,
+        ),
     },
     user: {
       findUnique: async ({ where, include }: any) => {
@@ -76,6 +81,15 @@ function createInMemoryBillingPrisma() {
     librarySetting: {
       findFirst: async ({ where }: any) =>
         [...librarySettings.values()].find((s) => s.tenantId === where.tenantId) ?? null,
+      findMany: async ({ where }: any = {}) =>
+        [...librarySettings.values()].filter((s) =>
+          where?.tenantId?.in ? where.tenantId.in.includes(s.tenantId) : true,
+        ),
+      create: async ({ data }: any) => {
+        const record = { id: randomUUID(), createdAt: new Date(), updatedAt: new Date(), ...data };
+        librarySettings.set(record.id, record);
+        return record;
+      },
       update: async ({ where, data }: any) => {
         const current = [...librarySettings.values()].find((s) => s.tenantId === where.tenantId);
         const updated = { ...current, ...data, updatedAt: new Date() };
@@ -444,11 +458,142 @@ describe('Phase 10 Billing, Receipts PDF, Expenses & Meta WhatsApp Cloud API', (
     expect(expList.body.summary.netSurplus).toBe(650);
   });
 
-  it('dispatches WhatsApp reminders idempotently and verifies Meta webhook HMAC signature', async () => {
-    await request(app)
+    it('enforces Manual Mode rules, blocks owner privilege escalation, and never sends Cloud API messages automatically in Manual Mode', async () => {
+    // Owner can save their own manual WhatsApp number
+    const saveManual = await request(app)
       .patch('/api/v1/owner/whatsapp/config')
       .set('Authorization', `Bearer ${ownerToken}`)
-      .send({ whatsappEnabled: true, whatsappPhoneId: '1122334455' });
+      .send({ whatsappManualNumber: '+91 9876500001' });
+    expect(saveManual.status).toBe(200);
+    expect(saveManual.body.config.whatsappReminderMode).toBe('MANUAL');
+    expect(saveManual.body.config.whatsappManualNumber).toBe('+91 9876500001');
+
+    // Server-side RBAC: Owner cannot switch mode, change schedule, or enable Cloud API directly
+    const escalateRes = await request(app)
+      .patch('/api/v1/owner/whatsapp/config')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ whatsappReminderMode: 'AUTOMATIC', whatsappManualNumber: '9876500001' });
+    expect(escalateRes.status).toBe(403);
+
+    const adminEndpointBlocked = await request(app)
+      .patch(`/api/v1/admin/libraries/${tenantId}/whatsapp`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ whatsappReminderMode: 'AUTOMATIC', whatsappEnabled: true });
+    expect(adminEndpointBlocked.status).toBe(403);
+
+    // Automated Cloud API send must fail cleanly in Manual Mode
+    const manualAutoSend = await request(app)
+      .post('/api/v1/owner/whatsapp/send-reminder')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ studentId });
+    expect(manualAutoSend.status).toBe(400);
+    expect(waTransport.sendTemplateMessage).not.toHaveBeenCalled();
+
+    // Invoices API exposes manual mode without Cloud secrets
+    const invOverview = await request(app)
+      .get('/api/v1/owner/invoices')
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(invOverview.status).toBe(200);
+    expect(invOverview.body.whatsapp.whatsappReminderMode).toBe('MANUAL');
+    expect(invOverview.body.whatsapp.whatsappManualNumber).toBe('+91 9876500001');
+  });
+
+  it('runs Automatic Reminder Scheduler for unpaid opted-in dues, avoids duplicates, and stops after payment', async () => {
+    const optedOutStudentId = randomUUID();
+    db.students.set(optedOutStudentId, {
+      id: optedOutStudentId,
+      tenantId,
+      fullName: 'Opted Out Student',
+      mobile: '9876543299',
+      whatsappOptIn: false,
+      isActive: true,
+    });
+
+    // Super Admin configures Automatic Mode & timings (3 days before, on due date enabled, 5 days after disabled)
+    const cfgRes = await request(app)
+      .patch(`/api/v1/admin/libraries/${tenantId}/whatsapp`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        whatsappReminderMode: 'AUTOMATIC',
+        whatsappEnabled: true,
+        whatsappPhoneId: '9988776655',
+        whatsappTemplateName: 'fee_due_reminder',
+        whatsappSchedule: {
+          beforeDueEnabled: true,
+          beforeDueDays: 3,
+          onDueEnabled: true,
+          afterDueEnabled: false,
+          afterDueDays: 5,
+        },
+      });
+    expect(cfgRes.status).toBe(200);
+    expect(cfgRes.body.whatsappConfig.whatsappReminderMode).toBe('AUTOMATIC');
+
+    // Create invoices due on 2026-12-15 for both opted-in and opted-out students
+    const dueInv1 = await request(app)
+      .post('/api/v1/owner/invoices')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        studentId,
+        dueDate: '2026-12-15',
+        items: [{ description: 'Desk Fee', quantity: 1, unitPrice: 1200 }],
+      });
+    expect(dueInv1.status).toBe(201);
+    const invoice1Id = dueInv1.body.invoice.id as string;
+
+    const dueInv2 = await request(app)
+      .post('/api/v1/owner/invoices')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        studentId: optedOutStudentId,
+        dueDate: '2026-12-15',
+        items: [{ description: 'Desk Fee', quantity: 1, unitPrice: 1200 }],
+      });
+    expect(dueInv2.status).toBe(201);
+
+    const scheduler = new WhatsappReminderScheduler(testEnv, db.prisma, waTransport);
+
+    // Day = 2026-12-12 (exactly 3 days before 2026-12-15)
+    const run1 = await scheduler.runOnce(new Date('2026-12-12T09:00:00.000Z'));
+    expect(run1.sentCount).toBe(1);
+    expect(run1.skippedOptOutCount).toBe(1);
+
+    // Running again for the same date/event deduplicates and does not call transport twice
+    const run1Dup = await scheduler.runOnce(new Date('2026-12-12T15:00:00.000Z'));
+    expect(run1Dup.sentCount).toBe(0);
+    expect(run1Dup.deduplicatedCount).toBe(1);
+    expect(waTransport.sendTemplateMessage).toHaveBeenCalledTimes(1);
+
+    // Confirm full payment on invoice 1 -> future scheduled reminders on due date must stop!
+    const payFull = await request(app)
+      .post('/api/v1/owner/payments')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ invoiceId: invoice1Id, amount: 1200, method: 'UPI' });
+    expect(payFull.status).toBe(201);
+    expect(payFull.body.invoice.status).toBe('PAID');
+
+    const runOnDue = await scheduler.runOnce(new Date('2026-12-15T09:00:00.000Z'));
+    expect(runOnDue.sentCount).toBe(0);
+    expect(waTransport.sendTemplateMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('dispatches WhatsApp reminders idempotently and verifies Meta webhook HMAC signature', async () => {
+    // Super Admin enables Automatic Mode + Cloud API for the library
+    await request(app)
+      .patch(`/api/v1/admin/libraries/${tenantId}/whatsapp`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        whatsappReminderMode: 'AUTOMATIC',
+        whatsappEnabled: true,
+        whatsappPhoneId: '1122334455',
+      });
+
+    // Owner cannot overwrite Automatic config in Automatic Mode
+    const ownerEditBlocked = await request(app)
+      .patch('/api/v1/owner/whatsapp/config')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ whatsappManualNumber: '+91 9000000000' });
+    expect(ownerEditBlocked.status).toBe(403);
 
     const r1 = await request(app)
       .post('/api/v1/owner/whatsapp/send-reminder')

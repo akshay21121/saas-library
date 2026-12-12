@@ -1,8 +1,11 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
+  DEFAULT_WHATSAPP_REMINDER_SCHEDULE,
   createLibrarySchema,
   MAIN_SAAS_DOMAIN,
   type CreateLibraryInput,
+  type WhatsappReminderModeValue,
+  type WhatsappReminderSchedule,
 } from '@librarypilot/shared';
 import { AlertTriangle, CheckCircle2, Loader2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -17,6 +20,7 @@ import {
   type EmailDeliveryDto,
   type SubscriptionPlanDto,
 } from '@/lib/adminApi';
+import { AdminWhatsappConfigFields } from './AdminWhatsappConfigFields';
 
 interface CreateLibraryModalProps {
   plans: SubscriptionPlanDto[];
@@ -69,11 +73,22 @@ export function CreateLibraryModal({
       status: 'TRIAL',
       trialDays: 14,
       registrationDate: todayIso,
+      whatsappReminderMode: 'MANUAL',
+      whatsappEnabled: false,
+      whatsappPhoneId: '',
+      whatsappTemplateName: 'fee_due_reminder',
+      whatsappSchedule: { ...DEFAULT_WHATSAPP_REMINDER_SCHEDULE },
     },
   });
 
   const libraryName = form.watch('libraryName');
   const subdomainSlug = form.watch('subdomainSlug');
+  const waMode = (form.watch('whatsappReminderMode') ?? 'MANUAL') as WhatsappReminderModeValue;
+  const waEnabled = form.watch('whatsappEnabled') ?? false;
+  const waPhoneId = form.watch('whatsappPhoneId') ?? '';
+  const waTemplateName = form.watch('whatsappTemplateName') ?? 'fee_due_reminder';
+  const waSchedule = (form.watch('whatsappSchedule') ??
+    DEFAULT_WHATSAPP_REMINDER_SCHEDULE) as WhatsappReminderSchedule;
 
   useEffect(() => {
     if (!slugEditedManually) {
@@ -296,6 +311,22 @@ export function CreateLibraryModal({
                 </p>
               )}
             </div>
+
+            <AdminWhatsappConfigFields
+              idPrefix="create"
+              mode={waMode}
+              onModeChange={(nextMode) => form.setValue('whatsappReminderMode', nextMode)}
+              whatsappEnabled={waEnabled}
+              onWhatsappEnabledChange={(next) => form.setValue('whatsappEnabled', next)}
+              whatsappPhoneId={waPhoneId}
+              onWhatsappPhoneIdChange={(next) => form.setValue('whatsappPhoneId', next)}
+              whatsappTemplateName={waTemplateName}
+              onWhatsappTemplateNameChange={(next) =>
+                form.setValue('whatsappTemplateName', next)
+              }
+              schedule={waSchedule}
+              onScheduleChange={(next) => form.setValue('whatsappSchedule', next)}
+            />
           </div>
           </div>
 

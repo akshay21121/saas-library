@@ -1,0 +1,178 @@
+import type {
+  WhatsappReminderModeValue,
+  WhatsappReminderSchedule,
+} from '@librarypilot/shared';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+
+interface AdminWhatsappConfigFieldsProps {
+  idPrefix: string;
+  mode: WhatsappReminderModeValue;
+  onModeChange: (mode: WhatsappReminderModeValue) => void;
+  whatsappEnabled: boolean;
+  onWhatsappEnabledChange: (enabled: boolean) => void;
+  whatsappPhoneId: string;
+  onWhatsappPhoneIdChange: (phoneId: string) => void;
+  whatsappTemplateName: string;
+  onWhatsappTemplateNameChange: (templateName: string) => void;
+  schedule: WhatsappReminderSchedule;
+  onScheduleChange: (next: WhatsappReminderSchedule) => void;
+}
+
+export function AdminWhatsappConfigFields({
+  idPrefix,
+  mode,
+  onModeChange,
+  whatsappEnabled,
+  onWhatsappEnabledChange,
+  whatsappPhoneId,
+  onWhatsappPhoneIdChange,
+  whatsappTemplateName,
+  onWhatsappTemplateNameChange,
+  schedule,
+  onScheduleChange,
+}: AdminWhatsappConfigFieldsProps) {
+  return (
+    <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/70 p-4 sm:col-span-2">
+      <div className="space-y-1.5">
+        <Label htmlFor={`${idPrefix}-whatsappReminderMode`}>WhatsApp Fee Reminder Mode *</Label>
+        <select
+          id={`${idPrefix}-whatsappReminderMode`}
+          className="flex h-9 w-full rounded-md border border-input bg-white px-3 py-1 text-sm shadow-sm"
+          value={mode}
+          onChange={(e) => onModeChange(e.target.value as WhatsappReminderModeValue)}
+        >
+          <option value="MANUAL">Manual WhatsApp Reminder</option>
+          <option value="AUTOMATIC">Automatic WhatsApp Reminder</option>
+        </select>
+        <p className="text-[11px] text-muted-foreground">
+          {mode === 'MANUAL'
+            ? 'Library Owner adds their own WhatsApp mobile number and opens pre-filled fee reminder messages manually. No Cloud API credentials required.'
+            : 'Backend sends scheduled fee reminders automatically via Meta WhatsApp Cloud API according to the timings below.'}
+        </p>
+      </div>
+
+      {mode === 'AUTOMATIC' && (
+        <div className="space-y-3 border-t border-slate-200 pt-3">
+          <label className="flex items-center gap-2 text-xs font-medium text-slate-800">
+            <input
+              type="checkbox"
+              checked={whatsappEnabled}
+              onChange={(e) => onWhatsappEnabledChange(e.target.checked)}
+            />
+            Enable Automated Meta Cloud API Dispatch
+          </label>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <Label htmlFor={`${idPrefix}-whatsappPhoneId`} className="text-xs">
+                Meta Phone Number ID
+              </Label>
+              <Input
+                id={`${idPrefix}-whatsappPhoneId`}
+                placeholder="e.g. 102938475610"
+                className="bg-white"
+                value={whatsappPhoneId}
+                onChange={(e) => onWhatsappPhoneIdChange(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor={`${idPrefix}-whatsappTemplateName`} className="text-xs">
+                Approved WhatsApp Template
+              </Label>
+              <Input
+                id={`${idPrefix}-whatsappTemplateName`}
+                placeholder="fee_due_reminder"
+                className="bg-white"
+                value={whatsappTemplateName}
+                onChange={(e) => onWhatsappTemplateNameChange(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="space-y-2 rounded-md border bg-white p-3">
+            <div className="text-xs font-semibold text-slate-800">
+              Automatic Reminder Schedule (Super Admin Controlled)
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={schedule.beforeDueEnabled}
+                  onChange={(e) =>
+                    onScheduleChange({ ...schedule, beforeDueEnabled: e.target.checked })
+                  }
+                />
+                <span>First Reminder (Before Due Date)</span>
+              </label>
+              <div className="flex items-center gap-1.5">
+                <Input
+                  type="number"
+                  aria-label="Days before due date"
+                  min={1}
+                  max={30}
+                  className="h-7 w-16 text-xs"
+                  disabled={!schedule.beforeDueEnabled}
+                  value={schedule.beforeDueDays}
+                  onChange={(e) =>
+                    onScheduleChange({
+                      ...schedule,
+                      beforeDueDays: Math.min(30, Math.max(1, Number(e.target.value) || 1)),
+                    })
+                  }
+                />
+                <span className="text-muted-foreground">days before</span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={schedule.onDueEnabled}
+                  onChange={(e) =>
+                    onScheduleChange({ ...schedule, onDueEnabled: e.target.checked })
+                  }
+                />
+                <span>Second Reminder (On Due Date)</span>
+              </label>
+              <span className="text-muted-foreground">Sent on due date</span>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={schedule.afterDueEnabled}
+                  onChange={(e) =>
+                    onScheduleChange({ ...schedule, afterDueEnabled: e.target.checked })
+                  }
+                />
+                <span>Third Reminder (After Due Date)</span>
+              </label>
+              <div className="flex items-center gap-1.5">
+                <Input
+                  type="number"
+                  aria-label="Days after due date"
+                  min={1}
+                  max={30}
+                  className="h-7 w-16 text-xs"
+                  disabled={!schedule.afterDueEnabled}
+                  value={schedule.afterDueDays}
+                  onChange={(e) =>
+                    onScheduleChange({
+                      ...schedule,
+                      afterDueDays: Math.min(30, Math.max(1, Number(e.target.value) || 1)),
+                    })
+                  }
+                />
+                <span className="text-muted-foreground">days after</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

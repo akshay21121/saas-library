@@ -1,8 +1,11 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import {
+  DEFAULT_WHATSAPP_REMINDER_SCHEDULE,
   ERROR_CODES,
   isReservedSubdomainSlug,
   subdomainSlugSchema,
+  whatsappReminderScheduleSchema,
+  type AdminUpdateLibraryWhatsappInput,
   type CreateLibraryInput,
   type ListLibrariesQuery,
   type UpdateLibraryInput,
@@ -162,40 +165,67 @@ export class AdminService {
                 createdAt: true,
               },
             },
+            librarySetting: {
+              select: {
+                whatsappReminderMode: true,
+                whatsappManualNumber: true,
+                whatsappEnabled: true,
+                whatsappPhoneId: true,
+                whatsappTemplateName: true,
+                whatsappSchedule: true,
+              },
+            },
           },
         }),
         tx.tenant.count({ where }),
       ]);
 
       return {
-        items: items.map((t) => ({
-          id: t.id,
-          name: t.name,
-          subdomainSlug: t.subdomainSlug,
-          domainHostname: t.tenantDomains[0]?.hostname ?? `${t.subdomainSlug}.${this.env.MAIN_SAAS_DOMAIN}`,
-          ownerName: t.ownerName,
-          ownerEmail: t.ownerEmail,
-          ownerMobile: t.ownerMobile,
-          address: t.address,
-          country: t.country,
-          state: t.state,
-          city: t.city,
-          postalCode: t.postalCode,
-          status: t.status,
-          registrationDate: t.registrationDate,
-          ownerActivated: t.users[0]?.isActive ?? false,
-          subscription: t.subscriptions[0]
-            ? {
-                id: t.subscriptions[0].id,
-                status: t.subscriptions[0].status,
-                trialDays: t.subscriptions[0].trialDays,
-                trialEndsAt: t.subscriptions[0].trialEndsAt,
-                planId: t.subscriptions[0].planId,
-                planName: t.subscriptions[0].plan?.name ?? 'Custom',
-              }
-            : null,
-          latestEmailLog: t.emailLogs[0] ?? null,
-        })),
+        items: items.map((t) => {
+          const ls = t.librarySetting;
+          const scheduleParsed = whatsappReminderScheduleSchema.safeParse(
+            ls?.whatsappSchedule ?? {},
+          );
+          return {
+            id: t.id,
+            name: t.name,
+            subdomainSlug: t.subdomainSlug,
+            domainHostname:
+              t.tenantDomains[0]?.hostname ?? `${t.subdomainSlug}.${this.env.MAIN_SAAS_DOMAIN}`,
+            ownerName: t.ownerName,
+            ownerEmail: t.ownerEmail,
+            ownerMobile: t.ownerMobile,
+            address: t.address,
+            country: t.country,
+            state: t.state,
+            city: t.city,
+            postalCode: t.postalCode,
+            status: t.status,
+            registrationDate: t.registrationDate,
+            ownerActivated: t.users[0]?.isActive ?? false,
+            subscription: t.subscriptions[0]
+              ? {
+                  id: t.subscriptions[0].id,
+                  status: t.subscriptions[0].status,
+                  trialDays: t.subscriptions[0].trialDays,
+                  trialEndsAt: t.subscriptions[0].trialEndsAt,
+                  planId: t.subscriptions[0].planId,
+                  planName: t.subscriptions[0].plan?.name ?? 'Custom',
+                }
+              : null,
+            latestEmailLog: t.emailLogs[0] ?? null,
+            whatsappConfig: {
+              whatsappReminderMode: ls?.whatsappReminderMode ?? 'MANUAL',
+              whatsappManualNumber: ls?.whatsappManualNumber ?? '',
+              whatsappEnabled: ls?.whatsappEnabled ?? false,
+              whatsappPhoneId: ls?.whatsappPhoneId ?? '',
+              whatsappTemplateName: ls?.whatsappTemplateName ?? 'fee_due_reminder',
+              whatsappSchedule: scheduleParsed.success
+                ? scheduleParsed.data
+                : { ...DEFAULT_WHATSAPP_REMINDER_SCHEDULE },
+            },
+          };
+        }),
         total,
         page: query.page,
         limit: query.limit,
@@ -331,6 +361,17 @@ export class AdminService {
           address: input.address || null,
           contactNumber: input.ownerMobile,
           email: input.ownerEmail.toLowerCase(),
+          whatsappReminderMode: input.whatsappReminderMode ?? 'MANUAL',
+          whatsappEnabled:
+            input.whatsappReminderMode === 'AUTOMATIC' ? (input.whatsappEnabled ?? false) : false,
+          whatsappPhoneId:
+            input.whatsappReminderMode === 'AUTOMATIC'
+              ? (input.whatsappPhoneId?.trim() || null)
+              : null,
+          whatsappTemplateName:
+            input.whatsappTemplateName?.trim() || 'fee_due_reminder',
+          whatsappSchedule: (input.whatsappSchedule ??
+            DEFAULT_WHATSAPP_REMINDER_SCHEDULE) as unknown as Prisma.InputJsonValue,
         },
       });
 
@@ -471,13 +512,37 @@ export class AdminService {
         },
       });
 
-      if (input.libraryName !== undefined || input.address !== undefined || input.ownerMobile !== undefined) {
+      if (
+        input.libraryName !== undefined ||
+        input.address !== undefined ||
+        input.ownerMobile !== undefined ||
+        input.whatsappReminderMode !== undefined ||
+        input.whatsappEnabled !== undefined ||
+        input.whatsappPhoneId !== undefined ||
+        input.whatsappTemplateName !== undefined ||
+        input.whatsappSchedule !== undefined
+      ) {
         await tx.librarySetting.updateMany({
           where: { tenantId },
           data: {
             ...(input.libraryName !== undefined ? { libraryDisplayName: input.libraryName } : {}),
             ...(input.address !== undefined ? { address: input.address || null } : {}),
             ...(input.ownerMobile !== undefined ? { contactNumber: input.ownerMobile } : {}),
+            ...(input.whatsappReminderMode !== undefined
+              ? { whatsappReminderMode: input.whatsappReminderMode }
+              : {}),
+            ...(input.whatsappEnabled !== undefined
+              ? { whatsappEnabled: input.whatsappEnabled }
+              : {}),
+            ...(input.whatsappPhoneId !== undefined
+              ? { whatsappPhoneId: input.whatsappPhoneId?.trim() || null }
+              : {}),
+            ...(input.whatsappTemplateName !== undefined
+              ? { whatsappTemplateName: input.whatsappTemplateName.trim() }
+              : {}),
+            ...(input.whatsappSchedule !== undefined
+              ? { whatsappSchedule: input.whatsappSchedule as unknown as Prisma.InputJsonValue }
+              : {}),
           },
         });
       }
@@ -524,6 +589,82 @@ export class AdminService {
       });
 
       return updated;
+    }, this.prisma);
+  }
+
+  async updateLibraryWhatsapp(
+    tenantId: string,
+    input: AdminUpdateLibraryWhatsappInput,
+    actorId: string,
+    meta: RequestMeta = {},
+  ) {
+    return withPlatformContext(async (tx) => {
+      const tenant = await tx.tenant.findUnique({ where: { id: tenantId } });
+      if (!tenant) {
+        throw new AppError(404, ERROR_CODES.TENANT_NOT_FOUND, 'Library not found');
+      }
+
+      const existingSetting = await tx.librarySetting.findFirst({ where: { tenantId } });
+      const currentScheduleParsed = whatsappReminderScheduleSchema.safeParse(
+        existingSetting?.whatsappSchedule ?? {},
+      );
+      const nextSchedule =
+        input.whatsappSchedule ??
+        (currentScheduleParsed.success
+          ? currentScheduleParsed.data
+          : { ...DEFAULT_WHATSAPP_REMINDER_SCHEDULE });
+
+      const nextData = {
+        whatsappReminderMode: input.whatsappReminderMode,
+        whatsappEnabled:
+          input.whatsappReminderMode === 'AUTOMATIC'
+            ? (input.whatsappEnabled ?? existingSetting?.whatsappEnabled ?? false)
+            : false,
+        whatsappPhoneId:
+          input.whatsappPhoneId !== undefined
+            ? (input.whatsappPhoneId?.trim() || null)
+            : (existingSetting?.whatsappPhoneId ?? null),
+        whatsappTemplateName:
+          input.whatsappTemplateName?.trim() ||
+          existingSetting?.whatsappTemplateName ||
+          'fee_due_reminder',
+        whatsappSchedule: nextSchedule as unknown as Prisma.InputJsonValue,
+      };
+
+      const setting = existingSetting
+        ? await tx.librarySetting.update({ where: { tenantId }, data: nextData })
+        : await tx.librarySetting.create({
+            data: {
+              tenantId,
+              libraryDisplayName: tenant.name,
+              ...nextData,
+            },
+          });
+
+      await tx.auditLog.create({
+        data: {
+          tenantId,
+          actorId,
+          actorRole: 'SUPREME_ADMIN',
+          action: 'ADMIN_WHATSAPP_CONFIG_UPDATED',
+          entityType: 'LibrarySetting',
+          entityId: setting.id,
+          ipAddress: meta.ipAddress?.slice(0, 64),
+          metadata: {
+            whatsappReminderMode: setting.whatsappReminderMode,
+            whatsappEnabled: setting.whatsappEnabled,
+          },
+        },
+      });
+
+      return {
+        whatsappReminderMode: setting.whatsappReminderMode,
+        whatsappManualNumber: setting.whatsappManualNumber ?? '',
+        whatsappEnabled: setting.whatsappEnabled,
+        whatsappPhoneId: setting.whatsappPhoneId ?? '',
+        whatsappTemplateName: setting.whatsappTemplateName ?? 'fee_due_reminder',
+        whatsappSchedule: nextSchedule,
+      };
     }, this.prisma);
   }
 

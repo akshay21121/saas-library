@@ -122,6 +122,11 @@ describe('Phase 4 Supreme Admin Dashboard UI', () => {
       target: { value: '9876543210' },
     });
 
+    const modeSelect = screen.getByLabelText(/WhatsApp Fee Reminder Mode/i);
+    expect(modeSelect).toHaveValue('MANUAL');
+    fireEvent.change(modeSelect, { target: { value: 'AUTOMATIC' } });
+    expect(screen.getByText(/Automatic Reminder Schedule/i)).toBeInTheDocument();
+
     fireEvent.click(screen.getByRole('button', { name: /create library & send invite/i }));
 
     await waitFor(() => {

@@ -71,8 +71,57 @@ export const listExpensesQuerySchema = z.object({
   category: z.string().trim().optional(),
 });
 
+export const WHATSAPP_REMINDER_MODES = ['MANUAL', 'AUTOMATIC'] as const;
+export type WhatsappReminderModeValue = (typeof WHATSAPP_REMINDER_MODES)[number];
+
+export const whatsappReminderScheduleSchema = z.object({
+  beforeDueEnabled: z.boolean().default(true),
+  beforeDueDays: z.coerce.number().int().min(1, 'Days before must be at least 1').max(30).default(3),
+  onDueEnabled: z.boolean().default(true),
+  afterDueEnabled: z.boolean().default(true),
+  afterDueDays: z.coerce.number().int().min(1, 'Days after must be at least 1').max(30).default(3),
+});
+
+export type WhatsappReminderSchedule = z.infer<typeof whatsappReminderScheduleSchema>;
+
+export const DEFAULT_WHATSAPP_REMINDER_SCHEDULE: WhatsappReminderSchedule = {
+  beforeDueEnabled: true,
+  beforeDueDays: 3,
+  onDueEnabled: true,
+  afterDueEnabled: true,
+  afterDueDays: 3,
+};
+
+export const adminUpdateLibraryWhatsappSchema = z.object({
+  whatsappReminderMode: z.enum(WHATSAPP_REMINDER_MODES),
+  whatsappEnabled: z.boolean().optional(),
+  whatsappPhoneId: z.string().trim().max(120).nullable().optional(),
+  whatsappTemplateName: z.string().trim().min(2).max(120).optional(),
+  whatsappSchedule: whatsappReminderScheduleSchema.optional(),
+});
+
+export const updateOwnerManualWhatsappSchema = z.object({
+  whatsappManualNumber: z
+    .string()
+    .trim()
+    .max(30)
+    .refine(
+      (val) => val === '' || /^\+?[0-9\s-]{7,20}$/.test(val),
+      'Enter a valid WhatsApp mobile number (7-20 digits)',
+    ),
+});
+
 export const updateWhatsappSettingsSchema = z.object({
-  whatsappEnabled: z.boolean(),
+  whatsappManualNumber: z
+    .string()
+    .trim()
+    .max(30)
+    .refine(
+      (val) => val === '' || /^\+?[0-9\s-]{7,20}$/.test(val),
+      'Enter a valid WhatsApp mobile number (7-20 digits)',
+    )
+    .optional(),
+  whatsappEnabled: z.boolean().optional(),
   whatsappPhoneId: z.string().trim().max(120).nullable().optional(),
 });
 
@@ -89,5 +138,7 @@ export type RecordPaymentInput = z.infer<typeof recordPaymentSchema>;
 export type CreateExpenseInput = z.infer<typeof createExpenseSchema>;
 export type UpdateExpenseInput = z.infer<typeof updateExpenseSchema>;
 export type ListExpensesQuery = z.infer<typeof listExpensesQuerySchema>;
+export type AdminUpdateLibraryWhatsappInput = z.infer<typeof adminUpdateLibraryWhatsappSchema>;
+export type UpdateOwnerManualWhatsappInput = z.infer<typeof updateOwnerManualWhatsappSchema>;
 export type UpdateWhatsappSettingsInput = z.infer<typeof updateWhatsappSettingsSchema>;
 export type SendWhatsappReminderInput = z.infer<typeof sendWhatsappReminderSchema>;

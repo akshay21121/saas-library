@@ -44,6 +44,7 @@ export interface StudentListItemDto {
   idProofNumber: string | null;
   photoUrl: string | null;
   examPreparing: string | null;
+  whatsappOptIn?: boolean;
   isActive: boolean;
   joinedAt: string;
   activeBookings: StudentActiveBookingDto[];

@@ -5,7 +5,9 @@ import type {
   PaymentMethod,
   RecordPaymentInput,
   SendWhatsappReminderInput,
-  UpdateWhatsappSettingsInput,
+  UpdateOwnerManualWhatsappInput,
+  WhatsappReminderModeValue,
+  WhatsappReminderSchedule,
 } from '@librarypilot/shared';
 import { apiRequest } from './api';
 
@@ -62,6 +64,10 @@ export interface InvoicesListResponseDto {
   invoices: InvoiceDto[];
   students: Array<{ id: string; fullName: string; mobile: string }>;
   branding: LibraryBrandingPrintDto | null;
+  whatsapp?: {
+    whatsappReminderMode: WhatsappReminderModeValue;
+    whatsappManualNumber: string;
+  };
   summary: {
     totalBilled: number;
     totalCollected: number;
@@ -91,13 +97,20 @@ export interface ExpensesListResponseDto {
 
 export interface WhatsappOverviewDto {
   config: {
+    whatsappReminderMode?: WhatsappReminderModeValue;
+    whatsappManualNumber?: string;
     whatsappEnabled: boolean;
     whatsappPhoneId: string;
+    whatsappTemplateName?: string;
+    whatsappSchedule?: WhatsappReminderSchedule;
   };
+  libraryName?: string;
+  currency?: string;
   logs: Array<{
     id: string;
     recipient: string;
     templateName: string;
+    eventType?: string | null;
     idempotencyKey: string;
     status: string;
     wamid: string | null;
@@ -115,6 +128,7 @@ export interface WhatsappOverviewDto {
     studentId: string;
     studentName: string;
     studentMobile: string;
+    studentWhatsappOptIn?: boolean;
   }>;
 }
 
@@ -181,7 +195,7 @@ export async function fetchWhatsappOverviewApi(): Promise<WhatsappOverviewDto> {
   return apiRequest<WhatsappOverviewDto>('/owner/whatsapp');
 }
 
-export async function updateWhatsappConfigApi(input: UpdateWhatsappSettingsInput) {
+export async function updateWhatsappConfigApi(input: UpdateOwnerManualWhatsappInput) {
   return apiRequest('/owner/whatsapp/config', {
     method: 'PATCH',
     body: JSON.stringify(input),

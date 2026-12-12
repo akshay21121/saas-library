@@ -154,6 +154,11 @@ enum AccountTokenType {
   PASSWORD_RESET
 }
 
+enum WhatsappReminderMode {
+  MANUAL
+  AUTOMATIC
+}
+
 // ============================================================================
 // PLATFORM, TENANTS & AUTHENTICATION
 // ============================================================================
@@ -430,11 +435,15 @@ model LibrarySetting {
   receiptFooter       String?  @map("receipt_footer") @db.Text
   currency            String   @default("INR") @db.VarChar(10)
   timezone            String   @default("Asia/Kolkata") @db.VarChar(64)
-  directoryListed     Boolean  @default(false) @map("directory_listed")
-  adminDirectoryAllow Boolean  @default(true) @map("admin_directory_allow")
-  whatsappEnabled     Boolean  @default(false) @map("whatsapp_enabled")
-  whatsappPhoneId     String?  @map("whatsapp_phone_id") @db.VarChar(120)
-  createdAt           DateTime @default(now()) @map("created_at")
+  directoryListed       Boolean              @default(false) @map("directory_listed")
+  adminDirectoryAllow   Boolean              @default(true) @map("admin_directory_allow")
+  whatsappReminderMode  WhatsappReminderMode @default(MANUAL) @map("whatsapp_reminder_mode")
+  whatsappManualNumber  String?              @map("whatsapp_manual_number") @db.VarChar(30)
+  whatsappEnabled       Boolean              @default(false) @map("whatsapp_enabled")
+  whatsappPhoneId       String?              @map("whatsapp_phone_id") @db.VarChar(120)
+  whatsappTemplateName  String               @default("fee_due_reminder") @map("whatsapp_template_name") @db.VarChar(120)
+  whatsappSchedule      Json                 @default("{\"beforeDueEnabled\":true,\"beforeDueDays\":3,\"onDueEnabled\":true,\"afterDueEnabled\":true,\"afterDueDays\":3}") @map("whatsapp_schedule")
+  createdAt             DateTime             @default(now()) @map("created_at")
   updatedAt           DateTime @updatedAt @map("updated_at")
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -628,6 +637,7 @@ model Student {
   idProofNumber   String?   @map("id_proof_number") @db.VarChar(80)
   photoUrl        String?   @map("photo_url") @db.VarChar(512)
   examPreparing   String?   @map("exam_preparing") @db.VarChar(120)
+  whatsappOptIn   Boolean   @default(true) @map("whatsapp_opt_in")
   isActive        Boolean   @default(true) @map("is_active")
   joinedAt        DateTime  @default(now()) @map("joined_at")
   createdAt       DateTime  @default(now()) @map("created_at")
@@ -1088,6 +1098,8 @@ model WhatsappLog {
   id             String         @id @default(uuid()) @db.Uuid
   tenantId       String         @map("tenant_id") @db.Uuid
   studentId      String?        @map("student_id") @db.Uuid
+  invoiceId      String?        @map("invoice_id") @db.Uuid
+  eventType      String?        @map("event_type") @db.VarChar(40)
   recipient      String         @db.VarChar(30)
   templateName   String         @map("template_name") @db.VarChar(120)
   idempotencyKey String         @unique @map("idempotency_key") @db.VarChar(128)
@@ -1105,6 +1117,7 @@ model WhatsappLog {
   student Student? @relation(fields: [studentId], references: [id], onDelete: SetNull)
 
   @@index([tenantId, status])
+  @@index([tenantId, invoiceId])
   @@index([wamid])
   @@map("whatsapp_logs")
 }

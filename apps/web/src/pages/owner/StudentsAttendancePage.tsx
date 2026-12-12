@@ -51,6 +51,7 @@ interface StudentFormState {
   idProofType: string;
   idProofNumber: string;
   examPreparing: string;
+  whatsappOptIn: boolean;
   isActive: boolean;
 }
 
@@ -65,6 +66,7 @@ const DEFAULT_STUDENT_FORM: StudentFormState = {
   idProofType: '',
   idProofNumber: '',
   examPreparing: '',
+  whatsappOptIn: true,
   isActive: true,
 };
 
@@ -169,6 +171,7 @@ export function StudentsAttendancePage() {
         idProofType: form.idProofType || undefined,
         idProofNumber: form.idProofNumber || undefined,
         examPreparing: form.examPreparing || undefined,
+        whatsappOptIn: form.whatsappOptIn,
         isActive: form.isActive,
       });
       if (!parsed.success) {
@@ -261,6 +264,7 @@ export function StudentsAttendancePage() {
       idProofType: student.idProofType ?? '',
       idProofNumber: student.idProofNumber ?? '',
       examPreparing: student.examPreparing ?? '',
+      whatsappOptIn: student.whatsappOptIn !== false,
       isActive: student.isActive,
     });
     setStudentModalOpen(true);
@@ -920,6 +924,17 @@ export function StudentsAttendancePage() {
                   }
                 />
               </div>
+
+              <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={studentForm.whatsappOptIn}
+                  onChange={(e) =>
+                    setStudentForm((p) => ({ ...p, whatsappOptIn: e.target.checked }))
+                  }
+                />
+                Student opted in for automated WhatsApp fee reminders
+              </label>
 
               <div className="flex justify-end gap-2 pt-2">
                 <Button

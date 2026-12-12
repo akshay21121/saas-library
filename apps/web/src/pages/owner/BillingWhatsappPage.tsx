@@ -11,13 +11,14 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CreditCard,
+  ExternalLink,
   FileText,
   IndianRupee,
+  MessageCircle,
   MessageSquare,
   Plus,
   Printer,
   Receipt,
-  Send,
   Trash2,
   X,
 } from 'lucide-react';
@@ -41,7 +42,9 @@ import {
   voidInvoiceApi,
   type InvoiceDto,
 } from '@/lib/billingApi';
+import { buildManualWhatsappReminderUrl } from '@/lib/whatsappReminder';
 import { useAuthStore } from '@/store/authStore';
+import { WhatsappRemindersSection } from './billing/WhatsappRemindersSection';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 
@@ -99,9 +102,8 @@ export function BillingWhatsappPage() {
   const [expDate, setExpDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [expMethod, setExpMethod] = useState<PaymentMethod>('BANK_TRANSFER');
 
-  // WhatsApp config draft
-  const [waEnabledDraft, setWaEnabledDraft] = useState<boolean | null>(null);
-  const [waPhoneIdDraft, setWaPhoneIdDraft] = useState<string | null>(null);
+  // WhatsApp manual mobile number draft (Manual Mode only)
+  const [waManualNumberDraft, setWaManualNumberDraft] = useState<string | null>(null);
 
   const invoicesQuery = useQuery({
     queryKey: ['owner-invoices', invSearch, invStatus],
@@ -121,13 +123,25 @@ export function BillingWhatsappPage() {
   const whatsappQuery = useQuery({
     queryKey: ['owner-whatsapp'],
     queryFn: fetchWhatsappOverviewApi,
-    enabled: activeTab === 'whatsapp',
   });
 
   const invoices = invoicesQuery.data?.invoices ?? [];
   const students = invoicesQuery.data?.students ?? [];
   const branding = invoicesQuery.data?.branding;
-  const currency = branding?.currency ?? 'INR';
+  const currency = branding?.currency ?? whatsappQuery.data?.currency ?? 'INR';
+  const libraryDisplayName =
+    branding?.libraryDisplayName ?? whatsappQuery.data?.libraryName ?? user?.tenantName ?? 'Library';
+  const waMode =
+    whatsappQuery.data?.config.whatsappReminderMode ??
+    invoicesQuery.data?.whatsapp?.whatsappReminderMode ??
+    (whatsappQuery.data?.config.whatsappEnabled && whatsappQuery.data?.config.whatsappPhoneId
+      ? 'AUTOMATIC'
+      : 'MANUAL');
+  const waManualNumber =
+    waManualNumberDraft ??
+    whatsappQuery.data?.config.whatsappManualNumber ??
+    invoicesQuery.data?.whatsapp?.whatsappManualNumber ??
+    '';
 
   function invalidateBilling() {
     void queryClient.invalidateQueries({ queryKey: ['owner-invoices'] });
@@ -239,17 +253,14 @@ export function BillingWhatsappPage() {
   const saveWhatsappConfigMutation = useMutation({
     mutationFn: () =>
       updateWhatsappConfigApi({
-        whatsappEnabled:
-          waEnabledDraft ?? whatsappQuery.data?.config.whatsappEnabled ?? false,
-        whatsappPhoneId:
-          waPhoneIdDraft ?? whatsappQuery.data?.config.whatsappPhoneId ?? '',
+        whatsappManualNumber: waManualNumber.trim(),
       }),
     onSuccess: () => {
       setFeedbackError(null);
-      setFeedbackSuccess('WhatsApp Cloud API configuration saved.');
+      setFeedbackSuccess('WhatsApp mobile number saved.');
       invalidateBilling();
     },
-    onError: (err) => setFeedbackError(getErrorMsg(err, 'Failed to save configuration')),
+    onError: (err) => setFeedbackError(getErrorMsg(err, 'Failed to save WhatsApp number')),
   });
 
   const sendReminderMutation = useMutation({
@@ -464,6 +475,33 @@ export function BillingWhatsappPage() {
                             Collect Payment
                           </Button>
                         )}
+                        {inv.balanceDue > 0 && inv.status !== 'VOID' && waMode === 'MANUAL' && !isReadOnly && (
+                          <a
+                            href={buildManualWhatsappReminderUrl({
+                              studentName: inv.student.fullName,
+                              studentMobile: inv.student.mobile,
+                              libraryName: libraryDisplayName,
+                              currency,
+                              balanceDue: inv.balanceDue,
+                              dueDate: inv.dueDate,
+                              invoiceNumber: inv.invoiceNumber,
+                              ownerWhatsappNumber: waManualNumber,
+                            })}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="gap-1.5 border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                            >
+                              <MessageCircle className="h-3.5 w-3.5" />
+                              Send WhatsApp Reminder
+                              <ExternalLink className="h-3 w-3 opacity-75" />
+                            </Button>
+                          </a>
+                        )}
                         <Button
                           type="button"
                           size="sm"
@@ -648,127 +686,19 @@ export function BillingWhatsappPage() {
       )}
 
       {activeTab === 'whatsapp' && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
-          <Card className="h-fit">
-            <CardHeader>
-              <CardTitle className="text-base">Meta WhatsApp Cloud API</CardTitle>
-              <CardDescription>
-                Configure your library WhatsApp Phone Number ID for automated &amp; manual fee
-                due reminders.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={
-                    waEnabledDraft ?? whatsappQuery.data?.config.whatsappEnabled ?? false
-                  }
-                  onChange={(e) => setWaEnabledDraft(e.target.checked)}
-                  disabled={isReadOnly}
-                />
-                Enable WhatsApp Fee Reminders
-              </label>
-              <div className="space-y-1">
-                <Label htmlFor="wa-phone-id">WhatsApp Phone Number ID</Label>
-                <Input
-                  id="wa-phone-id"
-                  placeholder="e.g. 102938475610"
-                  value={
-                    waPhoneIdDraft ?? whatsappQuery.data?.config.whatsappPhoneId ?? ''
-                  }
-                  onChange={(e) => setWaPhoneIdDraft(e.target.value)}
-                  disabled={isReadOnly}
-                />
-              </div>
-              <Button
-                type="button"
-                disabled={isReadOnly || saveWhatsappConfigMutation.isPending}
-                onClick={() => saveWhatsappConfigMutation.mutate()}
-              >
-                Save WhatsApp Config
-              </Button>
-            </CardContent>
-          </Card>
-
-          <div className="min-w-0 space-y-4">
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Unpaid Dues Targets</CardTitle>
-              </CardHeader>
-              <CardContent className="divide-y p-0">
-                {(whatsappQuery.data?.unpaidTargets ?? []).length === 0 ? (
-                  <p className="px-4 py-6 text-sm text-muted-foreground">
-                    No unpaid invoices requiring reminders.
-                  </p>
-                ) : (
-                  (whatsappQuery.data?.unpaidTargets ?? []).map((target) => (
-                    <div
-                      key={target.invoiceId}
-                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
-                    >
-                      <div className="min-w-0 flex-1 break-words">
-                        <p className="font-medium">
-                          {target.studentName} ({target.studentMobile})
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          {target.invoiceNumber} • Balance:{' '}
-                          {formatMoney(currency, target.balanceDue)}
-                        </p>
-                      </div>
-                      <Button
-                        type="button"
-                        size="sm"
-                        className="shrink-0"
-                        disabled={isReadOnly || sendReminderMutation.isPending}
-                        onClick={() =>
-                          sendReminderMutation.mutate({
-                            studentId: target.studentId,
-                            invoiceId: target.invoiceId,
-                          })
-                        }
-                      >
-                        <Send className="mr-1.5 h-3.5 w-3.5" />
-                        Send Reminder
-                      </Button>
-                    </div>
-                  ))
-                )}
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Delivery Logs</CardTitle>
-              </CardHeader>
-              <CardContent className="divide-y p-0">
-                {(whatsappQuery.data?.logs ?? []).length === 0 ? (
-                  <p className="px-4 py-6 text-sm text-muted-foreground">
-                    No WhatsApp logs yet.
-                  </p>
-                ) : (
-                  (whatsappQuery.data?.logs ?? []).map((log) => (
-                    <div
-                      key={log.id}
-                      className="flex items-center justify-between gap-2 px-4 py-2.5 text-xs"
-                    >
-                      <div>
-                        <span className="font-medium">{log.recipient}</span> •{' '}
-                        {log.templateName} (Attempts: {log.attempts})
-                        {log.errorMessage && (
-                          <p className="text-destructive">{log.errorMessage}</p>
-                        )}
-                      </div>
-                      <Badge variant={log.status === 'FAILED' ? 'warning' : 'success'}>
-                        {log.status}
-                      </Badge>
-                    </div>
-                  ))
-                )}
-              </CardContent>
-            </Card>
-          </div>
-        </div>
+        <WhatsappRemindersSection
+          overview={whatsappQuery.data}
+          mode={waMode}
+          manualNumber={waManualNumber}
+          onManualNumberChange={setWaManualNumberDraft}
+          onSaveManualNumber={() => saveWhatsappConfigMutation.mutate()}
+          isSavingManualNumber={saveWhatsappConfigMutation.isPending}
+          onSendCloudReminder={(params) => sendReminderMutation.mutate(params)}
+          isSendingCloudReminder={sendReminderMutation.isPending}
+          libraryName={libraryDisplayName}
+          currency={currency}
+          isReadOnly={isReadOnly}
+        />
       )}
 
       {invoiceModalOpen && (

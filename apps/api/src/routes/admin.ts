@@ -2,6 +2,7 @@ import type { PrismaClient } from '@prisma/client';
 import { Router } from 'express';
 import {
   addEnquiryNoteSchema,
+  adminUpdateLibraryWhatsappSchema,
   createBlogPostSchema,
   createLibrarySchema,
   listEnquiriesQuerySchema,
@@ -21,6 +22,7 @@ import { createRequireAuth, requireRole } from '../middleware/auth.js';
 import { AdminService } from '../modules/admin/admin.service.js';
 import { EmailService } from '../modules/email/email.service.js';
 import { PlatformGrowthService } from '../modules/platform/platformGrowth.service.js';
+import { WhatsappReminderScheduler } from '../modules/whatsapp/whatsappScheduler.service.js';
 
 export function createAdminRouter(
   env: AppEnv,
@@ -31,6 +33,7 @@ export function createAdminRouter(
   const requireAuth = createRequireAuth(env, prisma);
   const adminService = new AdminService(env, emailService, prisma);
   const growthService = new PlatformGrowthService(env, emailService, prisma);
+  const whatsappScheduler = new WhatsappReminderScheduler(env, prisma);
 
   router.use(requireAuth, requireRole('SUPREME_ADMIN'));
 
@@ -93,6 +96,22 @@ export function createAdminRouter(
       { ipAddress: req.ip },
     );
     res.json({ library });
+  });
+
+  router.patch('/libraries/:id/whatsapp', async (req, res) => {
+    const input = adminUpdateLibraryWhatsappSchema.parse(req.body);
+    const whatsappConfig = await adminService.updateLibraryWhatsapp(
+      req.params.id,
+      input,
+      req.auth!.userId,
+      { ipAddress: req.ip },
+    );
+    res.json({ whatsappConfig });
+  });
+
+  router.post('/whatsapp/run-scheduled', async (_req, res) => {
+    const summary = await whatsappScheduler.runOnce();
+    res.json({ summary });
   });
 
   router.post('/libraries/:id/resend-invite', async (req, res) => {

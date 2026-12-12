@@ -400,6 +400,13 @@ export function AdminShellPage() {
                           >
                             {lib.status}
                           </Badge>
+                          {lib.whatsappConfig && (
+                            <div className="mt-1">
+                              <Badge variant="outline" className="text-[11px]">
+                                WA: {lib.whatsappConfig.whatsappReminderMode}
+                              </Badge>
+                            </div>
+                          )}
                         </td>
                         <td className="py-3 pr-4">
                           {lib.latestEmailLog ? (

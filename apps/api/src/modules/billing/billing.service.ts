@@ -1,6 +1,8 @@
 import type { PrismaClient } from '@prisma/client';
 import {
+  DEFAULT_WHATSAPP_REMINDER_SCHEDULE,
   ERROR_CODES,
+  whatsappReminderScheduleSchema,
   type AppRole,
   type CreateExpenseInput,
   type CreateInvoiceInput,
@@ -9,7 +11,8 @@ import {
   type RecordPaymentInput,
   type SendWhatsappReminderInput,
   type UpdateExpenseInput,
-  type UpdateWhatsappSettingsInput,
+  type UpdateOwnerManualWhatsappInput,
+  type WhatsappReminderModeValue,
 } from '@librarypilot/shared';
 import { getPrismaClient } from '../../db/prisma.js';
 import { withTenantContext } from '../../db/tenantContext.js';
@@ -26,6 +29,22 @@ export interface BillingActor {
 function formatDateOnly(value: Date | string): string {
   const d = typeof value === 'string' ? new Date(value) : value;
   return d.toISOString().slice(0, 10);
+}
+
+function resolveWhatsappMode(setting: {
+  whatsappReminderMode?: string | null;
+  whatsappEnabled?: boolean | null;
+  whatsappPhoneId?: string | null;
+} | null): WhatsappReminderModeValue {
+  if (setting?.whatsappReminderMode === 'AUTOMATIC' || setting?.whatsappReminderMode === 'MANUAL') {
+    return setting.whatsappReminderMode;
+  }
+  return setting?.whatsappEnabled && setting?.whatsappPhoneId ? 'AUTOMATIC' : 'MANUAL';
+}
+
+function resolveWhatsappSchedule(raw: unknown) {
+  const parsed = whatsappReminderScheduleSchema.safeParse(raw ?? {});
+  return parsed.success ? parsed.data : { ...DEFAULT_WHATSAPP_REMINDER_SCHEDULE };
 }
 
 export class BillingService {
@@ -70,6 +89,10 @@ export class BillingService {
               gstin: true,
               receiptHeader: true,
               receiptFooter: true,
+              whatsappReminderMode: true,
+              whatsappManualNumber: true,
+              whatsappEnabled: true,
+              whatsappPhoneId: true,
             },
           }),
         ]);
@@ -149,6 +172,10 @@ export class BillingService {
           invoices: enriched,
           students,
           branding: setting,
+          whatsapp: {
+            whatsappReminderMode: resolveWhatsappMode(setting),
+            whatsappManualNumber: setting?.whatsappManualNumber ?? '',
+          },
           summary: {
             totalBilled,
             totalCollected,
@@ -746,8 +773,12 @@ export class BillingService {
           tx.librarySetting.findFirst({
             where: { tenantId },
             select: {
+              whatsappReminderMode: true,
+              whatsappManualNumber: true,
               whatsappEnabled: true,
               whatsappPhoneId: true,
+              whatsappTemplateName: true,
+              whatsappSchedule: true,
               libraryDisplayName: true,
               currency: true,
             },
@@ -763,16 +794,27 @@ export class BillingService {
           tx.invoice.findMany({
             where: { tenantId, status: { in: ['UNPAID', 'PARTIAL', 'OVERDUE'] } },
             include: {
-              student: { select: { id: true, fullName: true, mobile: true } },
+              student: {
+                select: { id: true, fullName: true, mobile: true, whatsappOptIn: true },
+              },
             },
           }),
         ]);
 
+        const mode = resolveWhatsappMode(setting);
+        const schedule = resolveWhatsappSchedule(setting?.whatsappSchedule);
+
         return {
           config: {
+            whatsappReminderMode: mode,
+            whatsappManualNumber: setting?.whatsappManualNumber ?? '',
             whatsappEnabled: setting?.whatsappEnabled ?? false,
             whatsappPhoneId: setting?.whatsappPhoneId ?? '',
+            whatsappTemplateName: setting?.whatsappTemplateName ?? 'fee_due_reminder',
+            whatsappSchedule: schedule,
           },
+          libraryName: setting?.libraryDisplayName ?? 'Study Library',
+          currency: setting?.currency ?? 'INR',
           logs,
           unpaidTargets: unpaidInvoices
             .filter((i) => Number(i.totalAmount) - Number(i.paidAmount) > 0)
@@ -784,6 +826,7 @@ export class BillingService {
               studentId: i.studentId,
               studentName: i.student.fullName,
               studentMobile: i.student.mobile,
+              studentWhatsappOptIn: i.student.whatsappOptIn !== false,
             })),
         };
       },
@@ -793,17 +836,29 @@ export class BillingService {
 
   async updateWhatsappConfig(
     tenantId: string,
-    input: UpdateWhatsappSettingsInput,
+    input: UpdateOwnerManualWhatsappInput,
     actor: BillingActor,
   ) {
     return withTenantContext(
       tenantId,
       async (tx) => {
+        const current = await tx.librarySetting.findFirst({ where: { tenantId } });
+        if (!current) {
+          throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Library settings not found');
+        }
+        const mode = resolveWhatsappMode(current);
+        if (mode !== 'MANUAL') {
+          throw new AppError(
+            403,
+            ERROR_CODES.FORBIDDEN,
+            'WhatsApp reminders are in Automatic Mode and managed by Super Admin.',
+          );
+        }
+
         const setting = await tx.librarySetting.update({
           where: { tenantId },
           data: {
-            whatsappEnabled: input.whatsappEnabled,
-            whatsappPhoneId: input.whatsappPhoneId?.trim() || null,
+            whatsappManualNumber: input.whatsappManualNumber.trim() || null,
           },
         });
 
@@ -812,7 +867,7 @@ export class BillingService {
             tenantId,
             actorId: actor.userId,
             actorRole: actor.role,
-            action: 'WHATSAPP_CONFIG_UPDATED',
+            action: 'WHATSAPP_MANUAL_NUMBER_UPDATED',
             entityType: 'LibrarySetting',
             entityId: setting.id,
             ipAddress: actor.ipAddress?.slice(0, 64),
@@ -820,8 +875,12 @@ export class BillingService {
         });
 
         return {
-          whatsappEnabled: setting.whatsappEnabled,
-          whatsappPhoneId: setting.whatsappPhoneId,
+          whatsappReminderMode: resolveWhatsappMode(setting),
+          whatsappManualNumber: setting.whatsappManualNumber ?? '',
+          whatsappEnabled: setting.whatsappEnabled ?? false,
+          whatsappPhoneId: setting.whatsappPhoneId ?? '',
+          whatsappTemplateName: setting.whatsappTemplateName ?? 'fee_due_reminder',
+          whatsappSchedule: resolveWhatsappSchedule(setting.whatsappSchedule),
         };
       },
       { client: this.prisma },
@@ -851,17 +910,40 @@ export class BillingService {
         if (!student) {
           throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Student not found');
         }
+        const mode = resolveWhatsappMode(setting);
+        if (mode !== 'AUTOMATIC') {
+          throw new AppError(
+            400,
+            ERROR_CODES.VALIDATION_ERROR,
+            'Automated WhatsApp reminders are disabled in Manual Mode. Use Send WhatsApp Reminder to send manually.',
+          );
+        }
         if (!setting?.whatsappEnabled || !setting.whatsappPhoneId) {
           throw new AppError(
             400,
             ERROR_CODES.VALIDATION_ERROR,
-            'Enable WhatsApp Cloud API and enter a Phone Number ID before sending reminders.',
+            'Automatic WhatsApp Cloud API is not configured by Super Admin for this library.',
+          );
+        }
+        if (student.whatsappOptIn === false) {
+          throw new AppError(
+            400,
+            ERROR_CODES.VALIDATION_ERROR,
+            'Student has opted out of automated WhatsApp reminders.',
           );
         }
 
         const balance = invoice
           ? Math.max(0, Number(invoice.totalAmount) - Number(invoice.paidAmount))
           : 0;
+        if (invoice && (balance <= 0 || invoice.status === 'PAID' || invoice.status === 'VOID')) {
+          throw new AppError(
+            400,
+            ERROR_CODES.VALIDATION_ERROR,
+            'Invoice has already been settled; reminder cancelled.',
+          );
+        }
+
         const idempotencyKey =
           input.idempotencyKey ??
           `${tenantId}:${input.studentId}:${input.invoiceId ?? 'general'}:${new Date().toISOString().slice(0, 10)}`;
@@ -873,6 +955,7 @@ export class BillingService {
           currency: setting.currency,
           studentName: student.fullName,
           invoiceNumber: invoice?.invoiceNumber ?? 'Account',
+          templateName: setting.whatsappTemplateName || input.templateName,
           balanceText: balance > 0 ? `${setting.currency} ${balance.toFixed(2)}` : 'Due',
           idempotencyKey,
         };
@@ -883,9 +966,11 @@ export class BillingService {
     const dispatch = await this.whatsappService.sendReminderWithIdempotency({
       tenantId,
       studentId: input.studentId,
+      invoiceId: input.invoiceId,
+      eventType: 'OWNER_CLOUD_TRIGGER',
       recipient: prep.recipient,
       phoneNumberId: prep.phoneNumberId,
-      templateName: input.templateName,
+      templateName: prep.templateName,
       idempotencyKey: prep.idempotencyKey,
       bodyVariables: [prep.studentName, prep.balanceText, prep.invoiceNumber, prep.libraryName],
     });

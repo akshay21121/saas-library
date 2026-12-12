@@ -27,6 +27,7 @@ export const createStudentSchema = z.object({
   idProofNumber: z.string().trim().max(80).optional(),
   examPreparing: z.string().trim().max(120).optional(),
   joinedAt: z.string().optional(),
+  whatsappOptIn: z.boolean().default(true),
   isActive: z.boolean().default(true),
 });
 
@@ -40,6 +41,7 @@ export const updateStudentSchema = z.object({
   idProofType: z.string().trim().max(60).nullable().optional(),
   idProofNumber: z.string().trim().max(80).nullable().optional(),
   examPreparing: z.string().trim().max(120).nullable().optional(),
+  whatsappOptIn: z.boolean().optional(),
   isActive: z.boolean().optional(),
 });
 

@@ -34,7 +34,22 @@ describe('Phase 10 Billing, Expenses & WhatsApp UI', () => {
         return {
           ok: true,
           json: async () => ({
-            config: { whatsappEnabled: true, whatsappPhoneId: '112233' },
+            config: {
+              whatsappReminderMode: 'MANUAL',
+              whatsappManualNumber: '+91 9988776655',
+              whatsappEnabled: false,
+              whatsappPhoneId: '',
+              whatsappTemplateName: 'fee_due_reminder',
+              whatsappSchedule: {
+                beforeDueEnabled: true,
+                beforeDueDays: 3,
+                onDueEnabled: true,
+                afterDueEnabled: true,
+                afterDueDays: 3,
+              },
+            },
+            libraryName: 'Apex Study Library',
+            currency: 'INR',
             logs: [],
             unpaidTargets: [
               {
@@ -45,6 +60,7 @@ describe('Phase 10 Billing, Expenses & WhatsApp UI', () => {
                 studentId: '44444444-4444-4444-8444-444444444441',
                 studentName: 'Aman Verma',
                 studentMobile: '9876543210',
+                studentWhatsappOptIn: true,
               },
             ],
           }),
@@ -149,5 +165,78 @@ describe('Phase 10 Billing, Expenses & WhatsApp UI', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /whatsapp reminders/i }));
     expect(await screen.findByText(/Unpaid Dues Targets/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Your WhatsApp Mobile Number/i)).toHaveValue('+91 9988776655');
+    expect(screen.queryByLabelText(/WhatsApp Phone Number ID/i)).not.toBeInTheDocument();
+
+    const waLinks = screen.getAllByRole('link', { name: /Send WhatsApp Reminder/i });
+    expect(waLinks.length).toBeGreaterThan(0);
+    const decodedHref = decodeURIComponent(waLinks[0]!.getAttribute('href') || '');
+    expect(waLinks[0]!).toHaveAttribute('href', expect.stringContaining('https://wa.me/919876543210'));
+    expect(decodedHref).toContain('Aman Verma');
+    expect(decodedHref).toContain('Apex Study Library');
+    expect(decodedHref).toContain('INV-2026-0001');
+    expect(decodedHref).toContain('2026-12-10');
+  });
+
+  it('displays read-only WhatsApp Fee Reminder Schedule without edit controls in Automatic Mode', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/owner/whatsapp')) {
+          return {
+            ok: true,
+            json: async () => ({
+              config: {
+                whatsappReminderMode: 'AUTOMATIC',
+                whatsappManualNumber: '',
+                whatsappEnabled: true,
+                whatsappPhoneId: '102938475610',
+                whatsappTemplateName: 'fee_due_reminder',
+                whatsappSchedule: {
+                  beforeDueEnabled: true,
+                  beforeDueDays: 3,
+                  onDueEnabled: true,
+                  afterDueEnabled: false,
+                  afterDueDays: 3,
+                },
+              },
+              libraryName: 'Apex Study Library',
+              currency: 'INR',
+              logs: [],
+              unpaidTargets: [],
+            }),
+          };
+        }
+        return {
+          ok: true,
+          json: async () => ({
+            invoices: [],
+            students: [],
+            branding: { currency: 'INR', libraryDisplayName: 'Apex Study Library' },
+            whatsapp: { whatsappReminderMode: 'AUTOMATIC', whatsappManualNumber: '' },
+            summary: { totalBilled: 0, totalCollected: 0, totalOutstanding: 0 },
+          }),
+        };
+      }),
+    );
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <BillingWhatsappPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /whatsapp reminders/i }));
+    expect(await screen.findByText('WhatsApp Fee Reminder Schedule')).toBeInTheDocument();
+    expect(screen.getByText('3 days before due date')).toBeInTheDocument();
+    expect(screen.getByText('On due date')).toBeInTheDocument();
+    expect(screen.getByText('3 days after due date')).toBeInTheDocument();
+    expect(screen.getByText('Disabled')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   });
 });

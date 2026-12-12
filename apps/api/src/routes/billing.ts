@@ -1,6 +1,7 @@
 import type { PrismaClient } from '@prisma/client';
 import { Router } from 'express';
 import {
+  ERROR_CODES,
   createExpenseSchema,
   createInvoiceSchema,
   listExpensesQuerySchema,
@@ -8,12 +9,13 @@ import {
   recordPaymentSchema,
   sendWhatsappReminderSchema,
   updateExpenseSchema,
-  updateWhatsappSettingsSchema,
+  updateOwnerManualWhatsappSchema,
 } from '@librarypilot/shared';
 import { getPrismaClient } from '../db/prisma.js';
 import { resolveEffectiveTenant } from '../middleware/auth.js';
 import { BillingService } from '../modules/billing/billing.service.js';
 import type { WhatsappService } from '../modules/whatsapp/whatsapp.service.js';
+import { AppError } from '../utils/errors.js';
 
 export function createBillingRouter(
   prisma: PrismaClient = getPrismaClient(),
@@ -132,7 +134,26 @@ export function createBillingRouter(
 
   router.patch('/whatsapp/config', async (req, res) => {
     const { tenantId } = resolveEffectiveTenant(req);
-    const input = updateWhatsappSettingsSchema.parse(req.body);
+    const forbiddenAdminFields = [
+      'whatsappReminderMode',
+      'whatsappSchedule',
+      'whatsappEnabled',
+      'whatsappPhoneId',
+      'whatsappTemplateName',
+    ];
+    if (
+      req.body &&
+      typeof req.body === 'object' &&
+      forbiddenAdminFields.some((field) => field in (req.body as Record<string, unknown>))
+    ) {
+      throw new AppError(
+        403,
+        ERROR_CODES.FORBIDDEN,
+        'Only Super Admin can configure WhatsApp reminder mode, Cloud API settings, or automatic schedule.',
+      );
+    }
+
+    const input = updateOwnerManualWhatsappSchema.parse(req.body);
     const config = await service.updateWhatsappConfig(tenantId, input, {
       userId: req.auth!.userId,
       role: req.auth!.role,

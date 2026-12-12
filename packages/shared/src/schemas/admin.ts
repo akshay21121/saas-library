@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import { TENANT_STATUSES } from '../constants.js';
+import {
+  WHATSAPP_REMINDER_MODES,
+  whatsappReminderScheduleSchema,
+} from './billingWhatsapp.js';
 import { subdomainSlugSchema } from './common.js';
 
 export const createLibrarySchema = z.object({
@@ -21,6 +25,11 @@ export const createLibrarySchema = z.object({
   status: z.enum(TENANT_STATUSES).default('TRIAL'),
   trialDays: z.coerce.number().int().min(0).max(365).default(14),
   registrationDate: z.string().min(1, 'Registration date is required'),
+  whatsappReminderMode: z.enum(WHATSAPP_REMINDER_MODES).default('MANUAL'),
+  whatsappEnabled: z.boolean().optional(),
+  whatsappPhoneId: z.string().trim().max(120).nullable().optional(),
+  whatsappTemplateName: z.string().trim().min(2).max(120).optional(),
+  whatsappSchedule: whatsappReminderScheduleSchema.optional(),
 });
 
 export const updateLibrarySchema = z.object({
@@ -33,6 +42,11 @@ export const updateLibrarySchema = z.object({
   city: z.string().trim().max(80).optional(),
   postalCode: z.string().trim().max(20).optional(),
   subscriptionPlanId: z.string().uuid().optional(),
+  whatsappReminderMode: z.enum(WHATSAPP_REMINDER_MODES).optional(),
+  whatsappEnabled: z.boolean().optional(),
+  whatsappPhoneId: z.string().trim().max(120).nullable().optional(),
+  whatsappTemplateName: z.string().trim().min(2).max(120).optional(),
+  whatsappSchedule: whatsappReminderScheduleSchema.optional(),
 });
 
 export const updateLibraryStatusSchema = z.object({

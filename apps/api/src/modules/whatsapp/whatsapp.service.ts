@@ -131,6 +131,8 @@ export class WhatsappService {
   async sendReminderWithIdempotency(params: {
     tenantId: string;
     studentId: string;
+    invoiceId?: string;
+    eventType?: string;
     recipient: string;
     phoneNumberId: string;
     templateName: string;
@@ -167,6 +169,8 @@ export class WhatsappService {
           data: {
             tenantId: params.tenantId,
             studentId: params.studentId,
+            invoiceId: params.invoiceId ?? null,
+            eventType: params.eventType ?? null,
             recipient: params.recipient,
             templateName: params.templateName,
             idempotencyKey: params.idempotencyKey,

@@ -1,8 +1,11 @@
 import type {
+  AdminUpdateLibraryWhatsappInput,
   AuthUser,
   CreateLibraryInput,
   TenantStatus,
   UpdateLibraryInput,
+  WhatsappReminderModeValue,
+  WhatsappReminderSchedule,
 } from '@librarypilot/shared';
 import { apiRequest } from './api';
 
@@ -49,6 +52,14 @@ export interface LibraryListItemDto {
     sentAt: string | null;
     createdAt: string;
   } | null;
+  whatsappConfig?: {
+    whatsappReminderMode: WhatsappReminderModeValue;
+    whatsappManualNumber: string;
+    whatsappEnabled: boolean;
+    whatsappPhoneId: string;
+    whatsappTemplateName: string;
+    whatsappSchedule: WhatsappReminderSchedule;
+  };
 }
 
 export interface AdminOverviewDto {
@@ -135,6 +146,18 @@ export async function updateLibraryStatusApi(
   return apiRequest(`/admin/libraries/${id}/status`, {
     method: 'PATCH',
     body: JSON.stringify({ status, suspensionReason }),
+  });
+}
+
+export async function updateLibraryWhatsappApi(
+  id: string,
+  input: AdminUpdateLibraryWhatsappInput,
+) {
+  return apiRequest<{
+    whatsappConfig: NonNullable<LibraryListItemDto['whatsappConfig']>;
+  }>(`/admin/libraries/${id}/whatsapp`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
   });
 }
 

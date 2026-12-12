@@ -1,0 +1,219 @@
+import type { PrismaClient } from '@prisma/client';
+import {
+  DEFAULT_WHATSAPP_REMINDER_SCHEDULE,
+  whatsappReminderScheduleSchema,
+  type WhatsappReminderSchedule,
+} from '@librarypilot/shared';
+import type { AppEnv } from '../../config/env.js';
+import { getPrismaClient } from '../../db/prisma.js';
+import { withPlatformContext, withTenantContext } from '../../db/tenantContext.js';
+import { WhatsappService, type WhatsappTransport } from './whatsapp.service.js';
+
+export interface SchedulerRunSummary {
+  tenantsChecked: number;
+  sentCount: number;
+  deduplicatedCount: number;
+  skippedOptOutCount: number;
+  failedCount: number;
+}
+
+export function resolveScheduleFromJson(raw: unknown): WhatsappReminderSchedule {
+  const parsed = whatsappReminderScheduleSchema.safeParse(raw ?? {});
+  return parsed.success ? parsed.data : { ...DEFAULT_WHATSAPP_REMINDER_SCHEDULE };
+}
+
+function resolveScheduledEventForInvoice(
+  dueDate: Date | string,
+  schedule: WhatsappReminderSchedule,
+  now: Date,
+): string | null {
+  const due = typeof dueDate === 'string' ? new Date(dueDate) : dueDate;
+  if (Number.isNaN(due.getTime())) return null;
+
+  const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const dueUtc = Date.UTC(due.getUTCFullYear(), due.getUTCMonth(), due.getUTCDate());
+  const daysUntilDue = Math.round((dueUtc - todayUtc) / 86_400_000);
+
+  if (schedule.beforeDueEnabled && daysUntilDue === schedule.beforeDueDays) {
+    return `BEFORE_DUE_${schedule.beforeDueDays}D`;
+  }
+  if (schedule.onDueEnabled && daysUntilDue === 0) {
+    return 'ON_DUE';
+  }
+  if (schedule.afterDueEnabled && -daysUntilDue === schedule.afterDueDays) {
+    return `AFTER_DUE_${schedule.afterDueDays}D`;
+  }
+  return null;
+}
+
+export class WhatsappReminderScheduler {
+  private readonly whatsappService: WhatsappService;
+  private timer: NodeJS.Timeout | null = null;
+  private isRunning = false;
+
+  constructor(
+    env: AppEnv,
+    private readonly prisma: PrismaClient = getPrismaClient(),
+    customTransport?: WhatsappTransport,
+  ) {
+    this.whatsappService = new WhatsappService(env, prisma, customTransport);
+  }
+
+  start(intervalMs = 60 * 60 * 1000): void {
+    if (this.timer) return;
+    this.timer = setInterval(() => {
+      void this.runOnce().catch((err) => {
+        console.error('[WhatsappReminderScheduler] runOnce error:', err);
+      });
+    }, intervalMs);
+    this.timer.unref?.();
+  }
+
+  stop(): void {
+    if (this.timer) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+  }
+
+  async runOnce(now = new Date()): Promise<SchedulerRunSummary> {
+    if (this.isRunning) {
+      return {
+        tenantsChecked: 0,
+        sentCount: 0,
+        deduplicatedCount: 0,
+        skippedOptOutCount: 0,
+        failedCount: 0,
+      };
+    }
+
+    this.isRunning = true;
+    const summary: SchedulerRunSummary = {
+      tenantsChecked: 0,
+      sentCount: 0,
+      deduplicatedCount: 0,
+      skippedOptOutCount: 0,
+      failedCount: 0,
+    };
+
+    try {
+      const candidateSettings = await withPlatformContext(async (tx) => {
+        const activeTenants = await tx.tenant.findMany({
+          where: { status: { in: ['ACTIVE', 'TRIAL'] } },
+          select: { id: true, name: true },
+        });
+        const tenantIds = activeTenants.map((t) => t.id);
+        if (tenantIds.length === 0) return [];
+
+        const settings = await tx.librarySetting.findMany({
+          where: { tenantId: { in: tenantIds } },
+        });
+
+        return settings.filter(
+          (s) =>
+            s.whatsappReminderMode === 'AUTOMATIC' &&
+            s.whatsappEnabled === true &&
+            Boolean(s.whatsappPhoneId?.trim()),
+        );
+      }, this.prisma);
+
+      for (const setting of candidateSettings) {
+        summary.tenantsChecked += 1;
+        const schedule = resolveScheduleFromJson(setting.whatsappSchedule);
+        const phoneNumberId = setting.whatsappPhoneId!.trim();
+        const templateName = setting.whatsappTemplateName?.trim() || 'fee_due_reminder';
+
+        const invoices = await withTenantContext(
+          setting.tenantId,
+          async (tx) =>
+            tx.invoice.findMany({
+              where: {
+                tenantId: setting.tenantId,
+                status: { in: ['UNPAID', 'PARTIAL', 'OVERDUE'] },
+              },
+              include: {
+                student: {
+                  select: {
+                    id: true,
+                    fullName: true,
+                    mobile: true,
+                    whatsappOptIn: true,
+                    isActive: true,
+                  },
+                },
+              },
+            }),
+          { readOnly: true, client: this.prisma },
+        );
+
+        for (const inv of invoices) {
+          const balanceDue = Math.max(0, Number(inv.totalAmount) - Number(inv.paidAmount));
+          if (balanceDue <= 0 || inv.status === 'PAID' || inv.status === 'VOID') {
+            continue;
+          }
+          if (!inv.student || !inv.student.mobile?.trim()) {
+            continue;
+          }
+          if (inv.student.whatsappOptIn === false) {
+            summary.skippedOptOutCount += 1;
+            continue;
+          }
+
+          const eventType = resolveScheduledEventForInvoice(inv.dueDate, schedule, now);
+          if (!eventType) continue;
+
+          const idempotencyKey = `auto:${setting.tenantId}:${inv.id}:${eventType}`;
+          const dispatch = await this.whatsappService.sendReminderWithIdempotency({
+            tenantId: setting.tenantId,
+            studentId: inv.studentId,
+            invoiceId: inv.id,
+            eventType,
+            recipient: inv.student.mobile,
+            phoneNumberId,
+            templateName,
+            idempotencyKey,
+            bodyVariables: [
+              inv.student.fullName,
+              `${setting.currency ?? 'INR'} ${balanceDue.toFixed(2)}`,
+              inv.invoiceNumber,
+              setting.libraryDisplayName ?? 'Library',
+            ],
+          });
+
+          if (dispatch.deduplicated) {
+            summary.deduplicatedCount += 1;
+          } else if (dispatch.log.status === 'FAILED') {
+            summary.failedCount += 1;
+          } else {
+            summary.sentCount += 1;
+            await withTenantContext(
+              setting.tenantId,
+              async (tx) => {
+                await tx.auditLog.create({
+                  data: {
+                    tenantId: setting.tenantId,
+                    actorRole: 'SUPREME_ADMIN',
+                    action: 'WHATSAPP_AUTO_REMINDER_DISPATCHED',
+                    entityType: 'WhatsappLog',
+                    entityId: dispatch.log.id,
+                    metadata: {
+                      invoiceId: inv.id,
+                      invoiceNumber: inv.invoiceNumber,
+                      eventType,
+                      status: dispatch.log.status,
+                    },
+                  },
+                });
+              },
+              { client: this.prisma },
+            );
+          }
+        }
+      }
+
+      return summary;
+    } finally {
+      this.isRunning = false;
+    }
+  }
+}

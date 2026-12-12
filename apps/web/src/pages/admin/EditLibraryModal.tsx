@@ -1,5 +1,11 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { updateLibrarySchema, type UpdateLibraryInput } from '@librarypilot/shared';
+import {
+  DEFAULT_WHATSAPP_REMINDER_SCHEDULE,
+  updateLibrarySchema,
+  type UpdateLibraryInput,
+  type WhatsappReminderModeValue,
+  type WhatsappReminderSchedule,
+} from '@librarypilot/shared';
 import { Loader2, X } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -12,6 +18,7 @@ import {
   type LibraryListItemDto,
   type SubscriptionPlanDto,
 } from '@/lib/adminApi';
+import { AdminWhatsappConfigFields } from './AdminWhatsappConfigFields';
 
 interface EditLibraryModalProps {
   library: LibraryListItemDto;
@@ -27,6 +34,19 @@ export function EditLibraryModal({
   onSaved,
 }: EditLibraryModalProps) {
   const [error, setError] = useState<string | null>(null);
+  const initialWa = library.whatsappConfig;
+  const [waMode, setWaMode] = useState<WhatsappReminderModeValue>(
+    initialWa?.whatsappReminderMode ?? 'MANUAL',
+  );
+  const [waEnabled, setWaEnabled] = useState<boolean>(initialWa?.whatsappEnabled ?? false);
+  const [waPhoneId, setWaPhoneId] = useState<string>(initialWa?.whatsappPhoneId ?? '');
+  const [waTemplateName, setWaTemplateName] = useState<string>(
+    initialWa?.whatsappTemplateName || 'fee_due_reminder',
+  );
+  const [waSchedule, setWaSchedule] = useState<WhatsappReminderSchedule>(
+    initialWa?.whatsappSchedule ?? { ...DEFAULT_WHATSAPP_REMINDER_SCHEDULE },
+  );
+
   const form = useForm<UpdateLibraryInput>({
     resolver: zodResolver(updateLibrarySchema),
     defaultValues: {
@@ -45,7 +65,14 @@ export function EditLibraryModal({
   const onSubmit = form.handleSubmit(async (values) => {
     setError(null);
     try {
-      await updateLibraryApi(library.id, values);
+      await updateLibraryApi(library.id, {
+        ...values,
+        whatsappReminderMode: waMode,
+        whatsappEnabled: waMode === 'AUTOMATIC' ? waEnabled : false,
+        whatsappPhoneId: waPhoneId.trim() || null,
+        whatsappTemplateName: waTemplateName.trim() || 'fee_due_reminder',
+        whatsappSchedule: waSchedule,
+      });
       onSaved();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Failed to update library');
@@ -114,6 +141,20 @@ export function EditLibraryModal({
               <Label htmlFor="edit-postalCode">Postal Code</Label>
               <Input id="edit-postalCode" {...form.register('postalCode')} />
             </div>
+
+            <AdminWhatsappConfigFields
+              idPrefix="edit"
+              mode={waMode}
+              onModeChange={setWaMode}
+              whatsappEnabled={waEnabled}
+              onWhatsappEnabledChange={setWaEnabled}
+              whatsappPhoneId={waPhoneId}
+              onWhatsappPhoneIdChange={setWaPhoneId}
+              whatsappTemplateName={waTemplateName}
+              onWhatsappTemplateNameChange={setWaTemplateName}
+              schedule={waSchedule}
+              onScheduleChange={setWaSchedule}
+            />
           </div>
           <div className="flex justify-end gap-2 border-t pt-4">
             <Button type="button" variant="outline" onClick={onClose}>
