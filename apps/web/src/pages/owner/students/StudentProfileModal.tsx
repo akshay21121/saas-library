@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Camera, FileText, GraduationCap, IndianRupee, Upload, X } from 'lucide-react';
+import { Camera, FileText, GraduationCap, History, IndianRupee, RefreshCw, Upload, X } from 'lucide-react';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -15,6 +15,7 @@ interface Props {
   isReadOnly: boolean;
   onClose: () => void;
   onOpenAdmission: () => void;
+  onOpenRenew?: () => void;
 }
 
 export function StudentProfileModal({
@@ -22,6 +23,7 @@ export function StudentProfileModal({
   isReadOnly,
   onClose,
   onOpenAdmission,
+  onOpenRenew,
 }: Props) {
   const queryClient = useQueryClient();
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -141,14 +143,28 @@ export function StudentProfileModal({
                 </div>
               </div>
 
-              <Button
-                type="button"
-                size="sm"
-                onClick={onOpenAdmission}
-                disabled={isReadOnly || !profile.student.isActive}
-              >
-                New Admission
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                {onOpenRenew && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={onOpenRenew}
+                    disabled={isReadOnly || !profile.student.isActive}
+                  >
+                    <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+                    Renew Membership
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={onOpenAdmission}
+                  disabled={isReadOnly || !profile.student.isActive}
+                >
+                  New Admission
+                </Button>
+              </div>
             </div>
 
             <div className="grid gap-4 text-sm sm:grid-cols-2">
@@ -287,6 +303,53 @@ export function StudentProfileModal({
                   </div>
                 )}
               </div>
+            </div>
+
+            <div className="space-y-2">
+              <h4 className="flex items-center gap-1.5 text-sm font-semibold">
+                <History className="h-4 w-4" />
+                Renewal History ({profile.renewals?.length ?? 0})
+              </h4>
+              {!profile.renewals || profile.renewals.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  No membership renewals recorded yet.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {profile.renewals.map((ren) => (
+                    <div
+                      key={ren.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-slate-50/70 p-3 text-xs"
+                    >
+                      <div className="space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-slate-900">
+                            {ren.newStartDate.slice(0, 10)} → {ren.newEndDate.slice(0, 10)}
+                          </span>
+                          <Badge variant="outline">
+                            {ren.durationOption.replace('_', ' ')} ({ren.durationDays}d)
+                          </Badge>
+                          {ren.invoiceNumber && (
+                            <Badge variant="secondary">{ren.invoiceNumber}</Badge>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-muted-foreground">
+                          {ren.previousEndDate
+                            ? `Previous: ${ren.previousStartDate?.slice(0, 10) ?? '—'} → ${ren.previousEndDate.slice(0, 10)} • `
+                            : ''}
+                          {ren.seatNumber ? `Seat #${ren.seatNumber}` : 'No seat'}
+                          {ren.shiftName ? ` (${ren.shiftName})` : ''} • Fee: ₹
+                          {ren.totalAmount.toLocaleString('en-IN')}
+                        </p>
+                      </div>
+                      <div className="text-right text-[11px] text-muted-foreground">
+                        <p>Renewed {new Date(ren.createdAt).toLocaleDateString()}</p>
+                        {ren.performedByName && <p>By {ren.performedByName}</p>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}

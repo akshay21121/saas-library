@@ -194,7 +194,7 @@ export class StudentsAttendanceService {
           throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Student not found');
         }
 
-        const [admissions, bookings, attendanceRecords, invoices, payments] =
+        const [admissions, bookings, attendanceRecords, invoices, payments, renewals] =
           await Promise.all([
             tx.admission.findMany({
               where: { tenantId, studentId },
@@ -250,6 +250,12 @@ export class StudentsAttendanceService {
                 referenceNo: true,
               },
             }),
+            typeof (tx as any).membershipRenewal?.findMany === 'function'
+              ? (tx as any).membershipRenewal.findMany({
+                  where: { tenantId, studentId },
+                  orderBy: { createdAt: 'desc' },
+                })
+              : Promise.resolve([]),
           ]);
 
         const attendanceSummary = {
@@ -281,6 +287,13 @@ export class StudentsAttendanceService {
           payments: payments.map((p) => ({
             ...p,
             amount: Number(p.amount),
+          })),
+          renewals: (renewals as any[]).map((r) => ({
+            ...r,
+            renewalFee: Number(r.renewalFee),
+            discountAmount: Number(r.discountAmount),
+            extraCharges: Number(r.extraCharges),
+            totalAmount: Number(r.totalAmount),
           })),
         };
       },

@@ -7,14 +7,18 @@ import {
   checkInOutAttendanceSchema,
   createAdmissionSchema,
   createStudentSchema,
+  executeRenewalSchema,
   getAttendanceQuerySchema,
   listStudentsQuerySchema,
   markAttendanceSchema,
+  renewalPreviewQuerySchema,
+  renewalsListQuerySchema,
   updateAdmissionSchema,
   updateStudentSchema,
 } from '@librarypilot/shared';
 import { getPrismaClient } from '../db/prisma.js';
 import { resolveEffectiveTenant } from '../middleware/auth.js';
+import { RenewalService } from '../modules/renewals/renewal.service.js';
 import { StudentsAttendanceService } from '../modules/studentsAttendance/studentsAttendance.service.js';
 import { AppError } from '../utils/errors.js';
 import type { TenantFileStorage } from '../utils/uploads.js';
@@ -30,6 +34,42 @@ export function createStudentsAttendanceRouter(
 ): Router {
   const router = Router();
   const service = new StudentsAttendanceService(fileStorage, prisma);
+  const renewalService = new RenewalService(prisma);
+
+  router.get('/renewals', async (req, res) => {
+    const { tenantId, readOnly } = resolveEffectiveTenant(req);
+    const query = renewalsListQuerySchema.parse(req.query);
+    const result = await renewalService.listUpcomingRenewals(tenantId, query, readOnly);
+    res.json(result);
+  });
+
+  router.get('/students/:studentId/renewal-preview', async (req, res) => {
+    const { tenantId, readOnly } = resolveEffectiveTenant(req);
+    const query = renewalPreviewQuerySchema.parse(req.query);
+    const preview = await renewalService.getRenewalPreview(
+      tenantId,
+      String(req.params.studentId),
+      query,
+      readOnly,
+    );
+    res.json(preview);
+  });
+
+  router.post('/students/:studentId/renew', async (req, res) => {
+    const { tenantId } = resolveEffectiveTenant(req);
+    const input = executeRenewalSchema.parse(req.body);
+    const result = await renewalService.executeRenewal(
+      tenantId,
+      String(req.params.studentId),
+      input,
+      {
+        userId: req.auth!.userId,
+        role: req.auth!.role,
+        ipAddress: req.ip,
+      },
+    );
+    res.status(result.idempotent ? 200 : 201).json(result);
+  });
 
   router.get('/students', async (req, res) => {
     const { tenantId, readOnly } = resolveEffectiveTenant(req);

@@ -14,12 +14,14 @@ import {
   LogOut,
   Plus,
   Power,
+  RefreshCw,
   Search,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -38,7 +40,9 @@ import {
 } from '@/lib/studentsAttendanceApi';
 import { useAuthStore } from '@/store/authStore';
 import { AdmissionModal } from './students/AdmissionModal';
+import { RenewMembershipModal } from './students/RenewMembershipModal';
 import { StudentProfileModal } from './students/StudentProfileModal';
+import { UpcomingRenewalsSection } from './students/UpcomingRenewalsSection';
 
 interface StudentFormState {
   id: string | null;
@@ -88,9 +92,19 @@ export function StudentsAttendancePage() {
   const queryClient = useQueryClient();
   const { user } = useAuthStore();
   const isReadOnly = user?.inspection?.readOnly === true;
+  const [searchParams] = useSearchParams();
 
-  const [activeTab, setActiveTab] = useState<'students' | 'attendance' | 'summary'>(
-    'students',
+  const initialTab =
+    searchParams.get('tab') === 'renewals'
+      ? 'renewals'
+      : searchParams.get('tab') === 'attendance'
+        ? 'attendance'
+        : searchParams.get('tab') === 'summary'
+          ? 'summary'
+          : 'students';
+
+  const [activeTab, setActiveTab] = useState<'students' | 'renewals' | 'attendance' | 'summary'>(
+    initialTab,
   );
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
   const [feedbackSuccess, setFeedbackSuccess] = useState<string | null>(null);
@@ -106,6 +120,10 @@ export function StudentsAttendancePage() {
   const [admissionStudent, setAdmissionStudent] = useState<StudentListItemDto | null>(
     null,
   );
+  const [renewTarget, setRenewTarget] = useState<{
+    studentId: string;
+    admissionId?: string | null;
+  } | null>(null);
 
   // Attendance controls
   const [attDate, setAttDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -302,6 +320,14 @@ export function StudentsAttendancePage() {
           </Button>
           <Button
             type="button"
+            variant={activeTab === 'renewals' ? 'default' : 'outline'}
+            onClick={() => setActiveTab('renewals')}
+          >
+            <RefreshCw className="mr-2 h-4 w-4" />
+            Upcoming Renewals
+          </Button>
+          <Button
+            type="button"
             variant={activeTab === 'attendance' ? 'default' : 'outline'}
             onClick={() => setActiveTab('attendance')}
           >
@@ -457,6 +483,22 @@ export function StudentsAttendancePage() {
                           type="button"
                           size="sm"
                           variant="outline"
+                          aria-label={`Renew membership for ${student.fullName}`}
+                          title="Renew Membership"
+                          onClick={() =>
+                            setRenewTarget({
+                              studentId: student.id,
+                              admissionId: student.activeAdmission?.id ?? null,
+                            })
+                          }
+                          disabled={isReadOnly || !student.isActive}
+                        >
+                          <RefreshCw className="h-3.5 w-3.5 text-primary" />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
                           aria-label={`Edit ${student.fullName}`}
                           onClick={() => openEditStudentModal(student)}
                           disabled={isReadOnly}
@@ -508,6 +550,19 @@ export function StudentsAttendancePage() {
             </div>
           )}
         </div>
+      )}
+
+      {activeTab === 'renewals' && (
+        <UpcomingRenewalsSection
+          isReadOnly={isReadOnly}
+          onViewProfile={(sid) => setProfileStudentId(sid)}
+          onRenewClick={(item) =>
+            setRenewTarget({
+              studentId: item.studentId,
+              admissionId: item.admissionId,
+            })
+          }
+        />
       )}
 
       {activeTab === 'attendance' && (
@@ -962,12 +1017,29 @@ export function StudentsAttendancePage() {
           studentId={profileStudentId}
           isReadOnly={isReadOnly}
           onClose={() => setProfileStudentId(null)}
+          onOpenRenew={() => {
+            const targetId = profileStudentId;
+            setProfileStudentId(null);
+            setRenewTarget({ studentId: targetId });
+          }}
           onOpenAdmission={() => {
             const st = students.find((s) => s.id === profileStudentId);
             if (st) {
               setProfileStudentId(null);
               setAdmissionStudent(st);
             }
+          }}
+        />
+      )}
+
+      {renewTarget && (
+        <RenewMembershipModal
+          studentId={renewTarget.studentId}
+          admissionId={renewTarget.admissionId}
+          onClose={() => setRenewTarget(null)}
+          onSuccess={(msg) => {
+            setFeedbackError(null);
+            setFeedbackSuccess(msg);
           }}
         />
       )}

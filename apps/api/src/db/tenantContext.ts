@@ -21,6 +21,7 @@ export const STRICT_TENANT_TABLES = [
   'bookings',
   'students',
   'admissions',
+  'membership_renewals',
   'fee_structures',
   'invoices',
   'invoice_items',

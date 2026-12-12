@@ -477,14 +477,30 @@ describe('Advanced Notification Center & Multi-Channel Alert Tracking', () => {
       isActive: true,
     });
 
-    // Rahul has fee due 2026-12-15 (3 days away from Dec 12) AND membership expiring 2026-12-15
+    const istParts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date());
+    const todayIst = `${istParts.find((p) => p.type === 'year')!.value}-${istParts.find((p) => p.type === 'month')!.value}-${istParts.find((p) => p.type === 'day')!.value}`;
+    const addIstDays = (iso: string, days: number) => {
+      const [y, m, d] = iso.split('-').map(Number);
+      const dt = new Date(Date.UTC(y!, m! - 1, d!));
+      dt.setUTCDate(dt.getUTCDate() + days);
+      return dt.toISOString().slice(0, 10);
+    };
+    const inThreeDaysIso = addIstDays(todayIst, 3);
+    const inThirtyThreeDaysIso = addIstDays(todayIst, 33);
+
+    // Rahul has fee due in 3 days AND membership expiring in 3 days
     const rahulInvId = randomUUID();
     db.invoices.set(rahulInvId, {
       id: rahulInvId,
       tenantId: tenantA,
       studentId: rahulId,
       invoiceNumber: 'INV-2026-1001',
-      dueDate: new Date('2026-12-15T00:00:00.000Z'),
+      dueDate: new Date(`${inThreeDaysIso}T00:00:00.000Z`),
       totalAmount: 1200,
       paidAmount: 0,
       status: 'UNPAID',
@@ -496,7 +512,7 @@ describe('Advanced Notification Center & Multi-Channel Alert Tracking', () => {
       studentId: rahulId,
       admissionNo: 'ADM-2026-101',
       status: 'ACTIVE',
-      endDate: new Date('2026-12-15T00:00:00.000Z'),
+      endDate: new Date(`${inThreeDaysIso}T00:00:00.000Z`),
     });
 
     // Vikram has membership expiring in 3 days but NO email address
@@ -507,10 +523,10 @@ describe('Advanced Notification Center & Multi-Channel Alert Tracking', () => {
       studentId: noEmailStudentId,
       admissionNo: 'ADM-2026-102',
       status: 'ACTIVE',
-      endDate: new Date('2026-12-15T00:00:00.000Z'),
+      endDate: new Date(`${inThreeDaysIso}T00:00:00.000Z`),
     });
 
-    // Tenant A SaaS Subscription expires in 3 days (2026-12-15)
+    // Tenant A SaaS Subscription expires in 3 days
     const subAId = randomUUID();
     db.subscriptions.set(subAId, {
       id: subAId,
@@ -519,13 +535,13 @@ describe('Advanced Notification Center & Multi-Channel Alert Tracking', () => {
       status: 'ACTIVE',
       billingCycle: 'MONTHLY',
       amount: 1999,
-      endsAt: new Date('2026-12-15T00:00:00.000Z'),
+      endsAt: new Date(`${inThreeDaysIso}T00:00:00.000Z`),
       trialEndsAt: null,
       createdAt: new Date('2026-11-15T00:00:00.000Z'),
     });
 
     const scheduler = new NotificationSchedulerService(testEnv, emailService, db.prisma);
-    const runAt = new Date('2026-12-12T05:00:00.000Z'); // 10:30 AM IST on 2026-12-12
+    const runAt = new Date(`${todayIst}T05:00:00.000Z`); // 10:30 AM IST today
     const summary1 = await scheduler.runOnce(runAt);
 
     // 2 student notifications (1 combined for Rahul, 1 membership for Vikram) + 1 subscription alert
@@ -536,7 +552,7 @@ describe('Advanced Notification Center & Multi-Channel Alert Tracking', () => {
     expect(summary1.emailsSkippedNoEmail).toBe(1); // Vikram skipped cleanly without throwing
 
     // Running again on restart must NOT create duplicate notifications or duplicate emails!
-    const summary2 = await scheduler.runOnce(new Date('2026-12-12T09:00:00.000Z'));
+    const summary2 = await scheduler.runOnce(new Date(`${todayIst}T09:00:00.000Z`));
     expect(summary2.studentNotificationsCreated).toBe(0);
     expect(summary2.subscriptionAlertsCreated).toBe(0);
     expect(summary2.emailsSent).toBe(0);
@@ -550,7 +566,7 @@ describe('Advanced Notification Center & Multi-Channel Alert Tracking', () => {
     expect(ownerNotifsRes.body.unreadCount).toBe(3);
     expect(ownerNotifsRes.body.subscriptionAlert).toMatchObject({
       planName: 'Growth Plan',
-      expiryDate: '2026-12-15',
+      expiryDate: inThreeDaysIso,
       daysRemaining: 3,
       isExpired: false,
     });
@@ -561,8 +577,8 @@ describe('Advanced Notification Center & Multi-Channel Alert Tracking', () => {
     expect(combined).toBeDefined();
     expect(combined.title).toContain('Rahul Sharma');
     expect(combined.metadata.feeAmount).toBe(1200);
-    expect(combined.metadata.feeDueDate).toBe('2026-12-15');
-    expect(combined.metadata.membershipExpiryDate).toBe('2026-12-15');
+    expect(combined.metadata.feeDueDate).toBe(inThreeDaysIso);
+    expect(combined.metadata.membershipExpiryDate).toBe(inThreeDaysIso);
     expect(combined.emailStatus).toBe('PROVIDER_ACCEPTED'); // NEVER falsely DELIVRED
     expect(combined.whatsappStatus).toBe('NOT_SENT'); // Manual Mode unclicked
 
@@ -644,19 +660,19 @@ describe('Advanced Notification Center & Multi-Channel Alert Tracking', () => {
     // Renew Rahul's admission & Vikram's admission + Tenant A subscription to next month
     db.admissions.set(rahulAdmId, {
       ...db.admissions.get(rahulAdmId),
-      endDate: new Date('2027-01-15T00:00:00.000Z'),
+      endDate: new Date(`${inThirtyThreeDaysIso}T00:00:00.000Z`),
     });
     db.admissions.set(vikramAdmId, {
       ...db.admissions.get(vikramAdmId),
-      endDate: new Date('2027-01-15T00:00:00.000Z'),
+      endDate: new Date(`${inThirtyThreeDaysIso}T00:00:00.000Z`),
     });
     db.subscriptions.set(subAId, {
       ...db.subscriptions.get(subAId),
-      endsAt: new Date('2027-01-15T00:00:00.000Z'),
+      endsAt: new Date(`${inThirtyThreeDaysIso}T00:00:00.000Z`),
     });
 
-    // Run on due/expiry date (2026-12-15): ZERO reminders should fire now because all were paid/renewed!
-    const onDueRun = await scheduler.runOnce(new Date('2026-12-15T05:00:00.000Z'));
+    // Run on due/expiry date: ZERO reminders should fire now because all were paid/renewed!
+    const onDueRun = await scheduler.runOnce(new Date(`${inThreeDaysIso}T05:00:00.000Z`));
     expect(onDueRun.studentNotificationsCreated).toBe(0);
     expect(onDueRun.subscriptionAlertsCreated).toBe(0);
     expect(emailTransport.sendMail).toHaveBeenCalledTimes(2);

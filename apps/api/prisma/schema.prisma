@@ -217,6 +217,7 @@ model Tenant {
   emailLogs            EmailLog[]
   whatsappLogs        WhatsappLog[]
   notifications       Notification[]
+  membershipRenewals  MembershipRenewal[]
   auditLogs           AuditLog[]
 
   @@index([status])
@@ -657,6 +658,7 @@ model Student {
   attendanceRecords Attendance[]
   whatsappLogs      WhatsappLog[]
   notifications     Notification[]
+  renewals          MembershipRenewal[]
 
   @@index([tenantId])
   @@index([tenantId, mobile])
@@ -1176,6 +1178,46 @@ model Notification {
   @@index([tenantId, category])
   @@index([userId, isRead])
   @@map("notifications")
+}
+
+model MembershipRenewal {
+  id                  String    @id @default(uuid()) @db.Uuid
+  tenantId            String    @map("tenant_id") @db.Uuid
+  studentId           String    @map("student_id") @db.Uuid
+  previousAdmissionId String?   @map("previous_admission_id") @db.Uuid
+  newAdmissionId      String    @map("new_admission_id") @db.Uuid
+  previousBookingId   String?   @map("previous_booking_id") @db.Uuid
+  newBookingId        String?   @map("new_booking_id") @db.Uuid
+  invoiceId           String?   @map("invoice_id") @db.Uuid
+  seatId              String?   @map("seat_id") @db.Uuid
+  shiftId             String?   @map("shift_id") @db.Uuid
+  feeStructureId      String?   @map("fee_structure_id") @db.Uuid
+  durationOption      String    @map("duration_option") @db.VarChar(30)
+  durationDays        Int       @map("duration_days")
+  previousStartDate   DateTime? @map("previous_start_date") @db.Date
+  previousEndDate     DateTime? @map("previous_end_date") @db.Date
+  newStartDate        DateTime  @map("new_start_date") @db.Date
+  newEndDate          DateTime  @map("new_end_date") @db.Date
+  renewalFee          Decimal   @default(0) @map("renewal_fee") @db.Decimal(12, 2)
+  discountAmount      Decimal   @default(0) @map("discount_amount") @db.Decimal(12, 2)
+  extraCharges        Decimal   @default(0) @map("extra_charges") @db.Decimal(12, 2)
+  totalAmount         Decimal   @default(0) @map("total_amount") @db.Decimal(12, 2)
+  seatNumber          Int?      @map("seat_number")
+  shiftName           String?   @map("shift_name") @db.VarChar(80)
+  invoiceNumber       String?   @map("invoice_number") @db.VarChar(50)
+  idempotencyKey      String?   @map("idempotency_key") @db.VarChar(128)
+  performedById       String?   @map("performed_by_id") @db.Uuid
+  performedByName     String?   @map("performed_by_name") @db.VarChar(120)
+  notes               String?   @db.Text
+  createdAt           DateTime  @default(now()) @map("created_at")
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, studentId])
+  @@index([tenantId, createdAt])
+  @@map("membership_renewals")
 }
 
 model AuditLog {

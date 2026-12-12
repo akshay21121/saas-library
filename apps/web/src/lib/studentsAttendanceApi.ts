@@ -3,6 +3,9 @@ import type {
   AttendanceStatusValue,
   CreateAdmissionInput,
   CreateStudentInput,
+  ExecuteRenewalInput,
+  RenewalDurationValue,
+  RenewalListFilter,
   UpdateAdmissionInput,
   UpdateStudentInput,
 } from '@librarypilot/shared';
@@ -120,6 +123,163 @@ export interface StudentProfileDto {
     status: string;
     paidAt: string;
     referenceNo: string | null;
+  }>;
+  renewals?: Array<{
+    id: string;
+    durationOption: string;
+    durationDays: number;
+    previousStartDate: string | null;
+    previousEndDate: string | null;
+    newStartDate: string;
+    newEndDate: string;
+    renewalFee: number;
+    discountAmount: number;
+    extraCharges: number;
+    totalAmount: number;
+    seatNumber: number | null;
+    shiftName: string | null;
+    invoiceNumber: string | null;
+    performedByName: string | null;
+    createdAt: string;
+  }>;
+}
+
+export interface UpcomingRenewalItemDto {
+  studentId: string;
+  studentName: string;
+  studentMobile: string;
+  admissionId: string;
+  admissionNo: string;
+  admissionStatus: AdmissionStatusValue;
+  bookingId: string | null;
+  seatId: string | null;
+  seatNumber: number | null;
+  seatLabel: string | null;
+  shiftId: string | null;
+  shiftName: string | null;
+  shiftShortLabel: string | null;
+  feeStructureId: string | null;
+  feePlanName: string | null;
+  currentMonthlyFee: number;
+  startDate: string | null;
+  endDate: string | null;
+  daysRemaining: number | null;
+  pendingBalance: number;
+  membershipBucket: 'EXPIRING_TODAY' | 'EXPIRING_SOON' | 'EXPIRED' | 'RENEWED' | 'ACTIVE';
+  latestRenewal: {
+    id: string;
+    renewedAt: string;
+    newEndDate: string | null;
+    totalAmount: number;
+    invoiceNumber: string | null;
+  } | null;
+}
+
+export interface UpcomingRenewalsResponseDto {
+  todayIso: string;
+  timezone: string;
+  currency: string;
+  counts: {
+    expiring7Days: number;
+    expiring3Days: number;
+    expiringTomorrow: number;
+    expiringToday: number;
+    expired: number;
+    renewed: number;
+  };
+  shifts: Array<{ id: string; name: string; shortLabel: string }>;
+  items: UpcomingRenewalItemDto[];
+}
+
+export interface RenewalPreviewDto {
+  todayIso: string;
+  timezone: string;
+  currency: string;
+  student: {
+    id: string;
+    fullName: string;
+    mobile: string;
+    email: string | null;
+    isActive: boolean;
+  };
+  currentMembership: {
+    admissionId: string | null;
+    admissionNo: string | null;
+    status: AdmissionStatusValue | null;
+    startDate: string | null;
+    endDate: string | null;
+    isExpired: boolean;
+    expiredGapDays: number;
+  };
+  currentBooking: {
+    bookingId: string;
+    seatId: string;
+    seatNumber: number | null;
+    shiftId: string;
+    shiftName: string | null;
+    status: string;
+  } | null;
+  proposedPeriod: {
+    durationOption: RenewalDurationValue;
+    inclusiveDays: number;
+    newStartDate: string;
+    newEndDate: string;
+    isExpiredRenewal: boolean;
+    expiredGapDays: number;
+  };
+  selectedSeat: { id: string; seatNumber: number; label: string | null } | null;
+  selectedShift: {
+    id: string;
+    name: string;
+    shortLabel: string;
+    isOvernight: boolean;
+  } | null;
+  selectedFeeStructure: {
+    id: string;
+    name: string;
+    durationType: string;
+    durationDays: number | null;
+    baseAmount: number;
+  } | null;
+  feeBreakdown: {
+    renewalFee: number;
+    discountAmount: number;
+    extraCharges: number;
+    newRenewalAmount: number;
+    existingPendingBalance: number;
+    totalOutstandingAfterRenewal: number;
+  };
+  seatConflict: {
+    hasConflict: boolean;
+    message: string | null;
+    holderStudentName: string | null;
+    holderShiftName: string | null;
+    conflictingRange: string | null;
+  };
+  availableSeats: Array<{
+    id: string;
+    seatNumber: number;
+    label: string | null;
+    status: string;
+    isAvailable: boolean;
+    conflictReason: string | null;
+  }>;
+  shifts: Array<{
+    id: string;
+    name: string;
+    shortLabel: string;
+    startTime: string;
+    endTime: string;
+    isOvernight: boolean;
+  }>;
+  feeStructures: Array<{
+    id: string;
+    name: string;
+    durationType: string;
+    durationDays: number | null;
+    baseAmount: number;
+    shiftId: string | null;
+    seatId: string | null;
   }>;
 }
 
@@ -286,4 +446,63 @@ export async function fetchMonthlyAttendanceSummaryApi(params: {
   return apiRequest<MonthlyAttendanceSummaryDto>(
     `/owner/attendance/summary?${qs.toString()}`,
   );
+}
+
+export async function fetchUpcomingRenewalsApi(params: {
+  filter?: RenewalListFilter;
+  search?: string;
+  shiftId?: string;
+} = {}): Promise<UpcomingRenewalsResponseDto> {
+  const qs = new URLSearchParams();
+  if (params.filter) qs.set('filter', params.filter);
+  if (params.search) qs.set('search', params.search);
+  if (params.shiftId) qs.set('shiftId', params.shiftId);
+  const query = qs.toString();
+  return apiRequest<UpcomingRenewalsResponseDto>(
+    `/owner/renewals${query ? `?${query}` : ''}`,
+  );
+}
+
+export async function fetchRenewalPreviewApi(
+  studentId: string,
+  params: {
+    admissionId?: string;
+    durationOption?: RenewalDurationValue;
+    customDays?: number;
+    seatId?: string | null;
+    shiftId?: string | null;
+    feeStructureId?: string | null;
+    discountAmount?: number;
+    extraCharges?: number;
+  } = {},
+): Promise<RenewalPreviewDto> {
+  const qs = new URLSearchParams();
+  if (params.admissionId) qs.set('admissionId', params.admissionId);
+  if (params.durationOption) qs.set('durationOption', params.durationOption);
+  if (params.customDays) qs.set('customDays', String(params.customDays));
+  if (params.seatId) qs.set('seatId', params.seatId);
+  if (params.shiftId) qs.set('shiftId', params.shiftId);
+  if (params.feeStructureId) qs.set('feeStructureId', params.feeStructureId);
+  if (params.discountAmount !== undefined) qs.set('discountAmount', String(params.discountAmount));
+  if (params.extraCharges !== undefined) qs.set('extraCharges', String(params.extraCharges));
+  const query = qs.toString();
+  return apiRequest<RenewalPreviewDto>(
+    `/owner/students/${studentId}/renewal-preview${query ? `?${query}` : ''}`,
+  );
+}
+
+export async function executeStudentRenewalApi(
+  studentId: string,
+  input: ExecuteRenewalInput,
+) {
+  return apiRequest<{
+    idempotent: boolean;
+    renewal: { id: string; invoiceNumber: string | null } | null;
+    admission: { id: string; admissionNo: string; endDate: string | null };
+    booking: { id: string; seatId: string; shiftId: string } | null;
+    invoice: { id: string; invoiceNumber: string; totalAmount: number } | null;
+  }>(`/owner/students/${studentId}/renew`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
 }
