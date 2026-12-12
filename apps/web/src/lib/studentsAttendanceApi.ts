@@ -4,6 +4,7 @@ import type {
   CreateAdmissionInput,
   CreateStudentInput,
   ExecuteRenewalInput,
+  ExpiredStartMode,
   RenewalDurationValue,
   RenewalListFilter,
   UpdateAdmissionInput,
@@ -206,11 +207,33 @@ export interface RenewalPreviewDto {
     admissionId: string | null;
     admissionNo: string | null;
     status: AdmissionStatusValue | null;
+    validityStatus:
+      | 'EXPIRED'
+      | 'EXPIRING_TODAY'
+      | 'EXPIRING_SOON'
+      | 'ACTIVE'
+      | 'MISSING_EXPIRY';
+    planName: string | null;
     startDate: string | null;
     endDate: string | null;
+    totalDurationDays: number | null;
+    daysRemaining: number | null;
     isExpired: boolean;
     expiredGapDays: number;
+    expiryMissing: boolean;
+    feeAmount: number;
+    paidAmount: number;
+    pendingAmount: number;
+    paymentStatus: 'PAID' | 'PARTIAL' | 'UNPAID' | 'NO_INVOICE';
+    paidThroughDate: string | null;
   };
+  scheduledRenewals: Array<{
+    admissionId: string;
+    admissionNo: string;
+    startDate: string | null;
+    endDate: string | null;
+    planName: string;
+  }>;
   currentBooking: {
     bookingId: string;
     seatId: string;
@@ -222,10 +245,12 @@ export interface RenewalPreviewDto {
   proposedPeriod: {
     durationOption: RenewalDurationValue;
     inclusiveDays: number;
-    newStartDate: string;
-    newEndDate: string;
+    newStartDate: string | null;
+    newEndDate: string | null;
     isExpiredRenewal: boolean;
     expiredGapDays: number;
+    expiryMissing: boolean;
+    expiredStartMode: ExpiredStartMode;
   };
   selectedSeat: { id: string; seatNumber: number; label: string | null } | null;
   selectedShift: {
@@ -474,6 +499,8 @@ export async function fetchRenewalPreviewApi(
     feeStructureId?: string | null;
     discountAmount?: number;
     extraCharges?: number;
+    expiredStartMode?: ExpiredStartMode;
+    resolvedCurrentEndDate?: string;
   } = {},
 ): Promise<RenewalPreviewDto> {
   const qs = new URLSearchParams();
@@ -485,6 +512,10 @@ export async function fetchRenewalPreviewApi(
   if (params.feeStructureId) qs.set('feeStructureId', params.feeStructureId);
   if (params.discountAmount !== undefined) qs.set('discountAmount', String(params.discountAmount));
   if (params.extraCharges !== undefined) qs.set('extraCharges', String(params.extraCharges));
+  if (params.expiredStartMode) qs.set('expiredStartMode', params.expiredStartMode);
+  if (params.resolvedCurrentEndDate) {
+    qs.set('resolvedCurrentEndDate', params.resolvedCurrentEndDate);
+  }
   const query = qs.toString();
   return apiRequest<RenewalPreviewDto>(
     `/owner/students/${studentId}/renewal-preview${query ? `?${query}` : ''}`,

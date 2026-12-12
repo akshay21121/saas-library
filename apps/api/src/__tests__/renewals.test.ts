@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
+import { addCalendarMonthsInclusiveEnd, computeRenewalEndDate, computeRenewalStartDate } from '@librarypilot/shared';
 import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../app.js';
@@ -42,6 +43,14 @@ function createRenewalTestPrisma() {
     for (const [k, v] of Object.entries(where)) {
       if (v && typeof v === 'object' && 'in' in v) {
         if (!(v as any).in.includes(row[k])) return false;
+        continue;
+      }
+      if (v && typeof v === 'object' && 'notIn' in v) {
+        if ((v as any).notIn.includes(row[k])) return false;
+        continue;
+      }
+      if (v && typeof v === 'object' && 'not' in v) {
+        if (row[k] === (v as any).not) return false;
         continue;
       }
       if (row[k] !== v) return false;
@@ -619,9 +628,13 @@ describe('One-Click Student Membership & Seat Renewal System', () => {
     expect(db.invoices.get(oldPartialInvId).paidAmount).toBe(500);
     expect(db.invoices.get(oldPartialInvId).status).toBe('PARTIAL');
 
-    // Old booking & admission completed in history; new ones active; seats remain synced!
+    // Old booking replaced for same (seat, shift); old active admission STAYS ACTIVE until its expiry date!
     expect(db.bookings.get(bk1Id).status).toBe('COMPLETED');
-    expect(db.admissions.get(adm1Id).status).toBe('COMPLETED');
+    expect(db.admissions.get(adm1Id).status).toBe('ACTIVE');
+    expect(db.admissions.get(adm1Id).endDate.toISOString().slice(0, 10)).toBe(shiftDateIso(today, 3));
+    expect(prevRes.body.currentMembership.validityStatus).toBe('EXPIRING_SOON');
+    expect(prevRes.body.currentMembership.paymentStatus).toBe('PARTIAL');
+    expect(prevRes.body.currentMembership.paidThroughDate).toBeNull();
     const seatsSync = await request(app)
       .get('/api/v1/owner/seats')
       .set('Authorization', `Bearer ${ownerAToken}`);
@@ -776,5 +789,131 @@ describe('One-Click Student Membership & Seat Renewal System', () => {
       .set('Authorization', `Bearer ${inspectStart.body.accessToken}`)
       .send({ durationOption: '1_MONTH' });
     expect(inspectRenew.status).toBe(403);
+  });
+
+  it('calculates exact calendar months including February & leap years without 30-day rounding', () => {
+    // Active membership 01 Dec 2026 -> 31 Dec 2026, today 13 Dec 2026
+    const startDec = computeRenewalStartDate('2026-12-31', '2026-12-13');
+    expect(startDec).toEqual({
+      newStartDate: '2027-01-01',
+      isExpiredRenewal: false,
+      expiredGapDays: 0,
+      expiryMissing: false,
+    });
+    expect(computeRenewalEndDate('2027-01-01', '1_MONTH')).toEqual({
+      newEndDate: '2027-01-31',
+      inclusiveDays: 31,
+    });
+    expect(computeRenewalEndDate('2027-01-01', '2_MONTHS')).toEqual({
+      newEndDate: '2027-02-28',
+      inclusiveDays: 59,
+    });
+    expect(computeRenewalEndDate('2027-01-01', '3_MONTHS')).toEqual({
+      newEndDate: '2027-03-31',
+      inclusiveDays: 90,
+    });
+    // Leap year 2028 Feb -> 29 days!
+    expect(addCalendarMonthsInclusiveEnd('2028-02-01', 1)).toBe('2028-02-29');
+    expect(addCalendarMonthsInclusiveEnd('2028-01-31', 1)).toBe('2028-02-29');
+  });
+
+  it('handles missing expiry safely, respects Booking.endDate fallback, supports consecutive advance renewals & expired start choice, prevents overlap, and distinguishes payment coverage', async () => {
+    const today = todayIstIso();
+
+    // 1) Student whose Admission.endDate is null BUT Booking.endDate holds authoritative end date
+    const fallbackStuId = randomUUID();
+    db.students.set(fallbackStuId, { id: fallbackStuId, tenantId: tenantA, fullName: 'Fallback Booking Student', mobile: '9998880001', isActive: true });
+    const fallbackAdmId = randomUUID();
+    const expectedEndIso = shiftDateIso(today, 15);
+    db.admissions.set(fallbackAdmId, {
+      id: fallbackAdmId, tenantId: tenantA, studentId: fallbackStuId, feeStructureId: feeMonthlyId, admissionNo: 'ADM-FB-1',
+      status: 'ACTIVE', startDate: new Date(`${shiftDateIso(today, -15)}T00:00:00.000Z`), endDate: null, discountAmount: 0, createdAt: new Date(),
+    });
+    db.bookings.set(randomUUID(), {
+      id: randomUUID(), tenantId: tenantA, seatId: seat2Id, shiftId: shiftMorningId, studentId: fallbackStuId, admissionId: fallbackAdmId,
+      status: 'BOOKED', startDate: new Date(`${shiftDateIso(today, -15)}T00:00:00.000Z`), endDate: new Date(`${expectedEndIso}T00:00:00.000Z`), createdAt: new Date(),
+    });
+    db.invoices.set(randomUUID(), {
+      id: randomUUID(), tenantId: tenantA, studentId: fallbackStuId, admissionId: fallbackAdmId,
+      invoiceNumber: 'INV-FB-PAID', dueDate: new Date(), totalAmount: 1200, paidAmount: 1200, status: 'PAID',
+    });
+
+    const fbPrev = await request(app)
+      .get(`/api/v1/owner/students/${fallbackStuId}/renewal-preview`)
+      .set('Authorization', `Bearer ${ownerAToken}`);
+    expect(fbPrev.status).toBe(200);
+    expect(fbPrev.body.currentMembership.expiryMissing).toBe(false);
+    expect(fbPrev.body.currentMembership.endDate).toBe(expectedEndIso);
+    expect(fbPrev.body.currentMembership.paymentStatus).toBe('PAID');
+    expect(fbPrev.body.currentMembership.paidThroughDate).toBe(expectedEndIso);
+    expect(fbPrev.body.proposedPeriod.newStartDate).toBe(shiftDateIso(today, 16));
+
+    // 2) Student with NO expiry anywhere -> warns & blocks until resolved, never silently uses today!
+    const missingStuId = randomUUID();
+    db.students.set(missingStuId, { id: missingStuId, tenantId: tenantA, fullName: 'Missing Expiry Student', mobile: '9998880002', isActive: true });
+    const missingAdmId = randomUUID();
+    db.admissions.set(missingAdmId, {
+      id: missingAdmId, tenantId: tenantA, studentId: missingStuId, feeStructureId: feeMonthlyId, admissionNo: 'ADM-MS-1',
+      status: 'ACTIVE', startDate: new Date(`${shiftDateIso(today, -10)}T00:00:00.000Z`), endDate: null, discountAmount: 0, createdAt: new Date(),
+    });
+    const msPrev = await request(app)
+      .get(`/api/v1/owner/students/${missingStuId}/renewal-preview`)
+      .set('Authorization', `Bearer ${ownerAToken}`);
+    expect(msPrev.status).toBe(200);
+    expect(msPrev.body.currentMembership.expiryMissing).toBe(true);
+    expect(msPrev.body.currentMembership.validityStatus).toBe('MISSING_EXPIRY');
+    expect(msPrev.body.proposedPeriod.newStartDate).toBeNull();
+
+    const blockedMissing = await request(app)
+      .post(`/api/v1/owner/students/${missingStuId}/renew`)
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send({ durationOption: '1_MONTH' });
+    expect(blockedMissing.status).toBe(400);
+
+    const resolvedDate = shiftDateIso(today, 10);
+    const resolvedRenew = await request(app)
+      .post(`/api/v1/owner/students/${missingStuId}/renew`)
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send({
+        durationOption: '1_MONTH',
+        resolvedCurrentEndDate: resolvedDate,
+        generateInvoice: true,
+      });
+    expect(resolvedRenew.status).toBe(201);
+    expect(resolvedRenew.body.admission.startDate.slice(0, 10)).toBe(shiftDateIso(today, 11));
+    expect(db.admissions.get(missingAdmId).endDate.toISOString().slice(0, 10)).toBe(resolvedDate);
+
+    // 3) Consecutive advance renewal + overlap rejection + reload preview consistency!
+    const existingAdvEnd = resolvedRenew.body.admission.endDate.slice(0, 10);
+    const secondPreview = await request(app)
+      .get(`/api/v1/owner/students/${missingStuId}/renewal-preview`)
+      .set('Authorization', `Bearer ${ownerAToken}`);
+    expect(secondPreview.status).toBe(200);
+    expect(secondPreview.body.currentMembership.admissionId).toBe(missingAdmId);
+    expect(secondPreview.body.scheduledRenewals).toHaveLength(1);
+    expect(secondPreview.body.proposedPeriod.newStartDate).toBe(shiftDateIso(existingAdvEnd, 1));
+
+    const overlapRes = await request(app)
+      .post(`/api/v1/owner/students/${missingStuId}/renew`)
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send({
+        durationOption: '1_MONTH',
+        newStartDate: shiftDateIso(today, 12),
+      });
+    expect(overlapRes.status).toBe(409);
+
+    // 4) Expired membership continuous start mode option works explicitly when requested
+    const expStuId = randomUUID();
+    db.students.set(expStuId, { id: expStuId, tenantId: tenantA, fullName: 'Expired Choice', mobile: '9998880003', isActive: true });
+    db.admissions.set(randomUUID(), {
+      id: randomUUID(), tenantId: tenantA, studentId: expStuId, feeStructureId: feeMonthlyId, admissionNo: 'ADM-EX-1',
+      status: 'ACTIVE', startDate: new Date(`${shiftDateIso(today, -35)}T00:00:00.000Z`), endDate: new Date(`${shiftDateIso(today, -5)}T00:00:00.000Z`), discountAmount: 0, createdAt: new Date(),
+    });
+    const expContPrev = await request(app)
+      .get(`/api/v1/owner/students/${expStuId}/renewal-preview?expiredStartMode=CONTINUOUS_FROM_EXPIRY`)
+      .set('Authorization', `Bearer ${ownerAToken}`);
+    expect(expContPrev.status).toBe(200);
+    expect(expContPrev.body.proposedPeriod.newStartDate).toBe(shiftDateIso(today, -4));
+    expect(expContPrev.body.proposedPeriod.expiredStartMode).toBe('CONTINUOUS_FROM_EXPIRY');
   });
 });

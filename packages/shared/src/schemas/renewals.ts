@@ -38,46 +38,68 @@ export function diffDaysIso(laterIso: string, earlierIso: string): number {
 }
 
 /**
- * Adds N calendar months cleanly (clamping end-of-month like Jan 31 -> Feb 28)
- * and subtracts 1 day for inclusive membership periods (e.g. Jan 1 -> Jan 31, Feb 1 -> Feb 28).
+ * Adds N calendar months cleanly with accurate month-end & leap-year handling.
+ * - Normal start dates (e.g. Jan 1 -> Jan 31, Feb 1 -> Feb 28/29, Jan 15 -> Feb 14) subtract 1 day for inclusive end.
+ * - Month-end overflows (e.g. Jan 31 -> Feb) clamp cleanly to the last day of the target month (Feb 28 or Feb 29).
  */
 export function addCalendarMonthsInclusiveEnd(startIso: string, months: number): string {
   const [y, m, d] = startIso.split('-').map(Number);
+  const day = d ?? 1;
   const targetMonthZero = (m ?? 1) - 1 + months;
   const targetYear = y! + Math.floor(targetMonthZero / 12);
   const normalizedMonthZero = ((targetMonthZero % 12) + 12) % 12;
   const daysInTargetMonth = new Date(
     Date.UTC(targetYear, normalizedMonthZero + 1, 0),
   ).getUTCDate();
-  const clampedDay = Math.min(d ?? 1, daysInTargetMonth);
-  const exclusiveEnd = new Date(Date.UTC(targetYear, normalizedMonthZero, clampedDay));
-  exclusiveEnd.setUTCDate(exclusiveEnd.getUTCDate() - 1);
-  return exclusiveEnd.toISOString().slice(0, 10);
+
+  if (day <= daysInTargetMonth) {
+    const exclusiveEnd = new Date(Date.UTC(targetYear, normalizedMonthZero, day));
+    exclusiveEnd.setUTCDate(exclusiveEnd.getUTCDate() - 1);
+    return exclusiveEnd.toISOString().slice(0, 10);
+  }
+
+  return new Date(Date.UTC(targetYear, normalizedMonthZero, daysInTargetMonth))
+    .toISOString()
+    .slice(0, 10);
 }
 
+export const EXPIRED_START_MODES = ['TODAY', 'CONTINUOUS_FROM_EXPIRY'] as const;
+export type ExpiredStartMode = (typeof EXPIRED_START_MODES)[number];
+
 export function computeRenewalStartDate(
-  currentEndDateIso: string | null | undefined,
+  latestBookedEndDateIso: string | null | undefined,
   todayIso: string,
+  expiredStartMode: ExpiredStartMode = 'TODAY',
 ): {
-  newStartDate: string;
+  newStartDate: string | null;
   isExpiredRenewal: boolean;
   expiredGapDays: number;
+  expiryMissing: boolean;
 } {
-  if (!currentEndDateIso) {
-    return { newStartDate: todayIso, isExpiredRenewal: false, expiredGapDays: 0 };
+  if (!latestBookedEndDateIso) {
+    return {
+      newStartDate: null,
+      isExpiredRenewal: false,
+      expiredGapDays: 0,
+      expiryMissing: true,
+    };
   }
-  const endIso = currentEndDateIso.slice(0, 10);
+  const endIso = latestBookedEndDateIso.slice(0, 10);
   if (endIso >= todayIso) {
     return {
       newStartDate: addDaysIso(endIso, 1),
       isExpiredRenewal: false,
       expiredGapDays: 0,
+      expiryMissing: false,
     };
   }
+  const gapDays = Math.max(0, diffDaysIso(todayIso, endIso));
   return {
-    newStartDate: todayIso,
+    newStartDate:
+      expiredStartMode === 'CONTINUOUS_FROM_EXPIRY' ? addDaysIso(endIso, 1) : todayIso,
     isExpiredRenewal: true,
-    expiredGapDays: Math.max(0, diffDaysIso(todayIso, endIso)),
+    expiredGapDays: gapDays,
+    expiryMissing: false,
   };
 }
 
@@ -155,6 +177,8 @@ export const renewalPreviewQuerySchema = z.object({
   admissionId: z.string().uuid().optional(),
   durationOption: z.enum(RENEWAL_DURATIONS).optional().default('1_MONTH'),
   customDays: z.coerce.number().int().min(1).max(730).optional(),
+  expiredStartMode: z.enum(EXPIRED_START_MODES).optional().default('TODAY'),
+  resolvedCurrentEndDate: z.string().regex(ISO_DATE_REGEX, 'Use YYYY-MM-DD date format').optional(),
   seatId: z.string().uuid().nullable().optional(),
   shiftId: z.string().uuid().nullable().optional(),
   feeStructureId: z.string().uuid().nullable().optional(),
@@ -167,6 +191,8 @@ export const executeRenewalSchema = z.object({
   bookingId: z.string().uuid().nullable().optional(),
   durationOption: z.enum(RENEWAL_DURATIONS).default('1_MONTH'),
   customDays: z.coerce.number().int().min(1).max(730).nullable().optional(),
+  expiredStartMode: z.enum(EXPIRED_START_MODES).optional().default('TODAY'),
+  resolvedCurrentEndDate: z.string().regex(ISO_DATE_REGEX, 'Use YYYY-MM-DD date format').optional(),
   newStartDate: z.string().regex(ISO_DATE_REGEX, 'Use YYYY-MM-DD date format').optional(),
   seatId: z.string().uuid().nullable().optional(),
   shiftId: z.string().uuid().nullable().optional(),

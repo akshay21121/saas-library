@@ -9,6 +9,7 @@ import {
   ERROR_CODES,
   type AppRole,
   type ExecuteRenewalInput,
+  type ExpiredStartMode,
   type RenewalPreviewQuery,
   type RenewalsListQuery,
 } from '@librarypilot/shared';
@@ -77,6 +78,110 @@ function selectApplicableFeeStructure<
     if (byShift) return byShift;
   }
   return active.find((f) => !f.seatId && !f.shiftId) ?? active[0] ?? null;
+}
+
+function resolveAuthoritativeStudentAdmissions<
+  TAdm extends {
+    id: string;
+    admissionNo: string;
+    status: string;
+    startDate: Date;
+    endDate: Date | null;
+    discountAmount: unknown;
+    feeStructureId: string | null;
+    feeStructure?: any;
+  },
+  TBk extends {
+    id: string;
+    admissionId: string | null;
+    seatId: string;
+    shiftId: string;
+    status: string;
+    startDate: Date;
+    endDate: Date | null;
+    reservedUntil: Date | null;
+    seat?: any;
+    shift?: any;
+  },
+  TRen extends {
+    id: string;
+    newAdmissionId: string;
+    newEndDate: Date;
+  },
+>(params: {
+  admissions: TAdm[];
+  bookings: TBk[];
+  renewals: TRen[];
+  todayIso: string;
+  explicitAdmissionId?: string | null;
+}) {
+  const { admissions, bookings, renewals, todayIso, explicitAdmissionId } = params;
+  const nonCancelled = admissions.filter(
+    (a) => a.status !== 'CANCELLED' && a.status !== 'SUSPENDED',
+  );
+
+  // Current membership is the active/non-cancelled admission covering todayIso (started <= today),
+  // preferring active right now (endDate >= today) over expired, before considering future advances.
+  const currentAdmission =
+    (explicitAdmissionId
+      ? nonCancelled.find((a) => a.id === explicitAdmissionId)
+      : nonCancelled.find((a) => {
+          const sIso = formatDateOnly(a.startDate);
+          const eIso = formatDateOnly(a.endDate);
+          return sIso && sIso <= todayIso && (eIso === null || eIso >= todayIso);
+        }) ??
+        nonCancelled.find((a) => {
+          const sIso = formatDateOnly(a.startDate);
+          return sIso && sIso <= todayIso;
+        }) ??
+        nonCancelled[0]) ?? null;
+
+  const futureScheduledAdmissions = nonCancelled
+    .filter((a) => {
+      if (currentAdmission && a.id === currentAdmission.id) return false;
+      const sIso = formatDateOnly(a.startDate);
+      return Boolean(sIso && sIso > todayIso && a.status === 'ACTIVE');
+    })
+    .sort((a, b) =>
+      (formatDateOnly(a.startDate) ?? '').localeCompare(formatDateOnly(b.startDate) ?? ''),
+    );
+
+  // Resolve end date authoritatively from Admission -> matching Booking -> matching MembershipRenewal
+  const resolveEndForAdmission = (adm: TAdm | null): string | null => {
+    if (!adm) return null;
+    const fromAdm = formatDateOnly(adm.endDate);
+    if (fromAdm) return fromAdm;
+    const matchingBooking =
+      bookings.find((b) => b.admissionId === adm.id && b.endDate) ??
+      bookings.find((b) => isBookingCurrentlyActive(b) && b.endDate);
+    const fromBk = formatDateOnly(matchingBooking?.endDate);
+    if (fromBk) return fromBk;
+    const matchingRen = renewals.find((r) => r.newAdmissionId === adm.id);
+    return formatDateOnly(matchingRen?.newEndDate);
+  };
+
+  const currentStartDateIso = formatDateOnly(currentAdmission?.startDate);
+  const currentEndDateIso = resolveEndForAdmission(currentAdmission);
+
+  // Latest end date across current + any future already-booked advance renewals
+  const candidateEndDates = [
+    currentEndDateIso,
+    ...futureScheduledAdmissions.map((fa) => resolveEndForAdmission(fa)),
+  ].filter((x): x is string => Boolean(x));
+
+  const latestBookedEndDateIso =
+    candidateEndDates.length > 0
+      ? candidateEndDates.sort((a, b) => b.localeCompare(a))[0]!
+      : null;
+
+  return {
+    currentAdmission,
+    futureScheduledAdmissions,
+    currentStartDateIso,
+    currentEndDateIso,
+    latestBookedEndDateIso,
+    resolveEndForAdmission,
+  };
 }
 
 export interface SeatConflictDetail {
@@ -282,19 +387,33 @@ export class RenewalService {
         const rows = [];
         for (const student of students) {
           if (!student.isActive) continue;
-          const admission = admissionsByStudent.get(student.id) ?? null;
+          const studentAdmissions = admissions.filter((a) => a.studentId === student.id);
+          if (studentAdmissions.length === 0) continue;
+          const studentBookings = bookings.filter((b) => b.studentId === student.id);
+          const studentRenewals = renewals.filter((r: any) => r.studentId === student.id);
+
+          const resolved = resolveAuthoritativeStudentAdmissions({
+            admissions: studentAdmissions,
+            bookings: studentBookings,
+            renewals: studentRenewals,
+            todayIso,
+          });
+          const admission = resolved.currentAdmission;
           if (!admission) continue;
 
-          const startDateIso = formatDateOnly(admission.startDate);
-          const endDateIso = formatDateOnly(admission.endDate);
+          const startDateIso = resolved.currentStartDateIso;
+          const endDateIso = resolved.currentEndDateIso;
           const daysRemaining = endDateIso ? diffDaysIso(endDateIso, todayIso) : null;
           const booking =
             activeBookingByStudent.get(student.id) ?? latestBookingByStudent.get(student.id) ?? null;
           const latestRenewal = latestRenewalByStudent.get(student.id) ?? null;
           const pendingBalance = pendingByStudent.get(student.id) ?? 0;
+          const hasFutureAdvance = resolved.futureScheduledAdmissions.length > 0;
 
           let bucket: Bucket = 'ACTIVE';
-          if (daysRemaining !== null) {
+          if (hasFutureAdvance) {
+            bucket = 'RENEWED';
+          } else if (daysRemaining !== null) {
             if (daysRemaining < 0) {
               bucket = 'EXPIRED';
               counts.expired += 1;
@@ -313,7 +432,7 @@ export class RenewalService {
             bucket = 'RENEWED';
           }
 
-          if (latestRenewal) {
+          if (latestRenewal || hasFutureAdvance) {
             counts.renewed += 1;
           }
 
@@ -414,7 +533,7 @@ export class RenewalService {
     return withTenantContext(
       tenantId,
       async (tx) => {
-        const [student, setting, admissions, bookings, shifts, seats, feeStructures, unpaidInvoices] =
+        const [student, setting, admissions, bookings, shifts, seats, feeStructures, allStudentInvoices, renewals] =
           await Promise.all([
             tx.student.findFirst({ where: { id: studentId, tenantId } }),
             typeof tx.librarySetting?.findFirst === 'function'
@@ -454,10 +573,25 @@ export class RenewalService {
               where: {
                 tenantId,
                 studentId,
-                status: { in: ['UNPAID', 'PARTIAL', 'OVERDUE'] },
+                status: { notIn: ['VOID'] },
               },
-              select: { totalAmount: true, paidAmount: true },
+              orderBy: { issueDate: 'desc' },
+              select: {
+                id: true,
+                admissionId: true,
+                invoiceNumber: true,
+                totalAmount: true,
+                paidAmount: true,
+                status: true,
+                dueDate: true,
+              },
             }),
+            typeof (tx as any).membershipRenewal?.findMany === 'function'
+              ? (tx as any).membershipRenewal.findMany({
+                  where: { tenantId, studentId },
+                  orderBy: { createdAt: 'desc' },
+                })
+              : Promise.resolve([]),
           ]);
 
         if (!student) {
@@ -467,16 +601,26 @@ export class RenewalService {
         const todayIso = formatLocalTodayIso(setting?.timezone);
         const currency = setting?.currency ?? 'INR';
 
-        const currentAdmission =
-          (query.admissionId
-            ? admissions.find((a) => a.id === query.admissionId)
-            : admissions.find((a) => a.status === 'ACTIVE') ?? admissions[0]) ?? null;
+        const studentBookings = bookings.filter((b) => b.studentId === studentId);
+        const resolved = resolveAuthoritativeStudentAdmissions({
+          admissions,
+          bookings: studentBookings,
+          renewals,
+          todayIso,
+          explicitAdmissionId: query.admissionId,
+        });
 
-        const studentActiveBooking = bookings.find(
-          (b) => b.studentId === studentId && isBookingCurrentlyActive(b),
-        );
-        const studentLatestBooking = bookings.find((b) => b.studentId === studentId) ?? null;
-        const currentBooking = studentActiveBooking ?? studentLatestBooking ?? null;
+        const currentAdmission = resolved.currentAdmission;
+        const studentActiveBooking = studentBookings.find((b) => isBookingCurrentlyActive(b));
+        const studentLatestBooking = studentBookings[0] ?? null;
+        const currentBooking =
+          (currentAdmission
+            ? studentBookings.find((b) => b.admissionId === currentAdmission.id && isBookingCurrentlyActive(b)) ??
+              studentBookings.find((b) => b.admissionId === currentAdmission.id)
+            : null) ??
+          studentActiveBooking ??
+          studentLatestBooking ??
+          null;
 
         const selectedSeatId =
           query.seatId === undefined ? (currentBooking?.seatId ?? null) : query.seatId;
@@ -501,27 +645,87 @@ export class RenewalService {
             : null) ??
           selectApplicableFeeStructure(feeStructures, selectedSeatId, selectedShiftId);
 
-        const currentExpiryIso = formatDateOnly(currentAdmission?.endDate);
-        const { newStartDate, isExpiredRenewal, expiredGapDays } = computeRenewalStartDate(
-          currentExpiryIso,
-          todayIso,
-        );
-        const { newEndDate, inclusiveDays } = computeRenewalEndDate(
-          newStartDate,
-          query.durationOption,
-          query.customDays,
-          feePlan?.durationDays,
-        );
+        const effectiveAnchorEndIso =
+          query.resolvedCurrentEndDate ?? resolved.latestBookedEndDateIso ?? null;
+        const currentStartDateIso =
+          resolved.currentStartDateIso ??
+          formatDateOnly(currentBooking?.startDate) ??
+          formatDateOnly(student.joinedAt);
+        const currentEndDateIso = query.resolvedCurrentEndDate ?? resolved.currentEndDateIso ?? null;
 
-        const renewalFee = feePlan
-          ? calculateRenewalFeeAmount({
-              baseAmount: Number(feePlan.baseAmount),
-              durationType: feePlan.durationType,
-              planDurationDays: feePlan.durationDays,
-              renewalDurationOption: query.durationOption,
-              inclusiveDays,
-            })
-          : 0;
+        const startCalc = computeRenewalStartDate(
+          effectiveAnchorEndIso,
+          todayIso,
+          query.expiredStartMode ?? 'TODAY',
+        );
+        const currentDaysRemaining = currentEndDateIso ? diffDaysIso(currentEndDateIso, todayIso) : null;
+        const currentTotalDurationDays =
+          currentStartDateIso && currentEndDateIso
+            ? Math.max(1, diffDaysIso(currentEndDateIso, currentStartDateIso) + 1)
+            : null;
+        const currentValidityStatus: 'EXPIRED' | 'EXPIRING_TODAY' | 'EXPIRING_SOON' | 'ACTIVE' | 'MISSING_EXPIRY' =
+          currentEndDateIso === null
+            ? 'MISSING_EXPIRY'
+            : currentDaysRemaining! < 0
+              ? 'EXPIRED'
+              : currentDaysRemaining === 0
+                ? 'EXPIRING_TODAY'
+                : currentDaysRemaining! <= 7
+                  ? 'EXPIRING_SOON'
+                  : 'ACTIVE';
+
+        // Payment coverage computed separately from validity dates!
+        const currentInvoices = currentAdmission
+          ? allStudentInvoices.filter((i) => i.admissionId === currentAdmission.id)
+          : [];
+        const relevantInvoices =
+          currentInvoices.length > 0
+            ? currentInvoices
+            : allStudentInvoices.length > 0
+              ? [allStudentInvoices[0]!]
+              : [];
+        const currentFeeAmount = relevantInvoices.reduce(
+          (sum, inv) => sum + Number(inv.totalAmount),
+          0,
+        );
+        const currentPaidAmount = relevantInvoices.reduce(
+          (sum, inv) => sum + Number(inv.paidAmount),
+          0,
+        );
+        const currentPendingAmount = Math.max(0, currentFeeAmount - currentPaidAmount);
+        const currentPaymentStatus: 'PAID' | 'PARTIAL' | 'UNPAID' | 'NO_INVOICE' =
+          relevantInvoices.length === 0
+            ? 'NO_INVOICE'
+            : currentPendingAmount === 0
+              ? 'PAID'
+              : currentPaidAmount > 0
+                ? 'PARTIAL'
+                : 'UNPAID';
+        // Paid Through date is shown ONLY when full payment is verified for the current period!
+        const paidThroughDate =
+          currentPaymentStatus === 'PAID' && currentEndDateIso ? currentEndDateIso : null;
+
+        const endCalc = startCalc.newStartDate
+          ? computeRenewalEndDate(
+              startCalc.newStartDate,
+              query.durationOption,
+              query.customDays,
+              feePlan?.durationDays,
+            )
+          : null;
+
+        const renewalFee =
+          feePlan && endCalc
+            ? calculateRenewalFeeAmount({
+                baseAmount: Number(feePlan.baseAmount),
+                durationType: feePlan.durationType,
+                planDurationDays: feePlan.durationDays,
+                renewalDurationOption: query.durationOption,
+                inclusiveDays: endCalc.inclusiveDays,
+              })
+            : feePlan
+              ? Number(feePlan.baseAmount)
+              : 0;
         const discountAmount = Math.max(
           0,
           query.discountAmount ?? Number(currentAdmission?.discountAmount ?? 0),
@@ -529,7 +733,7 @@ export class RenewalService {
         const extraCharges = Math.max(0, query.extraCharges ?? 0);
         const appliedDiscount = Math.min(renewalFee + extraCharges, discountAmount);
         const newRenewalAmount = Math.max(0, renewalFee + extraCharges - appliedDiscount);
-        const existingPendingBalance = unpaidInvoices.reduce(
+        const existingPendingBalance = allStudentInvoices.reduce(
           (sum, inv) => sum + Math.max(0, Number(inv.totalAmount) - Number(inv.paidAmount)),
           0,
         );
@@ -600,11 +804,28 @@ export class RenewalService {
             admissionId: currentAdmission?.id ?? null,
             admissionNo: currentAdmission?.admissionNo ?? null,
             status: currentAdmission?.status ?? null,
-            startDate: formatDateOnly(currentAdmission?.startDate),
-            endDate: currentExpiryIso,
-            isExpired: isExpiredRenewal,
-            expiredGapDays,
+            validityStatus: currentValidityStatus,
+            planName: currentAdmission?.feeStructure?.name ?? feePlan?.name ?? 'Custom',
+            startDate: currentStartDateIso,
+            endDate: currentEndDateIso,
+            totalDurationDays: currentTotalDurationDays,
+            daysRemaining: currentDaysRemaining,
+            isExpired: currentValidityStatus === 'EXPIRED',
+            expiredGapDays: startCalc.expiredGapDays,
+            expiryMissing: startCalc.expiryMissing && !query.resolvedCurrentEndDate,
+            feeAmount: currentFeeAmount > 0 ? currentFeeAmount : Number(currentAdmission?.feeStructure?.baseAmount ?? 0),
+            paidAmount: currentPaidAmount,
+            pendingAmount: currentPendingAmount,
+            paymentStatus: currentPaymentStatus,
+            paidThroughDate,
           },
+          scheduledRenewals: resolved.futureScheduledAdmissions.map((fa) => ({
+            admissionId: fa.id,
+            admissionNo: fa.admissionNo,
+            startDate: formatDateOnly(fa.startDate),
+            endDate: resolved.resolveEndForAdmission(fa),
+            planName: fa.feeStructure?.name ?? 'Custom',
+          })),
           currentBooking: currentBooking
             ? {
                 bookingId: currentBooking.id,
@@ -617,11 +838,13 @@ export class RenewalService {
             : null,
           proposedPeriod: {
             durationOption: query.durationOption,
-            inclusiveDays,
-            newStartDate,
-            newEndDate,
-            isExpiredRenewal,
-            expiredGapDays,
+            inclusiveDays: endCalc?.inclusiveDays ?? null,
+            newStartDate: startCalc.newStartDate,
+            newEndDate: endCalc?.newEndDate ?? null,
+            isExpiredRenewal: startCalc.isExpiredRenewal,
+            expiredGapDays: startCalc.expiredGapDays,
+            expiryMissing: startCalc.expiryMissing && !query.resolvedCurrentEndDate,
+            expiredStartMode: query.expiredStartMode ?? 'TODAY',
           },
           selectedSeat: selectedSeat
             ? {
@@ -714,7 +937,7 @@ export class RenewalService {
           }
         }
 
-        const [student, setting, actorUser, admissions, bookings, feeStructures] =
+        const [student, setting, actorUser, admissions, bookings, feeStructures, renewals] =
           await Promise.all([
             tx.student.findFirst({ where: { id: studentId, tenantId } }),
             typeof tx.librarySetting?.findFirst === 'function'
@@ -740,6 +963,12 @@ export class RenewalService {
               include: { student: { select: { id: true, fullName: true } } },
             }),
             tx.feeStructure.findMany({ where: { tenantId } }),
+            typeof (tx as any).membershipRenewal?.findMany === 'function'
+              ? (tx as any).membershipRenewal.findMany({
+                  where: { tenantId, studentId },
+                  orderBy: { createdAt: 'desc' },
+                })
+              : Promise.resolve([]),
           ]);
 
         if (!student) {
@@ -762,16 +991,39 @@ export class RenewalService {
         }
 
         const todayIso = formatLocalTodayIso(setting?.timezone);
-        const previousAdmission =
-          (input.admissionId
-            ? admissions.find((a) => a.id === input.admissionId)
-            : admissions.find((a) => a.status === 'ACTIVE') ?? admissions[0]) ?? null;
+        const studentBookings = bookings.filter((b) => b.studentId === studentId);
+        const resolved = resolveAuthoritativeStudentAdmissions({
+          admissions,
+          bookings: studentBookings,
+          renewals,
+          todayIso,
+          explicitAdmissionId: input.admissionId,
+        });
 
-        const prevExpiryIso = formatDateOnly(previousAdmission?.endDate);
-        const autoStart = computeRenewalStartDate(prevExpiryIso, todayIso);
-        const newStartDateIso = input.newStartDate ?? autoStart.newStartDate;
+        const previousAdmission = resolved.currentAdmission;
+        const effectiveAnchorEndIso =
+          input.resolvedCurrentEndDate ?? resolved.latestBookedEndDateIso ?? null;
+        const autoStart = computeRenewalStartDate(
+          effectiveAnchorEndIso,
+          todayIso,
+          (input.expiredStartMode as ExpiredStartMode | undefined) ?? 'TODAY',
+        );
 
-        if (autoStart.isExpiredRenewal && newStartDateIso < todayIso) {
+        if (autoStart.expiryMissing && !input.newStartDate) {
+          throw new AppError(
+            400,
+            ERROR_CODES.VALIDATION_ERROR,
+            'Current membership expiry date could not be determined. Provide the current expiry date or explicit renewal start date before renewing.',
+          );
+        }
+
+        const newStartDateIso = input.newStartDate ?? autoStart.newStartDate!;
+
+        if (
+          autoStart.isExpiredRenewal &&
+          input.expiredStartMode !== 'CONTINUOUS_FROM_EXPIRY' &&
+          newStartDateIso < todayIso
+        ) {
           throw new AppError(
             400,
             ERROR_CODES.VALIDATION_ERROR,
@@ -799,6 +1051,21 @@ export class RenewalService {
           input.customDays,
           resolvedFeeStructure?.durationDays,
         );
+
+        // Prevent overlapping / duplicate membership periods!
+        for (const adm of admissions) {
+          if (adm.status === 'CANCELLED' || adm.status === 'SUSPENDED') continue;
+          const aStart = formatDateOnly(adm.startDate);
+          const aEnd = resolved.resolveEndForAdmission(adm);
+          if (!aStart || !aEnd) continue;
+          if (newStartDateIso <= aEnd && aStart <= newEndDateIso) {
+            throw new AppError(
+              409,
+              ERROR_CODES.CONFLICT,
+              `Proposed renewal period (${newStartDateIso} to ${newEndDateIso}) overlaps with existing membership ${adm.admissionNo} (${aStart} to ${aEnd}).`,
+            );
+          }
+        }
 
         const newStartDate = new Date(`${newStartDateIso}T00:00:00.000Z`);
         const newEndDate = new Date(`${newEndDateIso}T00:00:00.000Z`);
@@ -877,12 +1144,30 @@ export class RenewalService {
           }
         }
 
-        // Complete previous active admission (preserving dates & audit history)
-        if (previousAdmission && previousAdmission.status === 'ACTIVE') {
-          await tx.admission.update({
-            where: { id: previousAdmission.id },
-            data: { status: 'COMPLETED' },
-          });
+        const prevExpiryIso = formatDateOnly(previousAdmission?.endDate) ?? input.resolvedCurrentEndDate ?? null;
+
+        // If owner resolved a missing expiry on the previous admission, persist it cleanly;
+        // Mark previousAdmission COMPLETED ONLY if it has already expired/ended before todayIso
+        // or this renewal begins today/earlier (so active future renewals don't prematurely hide current plan!)
+        if (previousAdmission) {
+          const shouldCompletePrevious =
+            newStartDateIso <= todayIso || (prevExpiryIso !== null && prevExpiryIso < todayIso);
+          const resolvedEndUpdate =
+            !previousAdmission.endDate && input.resolvedCurrentEndDate
+              ? new Date(`${input.resolvedCurrentEndDate}T00:00:00.000Z`)
+              : undefined;
+
+          if (shouldCompletePrevious || resolvedEndUpdate) {
+            await tx.admission.update({
+              where: { id: previousAdmission.id },
+              data: {
+                ...(shouldCompletePrevious && previousAdmission.status === 'ACTIVE'
+                  ? { status: 'COMPLETED' }
+                  : {}),
+                ...(resolvedEndUpdate ? { endDate: resolvedEndUpdate } : {}),
+              },
+            });
+          }
         }
 
         // Generate next sequential admission number
@@ -918,8 +1203,25 @@ export class RenewalService {
           },
         });
 
-        // Complete previous active booking (if it existed & was active) BEFORE inserting new booking
-        if (previousBooking && isBookingCurrentlyActive(previousBooking)) {
+        // For booking updates: preserve existing booking dates untouched!
+        // If keeping the same (seatId, shiftId), complete old row (preserving its exact dates) before inserting new BOOKED row;
+        // if switching seats/shifts in advance (newStartDate > today), leave old seat booking active until its end date!
+        const sameSeatAndShift =
+          Boolean(
+            previousBooking &&
+              targetSeat &&
+              targetShift &&
+              previousBooking.seatId === targetSeat.id &&
+              previousBooking.shiftId === targetShift.id,
+          );
+        const prevBookingEndIso = formatDateOnly(previousBooking?.endDate);
+        const shouldClosePreviousBooking =
+          Boolean(previousBooking && isBookingCurrentlyActive(previousBooking)) &&
+          (sameSeatAndShift ||
+            newStartDateIso <= todayIso ||
+            (prevBookingEndIso !== null && prevBookingEndIso < todayIso));
+
+        if (previousBooking && shouldClosePreviousBooking) {
           await tx.booking.update({
             where: { id: previousBooking.id },
             data: { status: 'COMPLETED' },
