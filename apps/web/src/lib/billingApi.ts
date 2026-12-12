@@ -111,6 +111,7 @@ export interface WhatsappOverviewDto {
     whatsappPendingMetaTemplateName?: string;
     whatsappMetaTemplateStatus?: WhatsappMetaTemplateStatus;
     whatsappSchedule?: WhatsappReminderSchedule;
+    timezone?: string;
   };
   libraryName?: string;
   currency?: string;
@@ -213,6 +214,13 @@ export async function updateWhatsappConfigApi(input: UpdateOwnerManualWhatsappIn
 
 export async function updateWhatsappTemplateApi(input: UpdateOwnerWhatsappTemplateInput) {
   return apiRequest<{ config: WhatsappOverviewDto['config'] }>('/owner/whatsapp/template', {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateWhatsappScheduleApi(input: WhatsappReminderSchedule) {
+  return apiRequest<{ config: WhatsappOverviewDto['config'] }>('/owner/whatsapp/schedule', {
     method: 'PATCH',
     body: JSON.stringify(input),
   });

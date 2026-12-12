@@ -1,4 +1,4 @@
-import type { PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 import {
   DEFAULT_WHATSAPP_REMINDER_SCHEDULE,
   ERROR_CODES,
@@ -14,6 +14,7 @@ import {
   type UpdateOwnerManualWhatsappInput,
   type UpdateOwnerWhatsappTemplateInput,
   type WhatsappReminderModeValue,
+  type WhatsappReminderSchedule,
 } from '@librarypilot/shared';
 import { getPrismaClient } from '../../db/prisma.js';
 import { withTenantContext } from '../../db/tenantContext.js';
@@ -46,6 +47,39 @@ function resolveWhatsappMode(setting: {
 function resolveWhatsappSchedule(raw: unknown) {
   const parsed = whatsappReminderScheduleSchema.safeParse(raw ?? {});
   return parsed.success ? parsed.data : { ...DEFAULT_WHATSAPP_REMINDER_SCHEDULE };
+}
+
+function formatWhatsappConfig(setting: {
+  whatsappReminderMode?: string | null;
+  whatsappManualNumber?: string | null;
+  contactNumber?: string | null;
+  whatsappEnabled?: boolean | null;
+  whatsappPhoneId?: string | null;
+  whatsappTemplateName?: string | null;
+  whatsappTemplateApproved?: boolean | null;
+  whatsappCustomMessage?: string | null;
+  whatsappPendingMetaTemplateName?: string | null;
+  whatsappMetaTemplateStatus?: string | null;
+  whatsappSchedule?: unknown;
+  timezone?: string | null;
+} | null) {
+  return {
+    whatsappReminderMode: resolveWhatsappMode(setting),
+    whatsappManualNumber: setting?.whatsappManualNumber ?? '',
+    contactNumber: setting?.contactNumber ?? '',
+    whatsappEnabled: setting?.whatsappEnabled ?? false,
+    whatsappPhoneId: setting?.whatsappPhoneId ?? '',
+    whatsappTemplateName: setting?.whatsappTemplateName ?? 'fee_due_reminder',
+    whatsappTemplateApproved: setting?.whatsappTemplateApproved ?? true,
+    whatsappCustomMessage: setting?.whatsappCustomMessage ?? '',
+    whatsappPendingMetaTemplateName: setting?.whatsappPendingMetaTemplateName ?? '',
+    whatsappMetaTemplateStatus: (setting?.whatsappMetaTemplateStatus ?? 'APPROVED') as
+      | 'APPROVED'
+      | 'PENDING_APPROVAL'
+      | 'REJECTED',
+    whatsappSchedule: resolveWhatsappSchedule(setting?.whatsappSchedule),
+    timezone: setting?.timezone?.trim() || 'Asia/Kolkata',
+  };
 }
 
 async function loadActiveSeatNumbersByStudent(
@@ -814,6 +848,7 @@ export class BillingService {
               whatsappPendingMetaTemplateName: true,
               whatsappMetaTemplateStatus: true,
               whatsappSchedule: true,
+              timezone: true,
               libraryDisplayName: true,
               currency: true,
             },
@@ -837,26 +872,8 @@ export class BillingService {
           loadActiveSeatNumbersByStudent(tx, tenantId),
         ]);
 
-        const mode = resolveWhatsappMode(setting);
-        const schedule = resolveWhatsappSchedule(setting?.whatsappSchedule);
-
         return {
-          config: {
-            whatsappReminderMode: mode,
-            whatsappManualNumber: setting?.whatsappManualNumber ?? '',
-            contactNumber: setting?.contactNumber ?? '',
-            whatsappEnabled: setting?.whatsappEnabled ?? false,
-            whatsappPhoneId: setting?.whatsappPhoneId ?? '',
-            whatsappTemplateName: setting?.whatsappTemplateName ?? 'fee_due_reminder',
-            whatsappTemplateApproved: setting?.whatsappTemplateApproved ?? true,
-            whatsappCustomMessage: setting?.whatsappCustomMessage ?? '',
-            whatsappPendingMetaTemplateName: setting?.whatsappPendingMetaTemplateName ?? '',
-            whatsappMetaTemplateStatus: (setting?.whatsappMetaTemplateStatus ?? 'APPROVED') as
-              | 'APPROVED'
-              | 'PENDING_APPROVAL'
-              | 'REJECTED',
-            whatsappSchedule: schedule,
-          },
+          config: formatWhatsappConfig(setting),
           libraryName: setting?.libraryDisplayName ?? 'Study Library',
           currency: setting?.currency ?? 'INR',
           logs,
@@ -926,22 +943,57 @@ export class BillingService {
           },
         });
 
-        return {
-          whatsappReminderMode: resolveWhatsappMode(setting),
-          whatsappManualNumber: setting.whatsappManualNumber ?? '',
-          contactNumber: setting.contactNumber ?? '',
-          whatsappEnabled: setting.whatsappEnabled ?? false,
-          whatsappPhoneId: setting.whatsappPhoneId ?? '',
-          whatsappTemplateName: setting.whatsappTemplateName ?? 'fee_due_reminder',
-          whatsappTemplateApproved: setting.whatsappTemplateApproved ?? true,
-          whatsappCustomMessage: setting.whatsappCustomMessage ?? '',
-          whatsappPendingMetaTemplateName: setting.whatsappPendingMetaTemplateName ?? '',
-          whatsappMetaTemplateStatus: (setting.whatsappMetaTemplateStatus ?? 'APPROVED') as
-            | 'APPROVED'
-            | 'PENDING_APPROVAL'
-            | 'REJECTED',
-          whatsappSchedule: resolveWhatsappSchedule(setting.whatsappSchedule),
-        };
+        return formatWhatsappConfig(setting);
+      },
+      { client: this.prisma },
+    );
+  }
+
+  async updateWhatsappSchedule(
+    tenantId: string,
+    input: WhatsappReminderSchedule,
+    actor: BillingActor,
+  ) {
+    const nextSchedule = whatsappReminderScheduleSchema.parse(input);
+    return withTenantContext(
+      tenantId,
+      async (tx) => {
+        const current = await tx.librarySetting.findFirst({ where: { tenantId } });
+        if (!current) {
+          throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Library settings not found');
+        }
+        const mode = resolveWhatsappMode(current);
+        if (mode !== 'AUTOMATIC') {
+          throw new AppError(
+            403,
+            ERROR_CODES.FORBIDDEN,
+            'Automatic reminder schedule is only editable when Super Admin assigns Automatic Mode.',
+          );
+        }
+
+        const setting = await tx.librarySetting.update({
+          where: { tenantId },
+          data: {
+            whatsappSchedule: nextSchedule as unknown as Prisma.InputJsonValue,
+          },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            tenantId,
+            actorId: actor.userId,
+            actorRole: actor.role,
+            action: 'WHATSAPP_SCHEDULE_UPDATED',
+            entityType: 'LibrarySetting',
+            entityId: setting.id,
+            ipAddress: actor.ipAddress?.slice(0, 64),
+            metadata: {
+              whatsappSchedule: nextSchedule as unknown as Prisma.InputJsonValue,
+            },
+          },
+        });
+
+        return formatWhatsappConfig(setting);
       },
       { client: this.prisma },
     );

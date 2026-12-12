@@ -838,4 +838,196 @@ describe('Phase 10 Billing, Receipts PDF, Expenses & Meta WhatsApp Cloud API', (
     expect(sendWithNew.status).toBe(200);
     expect(sendWithNew.body.log.templateName).toBe('apex_fee_v2');
   });
+
+  it('allows Automatic Mode owners to manage their own schedule safely with timezone & sendTime while isolating tenants and blocking mode changes', async () => {
+    const tenantB = randomUUID();
+    const ownerBId = randomUUID();
+    db.tenants.set(tenantB, {
+      id: tenantB,
+      name: 'Quiet Desk Library',
+      subdomainSlug: 'quietdesk',
+      status: 'ACTIVE',
+    });
+    db.librarySettings.set(randomUUID(), {
+      id: randomUUID(),
+      tenantId: tenantB,
+      libraryDisplayName: 'Quiet Desk Library',
+      currency: 'INR',
+      timezone: 'Asia/Kolkata',
+      whatsappReminderMode: 'MANUAL',
+      whatsappSchedule: {
+        beforeDueEnabled: true,
+        beforeDueDays: 3,
+        onDueEnabled: true,
+        afterDueEnabled: true,
+        afterDueDays: 3,
+        sendTime: '09:00',
+      },
+    });
+    db.users.set(ownerBId, {
+      id: ownerBId,
+      tenantId: tenantB,
+      name: 'Owner B',
+      email: 'ownerb@quietdesk.com',
+      role: 'LIBRARY_OWNER',
+      isActive: true,
+    });
+    const sidB = randomUUID();
+    db.sessions.set(sidB, {
+      id: sidB,
+      userId: ownerBId,
+      tokenFamily: randomUUID(),
+      refreshTokenHash: sidB,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      revokedAt: null,
+      replacedById: null,
+    });
+    const ownerBToken = await signAccessToken(
+      { sub: ownerBId, role: 'LIBRARY_OWNER', tenantId: tenantB, sid: sidB },
+      testEnv,
+    );
+
+    // Manual Mode owner cannot edit automatic schedule
+    const manualBlocked = await request(app)
+      .patch('/api/v1/owner/whatsapp/schedule')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        beforeDueEnabled: true,
+        beforeDueDays: 5,
+        onDueEnabled: true,
+        afterDueEnabled: true,
+        afterDueDays: 2,
+        sendTime: '10:30',
+      });
+    expect(manualBlocked.status).toBe(403);
+
+    // Super Admin assigns AUTOMATIC mode + Cloud API credentials to Tenant A
+    const adminAssign = await request(app)
+      .patch(`/api/v1/admin/libraries/${tenantId}/whatsapp`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        whatsappReminderMode: 'AUTOMATIC',
+        whatsappEnabled: true,
+        whatsappPhoneId: '5544332211',
+        whatsappTemplateName: 'fee_due_reminder',
+      });
+    expect(adminAssign.status).toBe(200);
+
+    // Owner cannot escalate or alter mode / Meta credentials via schedule endpoint
+    const blockedModeEscalation = await request(app)
+      .patch('/api/v1/owner/whatsapp/schedule')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        whatsappReminderMode: 'MANUAL',
+        beforeDueEnabled: true,
+        beforeDueDays: 4,
+        onDueEnabled: true,
+        afterDueEnabled: true,
+        afterDueDays: 2,
+        sendTime: '11:00',
+      });
+    expect(blockedModeEscalation.status).toBe(403);
+
+    // Invalid days or time must return 400 validation error
+    const badSchedule = await request(app)
+      .patch('/api/v1/owner/whatsapp/schedule')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        beforeDueEnabled: true,
+        beforeDueDays: 0,
+        onDueEnabled: true,
+        afterDueEnabled: true,
+        afterDueDays: 2,
+        sendTime: '25:99',
+      });
+    expect(badSchedule.status).toBe(400);
+
+    // Owner updates their own automatic schedule
+    const updateRes = await request(app)
+      .patch('/api/v1/owner/whatsapp/schedule')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        beforeDueEnabled: true,
+        beforeDueDays: 5,
+        onDueEnabled: false,
+        afterDueEnabled: true,
+        afterDueDays: 2,
+        sendTime: '11:30',
+      });
+    expect(updateRes.status).toBe(200);
+    expect(updateRes.body.config.whatsappReminderMode).toBe('AUTOMATIC');
+    expect(updateRes.body.config.timezone).toBe('Asia/Kolkata');
+    expect(updateRes.body.config.whatsappSchedule).toEqual({
+      beforeDueEnabled: true,
+      beforeDueDays: 5,
+      onDueEnabled: false,
+      afterDueEnabled: true,
+      afterDueDays: 2,
+      sendTime: '11:30',
+    });
+
+    // Tenant B stays unaffected and in Manual Mode
+    const tenantBOverview = await request(app)
+      .get('/api/v1/owner/whatsapp')
+      .set('Authorization', `Bearer ${ownerBToken}`);
+    expect(tenantBOverview.status).toBe(200);
+    expect(tenantBOverview.body.config.whatsappReminderMode).toBe('MANUAL');
+    expect(tenantBOverview.body.config.whatsappSchedule.beforeDueDays).toBe(3);
+
+    // Create unpaid invoice due on 2026-12-20
+    const invRes = await request(app)
+      .post('/api/v1/owner/invoices')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        studentId,
+        dueDate: '2026-12-20',
+        items: [{ description: 'Desk Fee', quantity: 1, unitPrice: 1500 }],
+      });
+    expect(invRes.status).toBe(201);
+    const invoiceId = invRes.body.invoice.id as string;
+
+    const scheduler = new WhatsappReminderScheduler(testEnv, db.prisma, waTransport);
+
+    // 2026-12-15 at 05:45Z = 11:15 IST (< 11:30 preferred sending time) -> waits
+    const beforeSendTime = await scheduler.runOnce(new Date('2026-12-15T05:45:00.000Z'));
+    expect(beforeSendTime.sentCount).toBe(0);
+    expect(waTransport.sendTemplateMessage).not.toHaveBeenCalled();
+
+    // 2026-12-15 at 06:15Z = 11:45 IST (>= 11:30 preferred sending time, 5 days before 2026-12-20) -> sends
+    const atSendTime = await scheduler.runOnce(new Date('2026-12-15T06:15:00.000Z'));
+    expect(atSendTime.sentCount).toBe(1);
+    expect(waTransport.sendTemplateMessage).toHaveBeenCalledTimes(1);
+
+    // Owner changes beforeDueDays from 5 -> 4 later: same stage must NOT send a duplicate before-due reminder
+    await request(app)
+      .patch('/api/v1/owner/whatsapp/schedule')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        beforeDueEnabled: true,
+        beforeDueDays: 4,
+        onDueEnabled: false,
+        afterDueEnabled: true,
+        afterDueDays: 2,
+        sendTime: '11:30',
+      });
+
+    const day4Run = await scheduler.runOnce(new Date('2026-12-16T06:15:00.000Z'));
+    expect(day4Run.sentCount).toBe(0);
+    expect(day4Run.deduplicatedCount).toBe(1);
+    expect(waTransport.sendTemplateMessage).toHaveBeenCalledTimes(1);
+
+    // On due date (2026-12-20), onDueEnabled is false -> skipped
+    const onDueRun = await scheduler.runOnce(new Date('2026-12-20T06:15:00.000Z'));
+    expect(onDueRun.sentCount).toBe(0);
+
+    // Full payment -> afterDue reminder on 2026-12-22 must NOT fire
+    await request(app)
+      .post('/api/v1/owner/payments')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ invoiceId, amount: 1500, method: 'CASH' });
+
+    const afterDuePaidRun = await scheduler.runOnce(new Date('2026-12-22T06:15:00.000Z'));
+    expect(afterDuePaidRun.sentCount).toBe(0);
+    expect(waTransport.sendTemplateMessage).toHaveBeenCalledTimes(1);
+  });
 });

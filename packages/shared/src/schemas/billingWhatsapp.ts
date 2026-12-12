@@ -76,10 +76,25 @@ export type WhatsappReminderModeValue = (typeof WHATSAPP_REMINDER_MODES)[number]
 
 export const whatsappReminderScheduleSchema = z.object({
   beforeDueEnabled: z.boolean().default(true),
-  beforeDueDays: z.coerce.number().int().min(1, 'Days before must be at least 1').max(30).default(3),
+  beforeDueDays: z.coerce
+    .number()
+    .int()
+    .min(1, 'Days before must be between 1 and 30')
+    .max(30, 'Days before must be between 1 and 30')
+    .default(3),
   onDueEnabled: z.boolean().default(true),
   afterDueEnabled: z.boolean().default(true),
-  afterDueDays: z.coerce.number().int().min(1, 'Days after must be at least 1').max(30).default(3),
+  afterDueDays: z.coerce
+    .number()
+    .int()
+    .min(1, 'Days after must be between 1 and 30')
+    .max(30, 'Days after must be between 1 and 30')
+    .default(3),
+  sendTime: z
+    .string()
+    .trim()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Preferred sending time must be in HH:MM 24-hour format')
+    .default('09:00'),
 });
 
 export type WhatsappReminderSchedule = z.infer<typeof whatsappReminderScheduleSchema>;
@@ -90,6 +105,7 @@ export const DEFAULT_WHATSAPP_REMINDER_SCHEDULE: WhatsappReminderSchedule = {
   onDueEnabled: true,
   afterDueEnabled: true,
   afterDueDays: 3,
+  sendTime: '09:00',
 };
 
 export const WHATSAPP_META_TEMPLATE_STATUSES = [

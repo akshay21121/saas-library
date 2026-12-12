@@ -178,48 +178,71 @@ describe('Phase 10 Billing, Expenses & WhatsApp UI', () => {
     expect(decodedHref).toContain('2026-12-10');
   });
 
-  it('displays read-only WhatsApp Fee Reminder Schedule without edit controls in Automatic Mode', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
-        if (url.includes('/owner/whatsapp')) {
-          return {
-            ok: true,
-            json: async () => ({
-              config: {
-                whatsappReminderMode: 'AUTOMATIC',
-                whatsappManualNumber: '',
-                whatsappEnabled: true,
-                whatsappPhoneId: '102938475610',
-                whatsappTemplateName: 'fee_due_reminder',
-                whatsappSchedule: {
-                  beforeDueEnabled: true,
-                  beforeDueDays: 3,
-                  onDueEnabled: true,
-                  afterDueEnabled: false,
-                  afterDueDays: 3,
-                },
-              },
-              libraryName: 'Apex Study Library',
-              currency: 'INR',
-              logs: [],
-              unpaidTargets: [],
-            }),
-          };
-        }
+  it('allows Automatic Mode owner to edit and save schedule settings while keeping mode & Cloud API Super Admin controlled', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/owner/whatsapp/schedule') && init?.method === 'PATCH') {
         return {
           ok: true,
           json: async () => ({
-            invoices: [],
-            students: [],
-            branding: { currency: 'INR', libraryDisplayName: 'Apex Study Library' },
-            whatsapp: { whatsappReminderMode: 'AUTOMATIC', whatsappManualNumber: '' },
-            summary: { totalBilled: 0, totalCollected: 0, totalOutstanding: 0 },
+            config: {
+              whatsappReminderMode: 'AUTOMATIC',
+              whatsappManualNumber: '',
+              whatsappEnabled: true,
+              whatsappPhoneId: '102938475610',
+              whatsappTemplateName: 'fee_due_reminder',
+              timezone: 'Asia/Kolkata',
+              whatsappSchedule: {
+                beforeDueEnabled: true,
+                beforeDueDays: 5,
+                onDueEnabled: true,
+                afterDueEnabled: true,
+                afterDueDays: 2,
+                sendTime: '11:15',
+              },
+            },
           }),
         };
-      }),
-    );
+      }
+      if (url.includes('/owner/whatsapp')) {
+        return {
+          ok: true,
+          json: async () => ({
+            config: {
+              whatsappReminderMode: 'AUTOMATIC',
+              whatsappManualNumber: '',
+              whatsappEnabled: true,
+              whatsappPhoneId: '102938475610',
+              whatsappTemplateName: 'fee_due_reminder',
+              timezone: 'Asia/Kolkata',
+              whatsappSchedule: {
+                beforeDueEnabled: true,
+                beforeDueDays: 3,
+                onDueEnabled: true,
+                afterDueEnabled: false,
+                afterDueDays: 3,
+                sendTime: '09:30',
+              },
+            },
+            libraryName: 'Apex Study Library',
+            currency: 'INR',
+            logs: [],
+            unpaidTargets: [],
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          invoices: [],
+          students: [],
+          branding: { currency: 'INR', libraryDisplayName: 'Apex Study Library' },
+          whatsapp: { whatsappReminderMode: 'AUTOMATIC', whatsappManualNumber: '' },
+          summary: { totalBilled: 0, totalCollected: 0, totalOutstanding: 0 },
+        }),
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock);
 
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -231,13 +254,42 @@ describe('Phase 10 Billing, Expenses & WhatsApp UI', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: /whatsapp reminders/i }));
-    expect(await screen.findByText('WhatsApp Fee Reminder Schedule')).toBeInTheDocument();
-    expect(screen.getByText('3 days before due date')).toBeInTheDocument();
-    expect(screen.getByText('On due date')).toBeInTheDocument();
-    expect(screen.getByText('3 days after due date')).toBeInTheDocument();
-    expect(screen.getByText('Disabled')).toBeInTheDocument();
+    expect(await screen.findByText('Automatic Reminder Schedule')).toBeInTheDocument();
+    expect(screen.getByText(/Timezone: Asia\/Kolkata/i)).toBeInTheDocument();
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
-    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Meta Phone Number ID/i)).not.toBeInTheDocument();
+
+    const beforeInput = screen.getByLabelText('Days Before Due Date') as HTMLInputElement;
+    const afterInput = screen.getByLabelText('Days After Due Date') as HTMLInputElement;
+    const sendTimeInput = screen.getByLabelText('Preferred Sending Time') as HTMLInputElement;
+    const afterCheckbox = screen.getByLabelText('Enable Days After Due Date reminder');
+
+    expect(beforeInput.value).toBe('3');
+    expect(afterInput).toBeDisabled();
+    expect(sendTimeInput.value).toBe('09:30');
+
+    fireEvent.change(beforeInput, { target: { value: '5' } });
+    fireEvent.click(afterCheckbox);
+    fireEvent.change(afterInput, { target: { value: '2' } });
+    fireEvent.change(sendTimeInput, { target: { value: '11:15' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/owner/whatsapp/schedule'),
+        expect.objectContaining({
+          method: 'PATCH',
+          body: JSON.stringify({
+            beforeDueEnabled: true,
+            beforeDueDays: 5,
+            onDueEnabled: true,
+            afterDueEnabled: true,
+            afterDueDays: 2,
+            sendTime: '11:15',
+          }),
+        }),
+      );
+    });
   });
 
   it('supports custom Message Template editing, placeholder insertion, validation, live preview, and manual WhatsApp link substitution', async () => {

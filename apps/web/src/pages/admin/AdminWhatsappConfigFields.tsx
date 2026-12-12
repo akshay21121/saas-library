@@ -127,7 +127,7 @@ export function AdminWhatsappConfigFields({
 
           <div className="space-y-2 rounded-md border bg-white p-3">
             <div className="text-xs font-semibold text-slate-800">
-              Automatic Reminder Schedule (Super Admin Controlled)
+              Automatic Reminder Schedule
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -203,6 +203,27 @@ export function AdminWhatsappConfigFields({
                   }
                 />
                 <span className="text-muted-foreground">days after</span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-xs">
+              <label htmlFor={`${idPrefix}-whatsappSendTime`} className="font-medium text-slate-700">
+                Preferred Sending Time
+              </label>
+              <div className="flex items-center gap-1.5">
+                <Input
+                  id={`${idPrefix}-whatsappSendTime`}
+                  type="time"
+                  className="h-7 w-28 text-xs"
+                  value={schedule.sendTime ?? '09:00'}
+                  onChange={(e) =>
+                    onScheduleChange({
+                      ...schedule,
+                      sendTime: e.target.value || '09:00',
+                    })
+                  }
+                />
+                <span className="text-[11px] text-muted-foreground">Library timezone</span>
               </div>
             </div>
           </div>

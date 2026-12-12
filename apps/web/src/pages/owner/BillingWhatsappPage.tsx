@@ -39,6 +39,7 @@ import {
   recordPaymentApi,
   sendWhatsappReminderApi,
   updateWhatsappConfigApi,
+  updateWhatsappScheduleApi,
   updateWhatsappTemplateApi,
   voidInvoiceApi,
   type InvoiceDto,
@@ -279,6 +280,16 @@ export function BillingWhatsappPage() {
       invalidateBilling();
     },
     onError: (err) => setFeedbackError(getErrorMsg(err, 'Failed to save message template')),
+  });
+
+  const saveWhatsappScheduleMutation = useMutation({
+    mutationFn: updateWhatsappScheduleApi,
+    onSuccess: () => {
+      setFeedbackError(null);
+      setFeedbackSuccess('Automatic WhatsApp reminder schedule saved.');
+      invalidateBilling();
+    },
+    onError: (err) => setFeedbackError(getErrorMsg(err, 'Failed to save reminder schedule')),
   });
 
   const sendReminderMutation = useMutation({
@@ -713,6 +724,8 @@ export function BillingWhatsappPage() {
           onManualNumberChange={setWaManualNumberDraft}
           onSaveManualNumber={() => saveWhatsappConfigMutation.mutate()}
           isSavingManualNumber={saveWhatsappConfigMutation.isPending}
+          onSaveSchedule={(schedule) => saveWhatsappScheduleMutation.mutate(schedule)}
+          isSavingSchedule={saveWhatsappScheduleMutation.isPending}
           onSaveTemplate={(payload) => saveWhatsappTemplateMutation.mutate(payload)}
           isSavingTemplate={saveWhatsappTemplateMutation.isPending}
           onSendCloudReminder={(params) => sendReminderMutation.mutate(params)}
