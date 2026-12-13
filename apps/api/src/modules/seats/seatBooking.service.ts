@@ -6,8 +6,10 @@ import {
   type AssignSeatBookingInput,
   type BulkCreateSeatsInput,
   type CreateSeatInput,
+  type FinderAvailabilityStatus,
   type ListSeatsQuery,
   type SeatShiftStatus,
+  type SmartSeatFinderQuery,
   type TransferBookingInput,
   type UpdateSeatInput,
   type VacateBookingInput,
@@ -44,6 +46,60 @@ function isBookingCurrentlyActive(booking: {
   return false;
 }
 
+function formatDateOnly(value: Date | string | null | undefined): string | null {
+  if (!value) return null;
+  const d = typeof value === 'string' ? new Date(value) : value;
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toISOString().slice(0, 10);
+}
+
+function formatLocalTodayIso(timezone?: string | null): string {
+  const tz = timezone?.trim() || 'Asia/Kolkata';
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
+function doesDateRangeOverlap(
+  reqStartIso: string,
+  reqEndIso: string | null,
+  bStartIso: string,
+  bEndIso: string | null,
+): boolean {
+  const startsBeforeExistingEnds = bEndIso === null || reqStartIso <= bEndIso;
+  const endsAfterExistingStarts = reqEndIso === null || bStartIso <= reqEndIso;
+  return startsBeforeExistingEnds && endsAfterExistingStarts;
+}
+
+function resolveApplicableFeePlan<
+  T extends {
+    id: string;
+    name: string;
+    shiftId: string | null;
+    seatId: string | null;
+    durationType: string;
+    durationDays?: number | null;
+    baseAmount: any;
+    admissionFee?: any;
+    securityDeposit?: any;
+  },
+>(feeStructures: T[], seatId: string, shiftId: string | null): T | null {
+  return (
+    feeStructures.find((f) => f.seatId === seatId && f.shiftId === shiftId) ??
+    feeStructures.find((f) => f.seatId === null && f.shiftId === shiftId) ??
+    feeStructures.find((f) => f.seatId === seatId && f.shiftId === null) ??
+    feeStructures.find((f) => f.seatId === null && f.shiftId === null) ??
+    null
+  );
+}
+
 interface ShiftTimingLike {
   id: string;
   name: string;
@@ -59,8 +115,19 @@ async function assertNoSeatShiftConflict(params: {
   seatNumber: number;
   targetShift: ShiftTimingLike;
   excludeBookingId?: string;
+  startDateIso?: string;
+  endDateIso?: string | null;
 }) {
-  const { tx, tenantId, seatId, seatNumber, targetShift, excludeBookingId } = params;
+  const {
+    tx,
+    tenantId,
+    seatId,
+    seatNumber,
+    targetShift,
+    excludeBookingId,
+    startDateIso,
+    endDateIso,
+  } = params;
   const now = new Date();
 
   await tx.booking.updateMany({
@@ -104,6 +171,13 @@ async function assertNoSeatShiftConflict(params: {
 
     const existingShift = shiftById.get(existing.shiftId);
     if (existingShift && doShiftsOverlap(targetShift, existingShift)) {
+      if (startDateIso) {
+        const bStartIso = formatDateOnly(existing.startDate);
+        const bEndIso = formatDateOnly(existing.endDate);
+        if (bStartIso && !doesDateRangeOverlap(startDateIso, endDateIso ?? null, bStartIso, bEndIso)) {
+          continue;
+        }
+      }
       throw new AppError(
         409,
         ERROR_CODES.CONFLICT,
@@ -120,7 +194,7 @@ export class SeatBookingService {
     return withTenantContext(
       tenantId,
       async (tx) => {
-        const [seats, shifts, floors, bookings, students] = await Promise.all([
+        const [seats, shifts, floors, bookings, students, feeStructures] = await Promise.all([
           tx.seat.findMany({
             where: {
               tenantId,
@@ -153,6 +227,12 @@ export class SeatBookingService {
             orderBy: { fullName: 'asc' },
             select: { id: true, fullName: true, mobile: true },
           }),
+          typeof tx.feeStructure?.findMany === 'function'
+            ? tx.feeStructure.findMany({
+                where: { tenantId, isActive: true },
+                orderBy: { createdAt: 'desc' },
+              })
+            : Promise.resolve([]),
         ]);
 
         interface ActiveBookingCellInfo {
@@ -267,6 +347,426 @@ export class SeatBookingService {
           shifts,
           floors,
           students,
+          feeStructures: feeStructures.map((f) => ({
+            id: f.id,
+            name: f.name,
+            shiftId: f.shiftId,
+            seatId: f.seatId,
+            durationType: f.durationType,
+            durationDays: f.durationDays,
+            baseAmount: Number(f.baseAmount),
+            admissionFee: Number(f.admissionFee),
+            securityDeposit: Number(f.securityDeposit),
+          })),
+        };
+      },
+      { readOnly, client: this.prisma },
+    );
+  }
+
+  /**
+   * Smart Seat Finder: Evaluates shift-wise & date-range availability across all tenant seats,
+   * returns timeline data, optional visual floor-plan coordinates, applicable fees, and recommendations.
+   */
+  async findAvailableSeats(
+    tenantId: string,
+    query: SmartSeatFinderQuery,
+    readOnly: boolean,
+  ) {
+    return withTenantContext(
+      tenantId,
+      async (tx) => {
+        const [seats, shifts, floors, bookings, feeStructures, setting, students] =
+          await Promise.all([
+            tx.seat.findMany({
+              where: {
+                tenantId,
+                ...(query.floorId ? { floorId: query.floorId } : {}),
+                ...(query.seatStatus !== 'ALL' ? { status: query.seatStatus } : {}),
+              },
+              orderBy: { seatNumber: 'asc' },
+              include: {
+                floor: { select: { id: true, name: true, level: true } },
+                floorPlanObject: { select: { id: true, floorPlanId: true } },
+              },
+            }),
+            tx.shift.findMany({
+              where: { tenantId, isActive: true },
+              orderBy: [{ sortOrder: 'asc' }, { startTime: 'asc' }],
+            }),
+            tx.floor.findMany({
+              where: { tenantId },
+              orderBy: [{ level: 'asc' }, { sortOrder: 'asc' }],
+              select: { id: true, name: true, level: true },
+            }),
+            tx.booking.findMany({
+              where: { tenantId, status: { in: ['BOOKED', 'RESERVED'] } },
+              include: {
+                student: { select: { id: true, fullName: true } },
+              },
+            }),
+            typeof tx.feeStructure?.findMany === 'function'
+              ? tx.feeStructure.findMany({
+                  where: { tenantId, isActive: true },
+                  orderBy: { createdAt: 'desc' },
+                })
+              : Promise.resolve([]),
+            typeof (tx as any).librarySetting?.findFirst === 'function'
+              ? (tx as any).librarySetting.findFirst({
+                  where: { tenantId },
+                  select: { timezone: true, currency: true },
+                })
+              : Promise.resolve(null),
+            tx.student.findMany({
+              where: { tenantId, isActive: true },
+              orderBy: { fullName: 'asc' },
+              select: { id: true, fullName: true, mobile: true },
+            }),
+          ]);
+
+        const timezone = setting?.timezone?.trim() || 'Asia/Kolkata';
+        const currency = setting?.currency?.trim() || 'INR';
+        const todayIso = formatLocalTodayIso(timezone);
+        const requestedStartIso = query.startDate ?? todayIso;
+        const requestedEndIso = query.endDate ?? null;
+
+        const targetFloorId = query.floorId ?? floors[0]?.id ?? null;
+        let visualFloorPlan: {
+          floorId: string;
+          floorName: string;
+          canvasWidth: number;
+          canvasHeight: number;
+          objects: Array<{
+            id: string;
+            seatId: string | null;
+            type: string;
+            name: string;
+            x: number;
+            y: number;
+            width: number;
+            height: number;
+            rotation: number;
+          }>;
+        } | null = null;
+
+        if (
+          targetFloorId &&
+          typeof tx.floorPlan?.findFirst === 'function' &&
+          typeof tx.floorPlanObject?.findMany === 'function'
+        ) {
+          const fp = await tx.floorPlan.findFirst({
+            where: { tenantId, floorId: targetFloorId },
+            select: { id: true, canvasWidth: true, canvasHeight: true },
+          });
+          if (fp) {
+            const objs = await tx.floorPlanObject.findMany({
+              where: { tenantId, floorPlanId: fp.id },
+              orderBy: { layerIndex: 'asc' },
+            });
+            const floorObj = floors.find((f) => f.id === targetFloorId);
+            visualFloorPlan = {
+              floorId: targetFloorId,
+              floorName: floorObj?.name ?? 'Floor',
+              canvasWidth: Number(fp.canvasWidth) || 1200,
+              canvasHeight: Number(fp.canvasHeight) || 800,
+              objects: objs.map((o: any) => ({
+                id: o.id,
+                seatId: o.seatId ?? null,
+                type: o.type,
+                name: o.name,
+                x: Number(o.x),
+                y: Number(o.y),
+                width: Number(o.width),
+                height: Number(o.height),
+                rotation: Number(o.rotation ?? 0),
+              })),
+            };
+          }
+        }
+
+        const shiftById = new Map(shifts.map((s) => [s.id, s]));
+        const hasCustomTime = Boolean(query.customStartTime && query.customEndTime);
+        const customWindow = hasCustomTime
+          ? {
+              startTime: query.customStartTime!,
+              endTime: query.customEndTime!,
+              workingDays: [1, 2, 3, 4, 5, 6, 7],
+            }
+          : null;
+
+        const requestedShiftIdSet = new Set(query.shiftIds ?? []);
+        const targetShifts =
+          requestedShiftIdSet.size > 0
+            ? shifts.filter((s) => requestedShiftIdSet.has(s.id))
+            : customWindow
+              ? shifts.filter((s) => doShiftsOverlap(s, customWindow))
+              : shifts;
+
+        const bookingsBySeat = new Map<string, typeof bookings>();
+        for (const b of bookings) {
+          if (!isBookingCurrentlyActive(b)) continue;
+          const bStartIso = formatDateOnly(b.startDate);
+          const bEndIso = formatDateOnly(b.endDate);
+          if (
+            bStartIso &&
+            !doesDateRangeOverlap(requestedStartIso, requestedEndIso, bStartIso, bEndIso)
+          ) {
+            continue;
+          }
+          const list = bookingsBySeat.get(b.seatId) ?? [];
+          list.push(b);
+          bookingsBySeat.set(b.seatId, list);
+        }
+
+        const searchLower = query.search?.trim().toLowerCase() ?? '';
+        const evaluatedSeats = seats
+          .filter((seat) => {
+            if (!searchLower) return true;
+            const numMatch = String(seat.seatNumber).includes(searchLower);
+            const labelMatch = seat.label?.toLowerCase().includes(searchLower) ?? false;
+            return numMatch || labelMatch;
+          })
+          .map((seat) => {
+            const overlappingBookings = bookingsBySeat.get(seat.id) ?? [];
+
+            const timelineShifts = shifts.map((shift) => {
+              if (seat.status !== 'ACTIVE') {
+                return {
+                  shiftId: shift.id,
+                  shiftName: shift.name,
+                  shortLabel: shift.shortLabel,
+                  startTime: shift.startTime,
+                  endTime: shift.endTime,
+                  isOvernight: shift.isOvernight,
+                  status: 'INACTIVE' as SeatShiftStatus,
+                  conflictReason: `Seat is ${seat.status.toLowerCase()}`,
+                  bookingSummary: null,
+                };
+              }
+
+              const exact = overlappingBookings.find((b) => b.shiftId === shift.id);
+              const conflicting =
+                exact ??
+                overlappingBookings.find((b) => {
+                  const bookedShift = shiftById.get(b.shiftId);
+                  return bookedShift ? doShiftsOverlap(shift, bookedShift) : false;
+                });
+
+              if (!conflicting) {
+                return {
+                  shiftId: shift.id,
+                  shiftName: shift.name,
+                  shortLabel: shift.shortLabel,
+                  startTime: shift.startTime,
+                  endTime: shift.endTime,
+                  isOvernight: shift.isOvernight,
+                  status: 'AVAILABLE' as SeatShiftStatus,
+                  conflictReason: null,
+                  bookingSummary: null,
+                };
+              }
+
+              const bookedShift = shiftById.get(conflicting.shiftId);
+              const bStartIso = formatDateOnly(conflicting.startDate);
+              const bEndIso = formatDateOnly(conflicting.endDate);
+              const bookedLabel = bookedShift
+                ? `${bookedShift.name} (${bookedShift.startTime}–${bookedShift.endTime})`
+                : 'Booked shift';
+
+              return {
+                shiftId: shift.id,
+                shiftName: shift.name,
+                shortLabel: shift.shortLabel,
+                startTime: shift.startTime,
+                endTime: shift.endTime,
+                isOvernight: shift.isOvernight,
+                status: (conflicting.status === 'RESERVED'
+                  ? 'RESERVED'
+                  : 'BOOKED') as SeatShiftStatus,
+                conflictReason: `Conflicts with ${bookedLabel} (${bStartIso ?? '—'} to ${bEndIso ?? 'Ongoing'})`,
+                bookingSummary: {
+                  bookingId: conflicting.id,
+                  shiftName: bookedShift?.name ?? shift.name,
+                  status: conflicting.status,
+                  studentName: conflicting.student?.fullName ?? null,
+                  startDate: bStartIso,
+                  endDate: bEndIso,
+                },
+              };
+            });
+
+            const customWindowConflicts = customWindow
+              ? overlappingBookings.filter((b) => {
+                  const bookedShift = shiftById.get(b.shiftId);
+                  return bookedShift ? doShiftsOverlap(customWindow, bookedShift) : false;
+                })
+              : [];
+            const customWindowAvailable =
+              seat.status === 'ACTIVE' && customWindowConflicts.length === 0;
+
+            const checkedShiftCells =
+              targetShifts.length > 0
+                ? timelineShifts.filter((ts) => targetShifts.some((reqS) => reqS.id === ts.shiftId))
+                : timelineShifts;
+
+            const availableRequestedShifts = checkedShiftCells.filter(
+              (ts) => ts.status === 'AVAILABLE',
+            );
+            const conflictedRequestedShifts = checkedShiftCells.filter(
+              (ts) => ts.status !== 'AVAILABLE' && ts.status !== 'INACTIVE',
+            );
+
+            let finderStatus: FinderAvailabilityStatus;
+            if (seat.status !== 'ACTIVE') {
+              finderStatus = 'INACTIVE';
+            } else if (customWindow && !customWindowAvailable) {
+              finderStatus =
+                availableRequestedShifts.length > 0 ? 'PARTIAL' : 'BOOKED';
+            } else if (checkedShiftCells.length === 0) {
+              finderStatus = customWindowAvailable ? 'AVAILABLE' : 'BOOKED';
+            } else if (conflictedRequestedShifts.length === 0) {
+              finderStatus = 'AVAILABLE';
+            } else if (availableRequestedShifts.length > 0) {
+              finderStatus = 'PARTIAL';
+            } else {
+              finderStatus = 'BOOKED';
+            }
+
+            const feeShifts =
+              availableRequestedShifts.length > 0
+                ? availableRequestedShifts
+                : checkedShiftCells;
+            const applicableFees = feeShifts
+              .map((sh) => {
+                const plan = resolveApplicableFeePlan(feeStructures, seat.id, sh.shiftId);
+                if (!plan) return null;
+                return {
+                  shiftId: sh.shiftId,
+                  shiftName: sh.shiftName,
+                  feeStructureId: plan.id,
+                  feePlanName: plan.name,
+                  durationType: plan.durationType,
+                  baseAmount: Number(plan.baseAmount),
+                  admissionFee: Number(plan.admissionFee ?? 0),
+                  securityDeposit: Number(plan.securityDeposit ?? 0),
+                };
+              })
+              .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+            const estimatedMonthlyFee =
+              applicableFees.length > 0
+                ? Math.round(
+                    applicableFees.reduce((sum, f) => sum + f.baseAmount, 0) * 100,
+                  ) / 100
+                : null;
+
+            const nonOverlappingExistingCount = overlappingBookings.length;
+            let recommendationScore = 0;
+            let recommendationReason: string | null = null;
+            if (finderStatus === 'AVAILABLE') {
+              recommendationScore = 100;
+              if (nonOverlappingExistingCount > 0) {
+                recommendationScore += 15;
+                recommendationReason =
+                  'Best Shift Utilization — complements existing non-overlapping shift booking';
+              } else {
+                recommendationReason = 'All shifts open for requested period';
+              }
+              if (seat.floorPlanObject) {
+                recommendationScore += 5;
+              }
+            }
+
+            return {
+              id: seat.id,
+              seatNumber: seat.seatNumber,
+              label: seat.label,
+              status: seat.status,
+              floorId: seat.floorId,
+              floorName: seat.floor?.name ?? 'Unassigned',
+              floorLevel: seat.floor?.level ?? 999,
+              onFloorPlan: Boolean(seat.floorPlanObject),
+              finderStatus,
+              availableShiftIds: timelineShifts
+                .filter((ts) => ts.status === 'AVAILABLE')
+                .map((ts) => ts.shiftId),
+              availableRequestedShiftIds: availableRequestedShifts.map((ts) => ts.shiftId),
+              conflictedRequestedShifts: conflictedRequestedShifts.map((ts) => ({
+                shiftId: ts.shiftId,
+                shiftName: ts.shiftName,
+                conflictReason: ts.conflictReason,
+              })),
+              shifts: timelineShifts,
+              currentBookings: overlappingBookings.map((b) => {
+                const bShift = shiftById.get(b.shiftId);
+                return {
+                  bookingId: b.id,
+                  shiftId: b.shiftId,
+                  shiftName: bShift?.name ?? 'Shift',
+                  shortLabel: bShift?.shortLabel ?? '',
+                  status: b.status,
+                  studentName: b.student?.fullName ?? null,
+                  startDate: formatDateOnly(b.startDate),
+                  endDate: formatDateOnly(b.endDate),
+                };
+              }),
+              applicableFees,
+              estimatedMonthlyFee,
+              recommendationScore,
+              recommendationReason,
+            };
+          });
+
+        const finalSeats = query.onlyAvailable
+          ? evaluatedSeats.filter((s) => s.finderStatus === 'AVAILABLE')
+          : evaluatedSeats;
+
+        const recommendedSeats = evaluatedSeats
+          .filter((s) => s.finderStatus === 'AVAILABLE')
+          .sort((a, b) => {
+            if (b.recommendationScore !== a.recommendationScore) {
+              return b.recommendationScore - a.recommendationScore;
+            }
+            if (a.floorLevel !== b.floorLevel) return a.floorLevel - b.floorLevel;
+            return a.seatNumber - b.seatNumber;
+          })
+          .slice(0, 6);
+
+        const summary = {
+          totalSeats: evaluatedSeats.length,
+          availableCount: evaluatedSeats.filter((s) => s.finderStatus === 'AVAILABLE').length,
+          partialCount: evaluatedSeats.filter((s) => s.finderStatus === 'PARTIAL').length,
+          bookedCount: evaluatedSeats.filter((s) => s.finderStatus === 'BOOKED').length,
+          inactiveCount: evaluatedSeats.filter((s) => s.finderStatus === 'INACTIVE').length,
+        };
+
+        return {
+          currency,
+          requestedPeriod: {
+            startDate: requestedStartIso,
+            endDate: requestedEndIso,
+            shiftIds: targetShifts.map((s) => s.id),
+            customStartTime: query.customStartTime ?? null,
+            customEndTime: query.customEndTime ?? null,
+          },
+          summary,
+          recommendedSeats,
+          seats: finalSeats,
+          shifts,
+          floors,
+          students,
+          feeStructures: feeStructures.map((f) => ({
+            id: f.id,
+            name: f.name,
+            shiftId: f.shiftId,
+            seatId: f.seatId,
+            durationType: f.durationType,
+            durationDays: f.durationDays,
+            baseAmount: Number(f.baseAmount),
+            admissionFee: Number(f.admissionFee),
+            securityDeposit: Number(f.securityDeposit),
+          })),
+          visualFloorPlan,
         };
       },
       { readOnly, client: this.prisma },
@@ -725,13 +1225,25 @@ export class SeatBookingService {
     if (endDate && Number.isNaN(endDate.getTime())) {
       throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Invalid end date');
     }
+    const startIso = startDate.toISOString().slice(0, 10);
+    const endIso = endDate ? endDate.toISOString().slice(0, 10) : null;
+    if (endIso && endIso < startIso) {
+      throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'End date cannot be before start date');
+    }
+
+    const requestedShiftIds =
+      input.shiftIds && input.shiftIds.length > 0
+        ? Array.from(new Set(input.shiftIds))
+        : [input.shiftId];
 
     return withTenantContext(
       tenantId,
       async (tx) => {
-        const [seat, shift] = await Promise.all([
+        const [seat, targetShifts] = await Promise.all([
           tx.seat.findFirst({ where: { id: input.seatId, tenantId } }),
-          tx.shift.findFirst({ where: { id: input.shiftId, tenantId } }),
+          Promise.all(
+            requestedShiftIds.map((sid) => tx.shift.findFirst({ where: { id: sid, tenantId } })),
+          ),
         ]);
 
         if (!seat) {
@@ -744,18 +1256,40 @@ export class SeatBookingService {
             `Seat #${seat.seatNumber} is ${seat.status.toLowerCase()} and cannot be booked`,
           );
         }
-        if (!shift || !shift.isActive) {
-          throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Active shift not found');
+
+        const resolvedShifts: NonNullable<(typeof targetShifts)[number]>[] = [];
+        for (const shift of targetShifts) {
+          if (!shift || !shift.isActive) {
+            throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Active shift not found');
+          }
+          resolvedShifts.push(shift);
+        }
+
+        // Reject pairwise overlap among requested shifts
+        for (let i = 0; i < resolvedShifts.length; i += 1) {
+          for (let j = i + 1; j < resolvedShifts.length; j += 1) {
+            if (doShiftsOverlap(resolvedShifts[i]!, resolvedShifts[j]!)) {
+              throw new AppError(
+                409,
+                ERROR_CODES.CONFLICT,
+                `Selected shifts "${resolvedShifts[i]!.name}" and "${resolvedShifts[j]!.name}" overlap and cannot be booked together.`,
+              );
+            }
+          }
         }
 
         const now = new Date();
-        await assertNoSeatShiftConflict({
-          tx,
-          tenantId,
-          seatId: seat.id,
-          seatNumber: seat.seatNumber,
-          targetShift: shift,
-        });
+        for (const shift of resolvedShifts) {
+          await assertNoSeatShiftConflict({
+            tx,
+            tenantId,
+            seatId: seat.id,
+            seatNumber: seat.seatNumber,
+            targetShift: shift,
+            startDateIso: startIso,
+            endDateIso: endIso,
+          });
+        }
 
         let resolvedStudentId = input.studentId;
         if (resolvedStudentId) {
@@ -784,24 +1318,42 @@ export class SeatBookingService {
             ? new Date(now.getTime() + (input.reservedMinutes ?? 120) * 60 * 1000)
             : null;
 
-        const booking = await tx.booking.create({
-          data: {
-            tenantId,
-            seatId: seat.id,
-            shiftId: shift.id,
-            studentId: resolvedStudentId!,
-            status: input.bookingStatus,
-            startDate,
-            endDate,
-            reservedUntil,
-            notes: input.notes || null,
-          },
-          include: {
-            student: { select: { id: true, fullName: true, mobile: true } },
-            seat: { select: { id: true, seatNumber: true } },
-            shift: { select: { id: true, name: true, shortLabel: true } },
-          },
-        });
+        const createdBookings = [];
+        for (const shift of resolvedShifts) {
+          let booking;
+          try {
+            booking = await tx.booking.create({
+              data: {
+                tenantId,
+                seatId: seat.id,
+                shiftId: shift.id,
+                studentId: resolvedStudentId!,
+                status: input.bookingStatus,
+                startDate,
+                endDate,
+                reservedUntil,
+                notes: input.notes || null,
+              },
+              include: {
+                student: { select: { id: true, fullName: true, mobile: true } },
+                seat: { select: { id: true, seatNumber: true } },
+                shift: { select: { id: true, name: true, shortLabel: true } },
+              },
+            });
+          } catch (err) {
+            if (isUniqueConstraintError(err)) {
+              throw new AppError(
+                409,
+                ERROR_CODES.CONFLICT,
+                `Seat #${seat.seatNumber} is already booked for ${shift.name}.`,
+              );
+            }
+            throw err;
+          }
+          createdBookings.push(booking);
+        }
+
+        const primaryBooking = createdBookings[0]!;
 
         await tx.auditLog.create({
           data: {
@@ -810,17 +1362,21 @@ export class SeatBookingService {
             actorRole: actor.role,
             action: input.bookingStatus === 'RESERVED' ? 'SEAT_RESERVED' : 'SEAT_BOOKED',
             entityType: 'Booking',
-            entityId: booking.id,
+            entityId: primaryBooking.id,
             ipAddress: actor.ipAddress?.slice(0, 64),
             metadata: {
               seatNumber: seat.seatNumber,
-              shiftName: shift.name,
+              shiftNames: resolvedShifts.map((s) => s.name),
               studentId: resolvedStudentId,
+              bookingCount: createdBookings.length,
             },
           },
         });
 
-        return booking;
+        return {
+          ...primaryBooking,
+          bookings: createdBookings,
+        };
       },
       { client: this.prisma },
     );

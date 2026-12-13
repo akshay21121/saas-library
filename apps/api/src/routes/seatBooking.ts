@@ -5,6 +5,7 @@ import {
   bulkCreateSeatsSchema,
   createSeatSchema,
   listSeatsQuerySchema,
+  smartSeatFinderQuerySchema,
   transferBookingSchema,
   updateSeatSchema,
   vacateBookingSchema,
@@ -18,6 +19,13 @@ export function createSeatBookingRouter(
 ): Router {
   const router = Router();
   const service = new SeatBookingService(prisma);
+
+  router.get('/seats/finder', async (req, res) => {
+    const { tenantId, readOnly } = resolveEffectiveTenant(req);
+    const query = smartSeatFinderQuerySchema.parse(req.query);
+    const result = await service.findAvailableSeats(tenantId, query, readOnly);
+    res.json(result);
+  });
 
   router.get('/seats', async (req, res) => {
     const { tenantId, readOnly } = resolveEffectiveTenant(req);

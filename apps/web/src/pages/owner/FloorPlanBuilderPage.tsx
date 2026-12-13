@@ -510,6 +510,12 @@ export function FloorPlanBuilderPage() {
             Floors
           </Button>
 
+          <Link to="/owner/seats?view=finder">
+            <Button size="sm" variant="outline" className="h-8 px-2 text-xs">
+              Find Seat
+            </Button>
+          </Link>
+
           <div className="mx-1 h-5 w-px bg-slate-300" />
 
           <Button

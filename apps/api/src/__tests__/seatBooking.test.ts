@@ -26,6 +26,7 @@ function createInMemorySeatBookingPrisma() {
   const floorPlanObjects = new Map<string, any>();
   const seats = new Map<string, any>();
   const shifts = new Map<string, any>();
+  const feeStructures = new Map<string, any>();
   const students = new Map<string, any>();
   const bookings = new Map<string, any>();
   const auditLogs: any[] = [];
@@ -141,6 +142,16 @@ function createInMemorySeatBookingPrisma() {
     },
     feeStructure: {
       count: async () => 0,
+      findMany: async ({ where }: any) =>
+        [...feeStructures.values()].filter(
+          (f) => f.tenantId === where.tenantId && (!where.isActive || f.isActive),
+        ),
+    },
+    librarySetting: {
+      findFirst: async ({ where }: any) =>
+        tenants.has(where.tenantId)
+          ? { tenantId: where.tenantId, currency: 'INR', timezone: 'Asia/Kolkata' }
+          : null,
     },
     seat: {
       findMany: async ({ where, orderBy }: any) => {
@@ -235,6 +246,20 @@ function createInMemorySeatBookingPrisma() {
             shift: shifts.get(b.shiftId),
           })),
       create: async ({ data }: any) => {
+        if (data.status === 'BOOKED' || data.status === 'RESERVED') {
+          const dup = [...bookings.values()].find(
+            (b) =>
+              b.tenantId === data.tenantId &&
+              b.seatId === data.seatId &&
+              b.shiftId === data.shiftId &&
+              (b.status === 'BOOKED' || b.status === 'RESERVED'),
+          );
+          if (dup) {
+            const err: any = new Error('Unique constraint bookings_active_seat_shift_unique');
+            err.code = 'P2002';
+            throw err;
+          }
+        }
         const record = { id: randomUUID(), createdAt: new Date(), updatedAt: new Date(), ...data };
         bookings.set(record.id, record);
         return {
@@ -287,6 +312,7 @@ function createInMemorySeatBookingPrisma() {
     floorPlanObjects,
     seats,
     shifts,
+    feeStructures,
     students,
     sessions,
     bookings,
@@ -615,5 +641,210 @@ describe('Phase 7 Seat Management, Bookings & Floor Plan Sync', () => {
       .send({ seatNumber: 1 });
     expect(postBlocked.status).toBe(403);
     expect(postBlocked.body.error.code).toBe('READ_ONLY_ACCESS_DENIED');
+  });
+
+  it('finds seats by single/multi shift, overnight/custom time range, date overlap, inactive/maintenance status, visual floor layout, concurrent booking protection, and tenant isolation', async () => {
+    const afternoonId = randomUUID();
+    const eveningId = randomUUID();
+    const nightId = randomUUID();
+    db.shifts.set(afternoonId, {
+      id: afternoonId,
+      tenantId,
+      name: 'Afternoon',
+      shortLabel: 'A',
+      startTime: '12:00',
+      endTime: '18:00',
+      isOvernight: false,
+      workingDays: [1, 2, 3, 4, 5, 6, 7],
+      isActive: true,
+      sortOrder: 2,
+    });
+    db.shifts.set(eveningId, {
+      id: eveningId,
+      tenantId,
+      name: 'Evening',
+      shortLabel: 'E',
+      startTime: '18:00',
+      endTime: '23:00',
+      isOvernight: false,
+      workingDays: [1, 2, 3, 4, 5, 6, 7],
+      isActive: true,
+      sortOrder: 3,
+    });
+    db.shifts.set(nightId, {
+      id: nightId,
+      tenantId,
+      name: 'Night Owl',
+      shortLabel: 'N',
+      startTime: '22:00',
+      endTime: '06:00',
+      isOvernight: true,
+      workingDays: [1, 2, 3, 4, 5, 6, 7],
+      isActive: true,
+      sortOrder: 4,
+    });
+
+    const floor2Id = randomUUID();
+    db.floors.set(floor2Id, { id: floor2Id, tenantId, name: 'First Floor', level: 1, sortOrder: 1 });
+
+    const seatA12Id = randomUUID();
+    const seatOpenId = randomUUID();
+    const seatMaintId = randomUUID();
+    db.seats.set(seatA12Id, { id: seatA12Id, tenantId, floorId, seatNumber: 12, label: 'A-12', status: 'ACTIVE' });
+    db.seats.set(seatOpenId, { id: seatOpenId, tenantId, floorId: floor2Id, seatNumber: 20, label: 'B-20', status: 'ACTIVE' });
+    db.seats.set(seatMaintId, { id: seatMaintId, tenantId, floorId, seatNumber: 99, label: null, status: 'MAINTENANCE' });
+
+    const fp = [...db.floorPlans.values()].find((x) => x.floorId === floorId)!;
+    db.floorPlanObjects.set(randomUUID(), {
+      id: randomUUID(),
+      tenantId,
+      floorPlanId: fp.id,
+      seatId: seatA12Id,
+      type: 'BOOKABLE_SEAT',
+      name: '12',
+      x: 160,
+      y: 120,
+      width: 60,
+      height: 50,
+      rotation: 0,
+      layerIndex: 1,
+    });
+
+    db.feeStructures.set(randomUUID(), {
+      id: randomUUID(),
+      tenantId,
+      name: 'Afternoon Plan',
+      shiftId: afternoonId,
+      seatId: null,
+      durationType: 'MONTHLY',
+      durationDays: null,
+      baseAmount: 600,
+      admissionFee: 0,
+      securityDeposit: 0,
+      isActive: true,
+    });
+
+    // Book Seat A-12 for Morning (2026-12-01 to 2026-12-20)
+    const morningBook = await request(app)
+      .post('/api/v1/owner/bookings')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        seatId: seatA12Id,
+        shiftId: shiftMorningId,
+        quickStudent: { fullName: 'Morning Holder', mobile: '9100000001' },
+        bookingStatus: 'BOOKED',
+        startDate: '2026-12-01',
+        endDate: '2026-12-20',
+      });
+    expect(morningBook.status).toBe(201);
+
+    // 1) Searching Afternoon shift (2026-12-05..2026-12-15) -> Seat #12 is AVAILABLE with applicable fee & utilizes existing seat!
+    const afRes = await request(app)
+      .get(`/api/v1/owner/seats/finder?shiftIds=${afternoonId}&startDate=2026-12-05&endDate=2026-12-15`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(afRes.status).toBe(200);
+    const a12Af = afRes.body.seats.find((s: any) => s.id === seatA12Id);
+    expect(a12Af.finderStatus).toBe('AVAILABLE');
+    expect(a12Af.estimatedMonthlyFee).toBe(600);
+    expect(afRes.body.recommendedSeats.some((s: any) => s.id === seatA12Id)).toBe(true);
+    // Privacy: booking summaries in finder MUST NOT expose student mobile numbers!
+    expect(a12Af.currentBookings[0].studentMobile).toBeUndefined();
+
+    // 2) Searching Morning + Afternoon together -> Seat #12 detects Morning conflict -> PARTIAL!
+    const multiRes = await request(app)
+      .get(`/api/v1/owner/seats/finder?shiftIds=${shiftMorningId},${afternoonId}&startDate=2026-12-05&endDate=2026-12-15`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(multiRes.status).toBe(200);
+    const a12Multi = multiRes.body.seats.find((s: any) => s.id === seatA12Id);
+    expect(a12Multi.finderStatus).toBe('PARTIAL');
+    expect(a12Multi.conflictedRequestedShifts).toHaveLength(1);
+    expect(a12Multi.conflictedRequestedShifts[0].shiftId).toBe(shiftMorningId);
+    expect(multiRes.body.recommendedSeats.some((s: any) => s.id === seatA12Id)).toBe(false);
+
+    // 3) Date range separation: searching after Morning booking endDate (2026-12-25..2027-01-10) -> Seat #12 has zero conflict!
+    const futureRes = await request(app)
+      .get(`/api/v1/owner/seats/finder?shiftIds=${shiftMorningId}&startDate=2026-12-25&endDate=2027-01-10`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(futureRes.status).toBe(200);
+    expect(futureRes.body.seats.find((s: any) => s.id === seatA12Id).finderStatus).toBe('AVAILABLE');
+
+    // 4) Custom time range (09:00-13:00 overlaps Morning 06:00-12:00 -> conflict; 13:00-17:00 -> available!)
+    const customConflict = await request(app)
+      .get('/api/v1/owner/seats/finder?customStartTime=09:00&customEndTime=13:00&startDate=2026-12-05')
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(customConflict.status).toBe(200);
+    expect(customConflict.body.seats.find((s: any) => s.id === seatA12Id).finderStatus).toBe('PARTIAL');
+
+    const customFree = await request(app)
+      .get('/api/v1/owner/seats/finder?customStartTime=13:00&customEndTime=17:00&startDate=2026-12-05')
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(customFree.status).toBe(200);
+    expect(customFree.body.seats.find((s: any) => s.id === seatA12Id).finderStatus).toBe('AVAILABLE');
+
+    // 5) Overnight shift overlap: book Night Owl (22:00-06:00) on Seat #20 -> Evening (18:00-23:00) becomes BOOKED!
+    const nightBook = await request(app)
+      .post('/api/v1/owner/bookings')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        seatId: seatOpenId,
+        shiftId: nightId,
+        quickStudent: { fullName: 'Night Holder', mobile: '9100000002' },
+        bookingStatus: 'BOOKED',
+        startDate: '2026-12-05',
+      });
+    expect(nightBook.status).toBe(201);
+    const eveFinder = await request(app)
+      .get(`/api/v1/owner/seats/finder?shiftIds=${eveningId}&startDate=2026-12-05`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(eveFinder.body.seats.find((s: any) => s.id === seatOpenId).finderStatus).toBe('BOOKED');
+
+    // 6) Maintenance seat is INACTIVE, never recommended, and floor plan coordinates remain intact
+    expect(afRes.body.seats.find((s: any) => s.id === seatMaintId).finderStatus).toBe('INACTIVE');
+    expect(afRes.body.recommendedSeats.some((s: any) => s.id === seatMaintId)).toBe(false);
+    expect(afRes.body.visualFloorPlan.objects.find((o: any) => o.seatId === seatA12Id)).toMatchObject({
+      x: 160,
+      y: 120,
+    });
+
+    // 7) Concurrent booking attempt on Seat #12 Afternoon -> one succeeds 201, one fails 409!
+    const [conc1, conc2] = await Promise.all([
+      request(app)
+        .post('/api/v1/owner/bookings')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({
+          seatId: seatA12Id,
+          shiftId: afternoonId,
+          quickStudent: { fullName: 'Conc 1', mobile: '9100000011' },
+          bookingStatus: 'BOOKED',
+          startDate: '2026-12-05',
+          endDate: '2026-12-20',
+        }),
+      request(app)
+        .post('/api/v1/owner/bookings')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({
+          seatId: seatA12Id,
+          shiftId: afternoonId,
+          quickStudent: { fullName: 'Conc 2', mobile: '9100000012' },
+          bookingStatus: 'BOOKED',
+          startDate: '2026-12-05',
+          endDate: '2026-12-20',
+        }),
+    ]);
+    expect([conc1.status, conc2.status].sort()).toEqual([201, 409]);
+
+    // 8) Tenant isolation: Tenant B cannot see Tenant A's seats in /owner/seats/finder
+    const tenantB = randomUUID();
+    const ownerB = randomUUID();
+    const sidB = randomUUID();
+    db.tenants.set(tenantB, { id: tenantB, name: 'Tenant B', subdomainSlug: 'tb', status: 'ACTIVE' });
+    db.users.set(ownerB, { id: ownerB, tenantId: tenantB, name: 'Owner B', email: 'ob@b.com', role: 'LIBRARY_OWNER', isActive: true });
+    db.sessions.set(sidB, { id: sidB, userId: ownerB, tokenFamily: randomUUID(), refreshTokenHash: sidB, expiresAt: new Date(Date.now() + 86_400_000), revokedAt: null, replacedById: null });
+    const ownerBToken = await signAccessToken({ sub: ownerB, role: 'LIBRARY_OWNER', tenantId: tenantB, sid: sidB }, testEnv);
+    const crossFinder = await request(app)
+      .get('/api/v1/owner/seats/finder')
+      .set('Authorization', `Bearer ${ownerBToken}`);
+    expect(crossFinder.status).toBe(200);
+    expect(crossFinder.body.seats).toHaveLength(0);
   });
 });

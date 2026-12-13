@@ -2,6 +2,8 @@ import type {
   AssignSeatBookingInput,
   BulkCreateSeatsInput,
   CreateSeatInput,
+  FinderAvailabilityStatus,
+  FinderSeatStatusFilter,
   SeatShiftStatus,
   SeatStatusValue,
   TransferBookingInput,
@@ -10,6 +12,18 @@ import type {
 } from '@librarypilot/shared';
 import { apiRequest } from './api';
 import type { ShiftDto } from './floorPlanApi';
+
+export interface SeatFeeStructureDto {
+  id: string;
+  name: string;
+  shiftId: string | null;
+  seatId: string | null;
+  durationType: string;
+  durationDays: number | null;
+  baseAmount: number;
+  admissionFee: number;
+  securityDeposit: number;
+}
 
 export interface SeatShiftCellDto {
   shiftId: string;
@@ -47,6 +61,141 @@ export interface SeatListResponseDto {
   shifts: ShiftDto[];
   floors: Array<{ id: string; name: string; level: number }>;
   students: StudentSummaryDto[];
+  feeStructures?: SeatFeeStructureDto[];
+}
+
+export interface SeatFinderShiftCellDto {
+  shiftId: string;
+  shiftName: string;
+  shortLabel: string;
+  startTime: string;
+  endTime: string;
+  isOvernight: boolean;
+  status: SeatShiftStatus;
+  conflictReason: string | null;
+  bookingSummary: {
+    bookingId: string;
+    shiftName: string;
+    status: string;
+    studentName: string | null;
+    startDate: string | null;
+    endDate: string | null;
+  } | null;
+}
+
+export interface SeatFinderItemDto {
+  id: string;
+  seatNumber: number;
+  label: string | null;
+  status: SeatStatusValue;
+  floorId: string | null;
+  floorName: string;
+  floorLevel: number;
+  onFloorPlan: boolean;
+  finderStatus: FinderAvailabilityStatus;
+  availableShiftIds: string[];
+  availableRequestedShiftIds: string[];
+  conflictedRequestedShifts: Array<{
+    shiftId: string;
+    shiftName: string;
+    conflictReason: string | null;
+  }>;
+  shifts: SeatFinderShiftCellDto[];
+  currentBookings: Array<{
+    bookingId: string;
+    shiftId: string;
+    shiftName: string;
+    shortLabel: string;
+    status: string;
+    studentName: string | null;
+    startDate: string | null;
+    endDate: string | null;
+  }>;
+  applicableFees: Array<{
+    shiftId: string;
+    shiftName: string;
+    feeStructureId: string;
+    feePlanName: string;
+    durationType: string;
+    baseAmount: number;
+    admissionFee: number;
+    securityDeposit: number;
+  }>;
+  estimatedMonthlyFee: number | null;
+  recommendationScore: number;
+  recommendationReason: string | null;
+}
+
+export interface SeatFinderResponseDto {
+  currency: string;
+  requestedPeriod: {
+    startDate: string;
+    endDate: string | null;
+    shiftIds: string[];
+    customStartTime: string | null;
+    customEndTime: string | null;
+  };
+  summary: {
+    totalSeats: number;
+    availableCount: number;
+    partialCount: number;
+    bookedCount: number;
+    inactiveCount: number;
+  };
+  recommendedSeats: SeatFinderItemDto[];
+  seats: SeatFinderItemDto[];
+  shifts: ShiftDto[];
+  floors: Array<{ id: string; name: string; level: number }>;
+  students: StudentSummaryDto[];
+  feeStructures: SeatFeeStructureDto[];
+  visualFloorPlan: {
+    floorId: string;
+    floorName: string;
+    canvasWidth: number;
+    canvasHeight: number;
+    objects: Array<{
+      id: string;
+      seatId: string | null;
+      type: string;
+      name: string;
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      rotation: number;
+    }>;
+  } | null;
+}
+
+export async function fetchSeatFinderApi(params: {
+  floorId?: string;
+  shiftIds?: string[];
+  startDate?: string;
+  endDate?: string;
+  customStartTime?: string;
+  customEndTime?: string;
+  seatStatus?: FinderSeatStatusFilter;
+  onlyAvailable?: boolean;
+  search?: string;
+}): Promise<SeatFinderResponseDto> {
+  const qs = new URLSearchParams();
+  if (params.floorId) qs.set('floorId', params.floorId);
+  if (params.shiftIds && params.shiftIds.length > 0) {
+    qs.set('shiftIds', params.shiftIds.join(','));
+  }
+  if (params.startDate) qs.set('startDate', params.startDate);
+  if (params.endDate) qs.set('endDate', params.endDate);
+  if (params.customStartTime) qs.set('customStartTime', params.customStartTime);
+  if (params.customEndTime) qs.set('customEndTime', params.customEndTime);
+  if (params.seatStatus && params.seatStatus !== 'ALL') {
+    qs.set('seatStatus', params.seatStatus);
+  }
+  if (params.onlyAvailable) qs.set('onlyAvailable', 'true');
+  if (params.search) qs.set('search', params.search);
+  const query = qs.toString();
+  return apiRequest<SeatFinderResponseDto>(
+    `/owner/seats/finder${query ? `?${query}` : ''}`,
+  );
 }
 
 export async function fetchSeatsApi(params: {

@@ -17,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -38,16 +38,22 @@ import {
   vacateBookingApi,
   type SeatDependenciesDto,
   type SeatListItemDto,
+  type SeatListResponseDto,
 } from '@/lib/seatBookingApi';
 import { useAuthStore } from '@/store/authStore';
 import { AssignBookingModal } from './seats/AssignBookingModal';
 import { SeatHistoryModal } from './seats/SeatHistoryModal';
+import { SmartSeatFinderPanel } from './seats/SmartSeatFinderPanel';
 import { TransferBookingModal } from './seats/TransferBookingModal';
 
 export function SeatManagementPage() {
   const queryClient = useQueryClient();
   const { user } = useAuthStore();
   const isReadOnly = user?.inspection?.readOnly === true;
+  const [searchParams] = useSearchParams();
+  const [activeView, setActiveView] = useState<'manage' | 'finder'>(() =>
+    searchParams.get('view') === 'finder' ? 'finder' : 'manage',
+  );
 
   const [search, setSearch] = useState('');
   const [floorId, setFloorId] = useState('');
@@ -65,6 +71,14 @@ export function SeatManagementPage() {
     seatNumber: number;
     shiftId: string;
     shiftName: string;
+    preselectedShiftIds?: string[];
+    initialStartDate?: string;
+    initialEndDate?: string;
+    floorName?: string | null;
+    availableShifts?: SeatListResponseDto['shifts'];
+    studentsOverride?: SeatListResponseDto['students'];
+    feeStructuresOverride?: SeatListResponseDto['feeStructures'];
+    currency?: string;
   } | null>(null);
   const [transferTarget, setTransferTarget] = useState<{
     bookingId: string;
@@ -89,6 +103,7 @@ export function SeatManagementPage() {
 
   const invalidateAll = () => {
     void queryClient.invalidateQueries({ queryKey: ['owner-seats'] });
+    void queryClient.invalidateQueries({ queryKey: ['owner-seat-finder'] });
     void queryClient.invalidateQueries({ queryKey: ['floor-plan-workspace'] });
     void queryClient.invalidateQueries({ queryKey: ['owner-floors'] });
     void queryClient.invalidateQueries({ queryKey: ['owner-overview'] });
@@ -227,6 +242,7 @@ export function SeatManagementPage() {
   const shifts = data?.shifts ?? [];
   const floors = data?.floors ?? [];
   const students = data?.students ?? [];
+  const feeStructures = data?.feeStructures ?? [];
   const missingFromFloorPlanSeats = seats.filter((s) => !s.onFloorPlan);
 
   return (
@@ -240,9 +256,23 @@ export function SeatManagementPage() {
               Visual Floor Plan
             </Button>
           </Link>
-          <Button variant="default" size="sm">
+          <Button
+            type="button"
+            variant={activeView === 'manage' ? 'default' : 'ghost'}
+            size="sm"
+            onClick={() => setActiveView('manage')}
+          >
             <List className="mr-1.5 h-4 w-4" />
             Normal Seat Management
+          </Button>
+          <Button
+            type="button"
+            variant={activeView === 'finder' ? 'default' : 'ghost'}
+            size="sm"
+            onClick={() => setActiveView('finder')}
+          >
+            <Search className="mr-1.5 h-4 w-4" />
+            Find Available Seat
           </Button>
         </div>
 
@@ -282,6 +312,28 @@ export function SeatManagementPage() {
         </div>
       )}
 
+      {activeView === 'finder' ? (
+        <SmartSeatFinderPanel
+          isReadOnly={isReadOnly}
+          onSelectAndBook={(req) =>
+            setAssignTarget({
+              seatId: req.seatId,
+              seatNumber: req.seatNumber,
+              shiftId: req.shiftId,
+              shiftName: req.shiftName,
+              preselectedShiftIds: req.preselectedShiftIds,
+              initialStartDate: req.startDate,
+              initialEndDate: req.endDate,
+              floorName: req.floorName,
+              availableShifts: req.availableShifts,
+              studentsOverride: req.students,
+              feeStructuresOverride: req.feeStructures,
+              currency: req.currency,
+            })
+          }
+        />
+      ) : (
+      <>
       {missingFromFloorPlanSeats.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
           <span>
@@ -559,6 +611,8 @@ export function SeatManagementPage() {
           )}
         </CardContent>
       </Card>
+      </>
+      )}
 
       {/* Add Single Seat Modal */}
       {showAddModal && (
@@ -724,8 +778,18 @@ export function SeatManagementPage() {
 
       {assignTarget && (
         <AssignBookingModal
-          {...assignTarget}
-          students={students}
+          seatId={assignTarget.seatId}
+          seatNumber={assignTarget.seatNumber}
+          shiftId={assignTarget.shiftId}
+          shiftName={assignTarget.shiftName}
+          students={assignTarget.studentsOverride ?? students}
+          availableShifts={assignTarget.availableShifts ?? shifts}
+          preselectedShiftIds={assignTarget.preselectedShiftIds}
+          initialStartDate={assignTarget.initialStartDate}
+          initialEndDate={assignTarget.initialEndDate}
+          feeStructures={assignTarget.feeStructuresOverride ?? feeStructures}
+          floorName={assignTarget.floorName}
+          currency={assignTarget.currency}
           onClose={() => setAssignTarget(null)}
           onSuccess={(msg) => {
             setAssignTarget(null);
