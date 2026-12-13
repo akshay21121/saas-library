@@ -9,6 +9,7 @@ export * from './schemas/shiftsFees.js';
 export * from './schemas/studentsAttendance.js';
 export * from './schemas/renewals.js';
 export * from './schemas/billingWhatsapp.js';
+export * from './schemas/broadcast.js';
 export * from './schemas/notifications.js';
 export * from './schemas/websiteDomains.js';
 export * from './schemas/platformGrowth.js';

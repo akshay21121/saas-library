@@ -69,6 +69,15 @@ export function EditLibraryModal({
   const [receiptTemplateApproved, setReceiptTemplateApproved] = useState<boolean>(
     initialWa?.whatsappReceiptTemplateApproved ?? false,
   );
+  const [broadcastAutoEnabled, setBroadcastAutoEnabled] = useState<boolean>(
+    initialWa?.whatsappBroadcastAutoEnabled ?? false,
+  );
+  const [broadcastTemplateName, setBroadcastTemplateName] = useState<string>(
+    initialWa?.whatsappBroadcastTemplateName || 'library_announcement',
+  );
+  const [broadcastTemplateApproved, setBroadcastTemplateApproved] = useState<boolean>(
+    initialWa?.whatsappBroadcastTemplateApproved ?? false,
+  );
 
   const form = useForm<UpdateLibraryInput>({
     resolver: zodResolver(updateLibrarySchema),
@@ -103,6 +112,9 @@ export function EditLibraryModal({
         whatsappReceiptAutoEnabled: waMode === 'AUTOMATIC' ? receiptAutoEnabled : false,
         whatsappReceiptTemplateName: receiptTemplateName.trim() || 'payment_receipt',
         whatsappReceiptTemplateApproved: receiptTemplateApproved,
+        whatsappBroadcastAutoEnabled: waMode === 'AUTOMATIC' ? broadcastAutoEnabled : false,
+        whatsappBroadcastTemplateName: broadcastTemplateName.trim() || 'library_announcement',
+        whatsappBroadcastTemplateApproved: broadcastTemplateApproved,
       });
       onSaved();
     } catch (err) {
@@ -202,6 +214,12 @@ export function EditLibraryModal({
               onReceiptTemplateNameChange={setReceiptTemplateName}
               receiptTemplateApproved={receiptTemplateApproved}
               onReceiptTemplateApprovedChange={setReceiptTemplateApproved}
+              broadcastAutoEnabled={broadcastAutoEnabled}
+              onBroadcastAutoEnabledChange={setBroadcastAutoEnabled}
+              broadcastTemplateName={broadcastTemplateName}
+              onBroadcastTemplateNameChange={setBroadcastTemplateName}
+              broadcastTemplateApproved={broadcastTemplateApproved}
+              onBroadcastTemplateApprovedChange={setBroadcastTemplateApproved}
             />
           </div>
           <div className="flex justify-end gap-2 border-t pt-4">

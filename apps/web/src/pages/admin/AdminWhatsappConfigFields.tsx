@@ -34,6 +34,12 @@ interface AdminWhatsappConfigFieldsProps {
   onReceiptTemplateNameChange?: (name: string) => void;
   receiptTemplateApproved?: boolean;
   onReceiptTemplateApprovedChange?: (approved: boolean) => void;
+  broadcastAutoEnabled?: boolean;
+  onBroadcastAutoEnabledChange?: (enabled: boolean) => void;
+  broadcastTemplateName?: string;
+  onBroadcastTemplateNameChange?: (name: string) => void;
+  broadcastTemplateApproved?: boolean;
+  onBroadcastTemplateApprovedChange?: (approved: boolean) => void;
 }
 
 export function AdminWhatsappConfigFields({
@@ -65,6 +71,12 @@ export function AdminWhatsappConfigFields({
   onReceiptTemplateNameChange,
   receiptTemplateApproved = false,
   onReceiptTemplateApprovedChange,
+  broadcastAutoEnabled = false,
+  onBroadcastAutoEnabledChange,
+  broadcastTemplateName = 'library_announcement',
+  onBroadcastTemplateNameChange,
+  broadcastTemplateApproved = false,
+  onBroadcastTemplateApprovedChange,
 }: AdminWhatsappConfigFieldsProps) {
   return (
     <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/70 p-4 sm:col-span-2">
@@ -317,6 +329,38 @@ export function AdminWhatsappConfigFields({
                       className="h-7 text-xs"
                       value={receiptTemplateName}
                       onChange={(e) => onReceiptTemplateNameChange(e.target.value)}
+                    />
+                  )}
+                </div>
+              )}
+              {onBroadcastAutoEnabledChange && (
+                <div className="space-y-1.5 border-t pt-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="flex items-center gap-2 font-medium">
+                      <input
+                        type="checkbox"
+                        checked={broadcastAutoEnabled}
+                        onChange={(e) => onBroadcastAutoEnabledChange(e.target.checked)}
+                      />
+                      <span>Enable Automatic Bulk Broadcast</span>
+                    </label>
+                    {onBroadcastTemplateApprovedChange && (
+                      <label className="flex items-center gap-1.5 text-slate-600">
+                        <input
+                          type="checkbox"
+                          checked={broadcastTemplateApproved}
+                          onChange={(e) => onBroadcastTemplateApprovedChange(e.target.checked)}
+                        />
+                        <span>Meta Template Approved</span>
+                      </label>
+                    )}
+                  </div>
+                  {onBroadcastTemplateNameChange && (
+                    <Input
+                      placeholder="library_announcement"
+                      className="h-7 text-xs"
+                      value={broadcastTemplateName}
+                      onChange={(e) => onBroadcastTemplateNameChange(e.target.value)}
                     />
                   )}
                 </div>

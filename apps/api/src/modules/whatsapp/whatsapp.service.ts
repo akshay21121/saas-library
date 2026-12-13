@@ -134,6 +134,7 @@ export class WhatsappService {
     invoiceId?: string;
     admissionId?: string;
     paymentId?: string;
+    broadcastRecipientId?: string;
     notificationId?: string;
     eventType?: string;
     recipient: string;
@@ -177,6 +178,7 @@ export class WhatsappService {
             invoiceId: params.invoiceId ?? null,
             admissionId: params.admissionId ?? null,
             paymentId: params.paymentId ?? null,
+            broadcastRecipientId: params.broadcastRecipientId ?? null,
             notificationId: params.notificationId ?? null,
             eventType: params.eventType ?? null,
             recipient: params.recipient,
@@ -291,6 +293,41 @@ export class WhatsappService {
               await tx.notification.updateMany({
                 where: { tenantId: log.tenantId, invoiceId: log.invoiceId },
                 data: { whatsappStatus: mappedStatus },
+              });
+            }
+          }
+          if (
+            (log as any).broadcastRecipientId &&
+            typeof (tx as any).whatsappBroadcastRecipient?.findFirst === 'function'
+          ) {
+            const rec = await (tx as any).whatsappBroadcastRecipient.findFirst({
+              where: { id: (log as any).broadcastRecipientId, tenantId: log.tenantId },
+            });
+            if (rec) {
+              await (tx as any).whatsappBroadcastRecipient.update({
+                where: { id: rec.id },
+                data: {
+                  status: mappedStatus,
+                  ...(mappedStatus === 'DELIVERED' ? { deliveredAt: new Date() } : {}),
+                  ...(mappedStatus === 'READ' ? { readAt: new Date() } : {}),
+                  ...(st.errorMessage ? { errorMessage: st.errorMessage } : {}),
+                },
+              });
+              const siblings = await (tx as any).whatsappBroadcastRecipient.findMany({
+                where: { broadcastId: rec.broadcastId, tenantId: log.tenantId },
+                select: { status: true },
+              });
+              const sentCount = siblings.filter((s: any) =>
+                s.status === 'SENT' || s.status === 'DELIVERED' || s.status === 'READ',
+              ).length;
+              const deliveredCount = siblings.filter(
+                (s: any) => s.status === 'DELIVERED' || s.status === 'READ',
+              ).length;
+              const readCount = siblings.filter((s: any) => s.status === 'READ').length;
+              const failedCount = siblings.filter((s: any) => s.status === 'FAILED').length;
+              await (tx as any).whatsappBroadcast.updateMany({
+                where: { id: rec.broadcastId, tenantId: log.tenantId },
+                data: { sentCount, deliveredCount, readCount, failedCount },
               });
             }
           }

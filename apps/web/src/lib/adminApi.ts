@@ -72,6 +72,9 @@ export interface LibraryListItemDto {
     whatsappReceiptAutoEnabled?: boolean;
     whatsappReceiptTemplateName?: string;
     whatsappReceiptTemplateApproved?: boolean;
+    whatsappBroadcastAutoEnabled?: boolean;
+    whatsappBroadcastTemplateName?: string;
+    whatsappBroadcastTemplateApproved?: boolean;
   };
 }
 

@@ -9,6 +9,7 @@ import {
   Grid2x2,
   LayoutDashboard,
   LogOut,
+  Megaphone,
   Menu,
   Palette,
   Receipt,
@@ -32,6 +33,7 @@ import { SeatManagementPage } from './owner/SeatManagementPage';
 import { ShiftsFeesPage } from './owner/ShiftsFeesPage';
 import { StudentsAttendancePage } from './owner/StudentsAttendancePage';
 import { BillingWhatsappPage } from './owner/BillingWhatsappPage';
+import { WhatsappBroadcastPage } from './owner/WhatsappBroadcastPage';
 import { WebsiteDomainsPage } from './owner/WebsiteDomainsPage';
 import { SubscriptionReportsPage } from './owner/SubscriptionReportsPage';
 
@@ -90,6 +92,7 @@ export function OwnerShellPage() {
     { to: '/owner/shifts-fees', end: false, label: 'Shifts & Fees', icon: Clock },
     { to: '/owner/students', end: false, label: 'Students & Attendance', icon: Users },
     { to: '/owner/billing', end: false, label: 'Invoices & WhatsApp', icon: Receipt },
+    { to: '/owner/broadcast', end: false, label: 'WhatsApp Broadcast', icon: Megaphone },
     { to: '/owner/website', end: false, label: 'Website & Domains', icon: Globe },
     { to: '/owner/reports', end: false, label: 'Reports & Plan', icon: BarChart3 },
     { to: '/owner/settings', end: false, label: 'Branding & Profile', icon: Palette },
@@ -251,6 +254,7 @@ export function OwnerShellPage() {
               <Route path="shifts-fees" element={<ShiftsFeesPage />} />
               <Route path="students" element={<StudentsAttendancePage />} />
               <Route path="billing" element={<BillingWhatsappPage />} />
+              <Route path="broadcast" element={<WhatsappBroadcastPage />} />
               <Route path="website" element={<WebsiteDomainsPage />} />
               <Route path="reports" element={<SubscriptionReportsPage />} />
               <Route path="settings" element={<OwnerBrandingPage />} />

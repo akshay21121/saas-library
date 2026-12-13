@@ -216,6 +216,8 @@ model Tenant {
   loginOtpChallenges   LoginOtpChallenge[]
   emailLogs            EmailLog[]
   whatsappLogs        WhatsappLog[]
+  whatsappBroadcasts  WhatsappBroadcast[]
+  whatsappBroadcastRecipients WhatsappBroadcastRecipient[]
   notifications       Notification[]
   membershipRenewals  MembershipRenewal[]
   auditLogs           AuditLog[]
@@ -458,6 +460,9 @@ model LibrarySetting {
   whatsappReceiptAutoEnabled       Boolean              @default(false) @map("whatsapp_receipt_auto_enabled")
   whatsappReceiptTemplateName      String               @default("payment_receipt") @map("whatsapp_receipt_template_name") @db.VarChar(120)
   whatsappReceiptTemplateApproved  Boolean              @default(false) @map("whatsapp_receipt_template_approved")
+  whatsappBroadcastAutoEnabled     Boolean              @default(false) @map("whatsapp_broadcast_auto_enabled")
+  whatsappBroadcastTemplateName    String               @default("library_announcement") @map("whatsapp_broadcast_template_name") @db.VarChar(120)
+  whatsappBroadcastTemplateApproved Boolean             @default(false) @map("whatsapp_broadcast_template_approved")
   studentEmailNotificationsEnabled Boolean              @default(true) @map("student_email_notifications_enabled")
   membershipExpirySchedule         Json                 @default("{\"before7Enabled\":true,\"before3Enabled\":true,\"before1Enabled\":true,\"onExpiryEnabled\":true,\"afterExpiryEnabled\":true,\"afterExpiryDays\":3}") @map("membership_expiry_schedule")
   createdAt             DateTime             @default(now()) @map("created_at")
@@ -1133,6 +1138,7 @@ model WhatsappLog {
   invoiceId      String?        @map("invoice_id") @db.Uuid
   admissionId    String?        @map("admission_id") @db.Uuid
   paymentId      String?        @map("payment_id") @db.Uuid
+  broadcastRecipientId String?  @map("broadcast_recipient_id") @db.Uuid
   notificationId String?        @map("notification_id") @db.Uuid
   eventType      String?        @map("event_type") @db.VarChar(40)
   recipient      String         @db.VarChar(30)
@@ -1155,9 +1161,76 @@ model WhatsappLog {
   @@index([tenantId, status])
   @@index([tenantId, invoiceId])
   @@index([tenantId, paymentId])
+  @@index([broadcastRecipientId])
   @@index([notificationId])
   @@index([wamid])
   @@map("whatsapp_logs")
+}
+
+model WhatsappBroadcast {
+  id                    String               @id @default(uuid()) @db.Uuid
+  tenantId              String               @map("tenant_id") @db.Uuid
+  createdById           String?              @map("created_by_id") @db.Uuid
+  createdByName         String               @map("created_by_name") @db.VarChar(120)
+  title                 String               @db.VarChar(160)
+  message               String               @db.Text
+  audienceMode          String               @map("audience_mode") @db.VarChar(30)
+  targetShiftIds        String[]             @default([]) @map("target_shift_ids")
+  targetAudienceLabel   String               @map("target_audience_label") @db.VarChar(255)
+  whatsappMode          WhatsappReminderMode @default(MANUAL) @map("whatsapp_mode")
+  status                String               @default("DRAFT") @db.VarChar(30)
+  totalMatched          Int                  @default(0) @map("total_matched")
+  eligibleCount         Int                  @default(0) @map("eligible_count")
+  excludedCount         Int                  @default(0) @map("excluded_count")
+  sentCount             Int                  @default(0) @map("sent_count")
+  deliveredCount        Int                  @default(0) @map("delivered_count")
+  readCount             Int                  @default(0) @map("read_count")
+  failedCount           Int                  @default(0) @map("failed_count")
+  manualOpenedCount     Int                  @default(0) @map("manual_opened_count")
+  publishToWebsite      Boolean              @default(false) @map("publish_to_website")
+  websiteAnnouncementId String?              @map("website_announcement_id") @db.Uuid
+  startedAt             DateTime?            @map("started_at")
+  completedAt           DateTime?            @map("completed_at")
+  createdAt             DateTime             @default(now()) @map("created_at")
+  updatedAt             DateTime             @updatedAt @map("updated_at")
+
+  tenant     Tenant                       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  recipients WhatsappBroadcastRecipient[]
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, status])
+  @@map("whatsapp_broadcasts")
+}
+
+model WhatsappBroadcastRecipient {
+  id              String    @id @default(uuid()) @db.Uuid
+  tenantId        String    @map("tenant_id") @db.Uuid
+  broadcastId     String    @map("broadcast_id") @db.Uuid
+  studentId       String?   @map("student_id") @db.Uuid
+  studentName     String    @map("student_name") @db.VarChar(140)
+  studentMobile   String    @map("student_mobile") @db.VarChar(30)
+  shiftSummary    String?   @map("shift_summary") @db.VarChar(200)
+  renderedMessage String    @map("rendered_message") @db.Text
+  status          String    @default("PENDING") @db.VarChar(30)
+  whatsappLogId   String?   @map("whatsapp_log_id") @db.Uuid
+  wamid           String?   @db.VarChar(160)
+  idempotencyKey  String    @unique @map("idempotency_key") @db.VarChar(128)
+  attempts        Int       @default(0)
+  errorMessage    String?   @map("error_message") @db.Text
+  openedAt        DateTime? @map("opened_at")
+  sentAt          DateTime? @map("sent_at")
+  deliveredAt     DateTime? @map("delivered_at")
+  readAt          DateTime? @map("read_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  tenant    Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  broadcast WhatsappBroadcast @relation(fields: [broadcastId], references: [id], onDelete: Cascade)
+
+  @@unique([broadcastId, studentId])
+  @@index([tenantId, broadcastId, status])
+  @@index([wamid])
+  @@map("whatsapp_broadcast_recipients")
 }
 
 model Notification {

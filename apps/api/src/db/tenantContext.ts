@@ -39,6 +39,8 @@ export const STRICT_TENANT_TABLES = [
   'website_testimonials',
   'website_announcements',
   'whatsapp_logs',
+  'whatsapp_broadcasts',
+  'whatsapp_broadcast_recipients',
 ] as const;
 
 export const MIXED_TENANT_TABLES = [

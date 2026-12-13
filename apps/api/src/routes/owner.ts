@@ -26,6 +26,7 @@ import { createSeatBookingRouter } from './seatBooking.js';
 import { createShiftsFeesRouter } from './shiftsFees.js';
 import { createStudentsAttendanceRouter } from './studentsAttendance.js';
 import { createBillingRouter } from './billing.js';
+import { createBroadcastRouter } from './broadcast.js';
 import { createWebsiteRouter } from './website.js';
 import { EmailService } from '../modules/email/email.service.js';
 import { PlatformGrowthService } from '../modules/platform/platformGrowth.service.js';
@@ -170,6 +171,15 @@ export function createOwnerRouter(
   router.use(createShiftsFeesRouter(prisma));
   router.use(createStudentsAttendanceRouter(prisma, fileStorage, whatsappService));
   router.use(createBillingRouter(prisma, whatsappService));
+  router.use(
+    createBroadcastRouter(
+      env,
+      fileStorage,
+      prisma,
+      whatsappService,
+      env.NODE_ENV === 'test' ? 0 : 100,
+    ),
+  );
   router.use(createWebsiteRouter(env, fileStorage, prisma, customDnsResolver));
 
   router.get('/subscription-reports', async (req, res) => {

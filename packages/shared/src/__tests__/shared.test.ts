@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_WHATSAPP_BROADCAST_MESSAGE,
   DEFAULT_WHATSAPP_FEE_TEMPLATE,
   DEFAULT_WHATSAPP_RECEIPT_TEMPLATE,
   DEFAULT_WHATSAPP_WELCOME_TEMPLATE,
@@ -7,10 +8,13 @@ import {
   customDomainSchema,
   isReservedSubdomainSlug,
   isValidSliderCtaUrl,
+  normalizeBroadcastPhoneNumber,
+  renderWhatsappBroadcastMessage,
   renderWhatsappMessageTemplate,
   renderWhatsappReceiptTemplate,
   renderWhatsappWelcomeTemplate,
   subdomainSlugSchema,
+  validateWhatsappBroadcastMessage,
   validateWhatsappMessageTemplate,
   validateWhatsappReceiptTemplate,
   validateWhatsappWelcomeTemplate,
@@ -214,5 +218,31 @@ describe('validateWhatsappMessageTemplate & renderWhatsappMessageTemplate', () =
     expect(renderedReceipt).toContain('Amount Paid: ₹500');
     expect(renderedReceipt).toContain('Payment Mode: UPI');
     expect(renderedReceipt).toContain('Remaining Balance: ₹300');
+  });
+
+  it('validates Hindi & English WhatsApp Broadcast messages, renders placeholders, and normalizes phones', () => {
+    const hindiMsg = 'नमस्ते {{student_name}}, कल {{library_name}} बंद रहेगा। संपर्क: {{library_contact}}';
+    expect(validateWhatsappBroadcastMessage(hindiMsg)).toEqual({ valid: true });
+    expect(validateWhatsappBroadcastMessage(DEFAULT_WHATSAPP_BROADCAST_MESSAGE)).toEqual({
+      valid: true,
+    });
+    expect(validateWhatsappBroadcastMessage('Alert {{pending_amount}}')).toEqual(
+      expect.objectContaining({ valid: false }),
+    );
+    expect(validateWhatsappBroadcastMessage('<script>x</script> hello')).toEqual(
+      expect.objectContaining({ valid: false }),
+    );
+
+    const rendered = renderWhatsappBroadcastMessage(hindiMsg, {
+      studentName: 'राहुल शर्मा',
+      libraryName: 'Apex Library',
+      libraryContact: '+91 9876543210',
+    });
+    expect(rendered).toContain('राहुल शर्मा');
+    expect(rendered).toContain('Apex Library');
+    expect(rendered).toContain('+91 9876543210');
+
+    expect(normalizeBroadcastPhoneNumber('9876543210')).toBe('919876543210');
+    expect(normalizeBroadcastPhoneNumber('123')).toBeNull();
   });
 });

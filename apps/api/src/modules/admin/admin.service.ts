@@ -185,6 +185,9 @@ export class AdminService {
                 whatsappReceiptAutoEnabled: true,
                 whatsappReceiptTemplateName: true,
                 whatsappReceiptTemplateApproved: true,
+                whatsappBroadcastAutoEnabled: true,
+                whatsappBroadcastTemplateName: true,
+                whatsappBroadcastTemplateApproved: true,
               },
             },
           },
@@ -250,6 +253,9 @@ export class AdminService {
               whatsappReceiptAutoEnabled: (ls as any)?.whatsappReceiptAutoEnabled ?? false,
               whatsappReceiptTemplateName: (ls as any)?.whatsappReceiptTemplateName ?? 'payment_receipt',
               whatsappReceiptTemplateApproved: (ls as any)?.whatsappReceiptTemplateApproved ?? false,
+              whatsappBroadcastAutoEnabled: (ls as any)?.whatsappBroadcastAutoEnabled ?? false,
+              whatsappBroadcastTemplateName: (ls as any)?.whatsappBroadcastTemplateName ?? 'library_announcement',
+              whatsappBroadcastTemplateApproved: (ls as any)?.whatsappBroadcastTemplateApproved ?? false,
             },
           };
         }),
@@ -700,6 +706,18 @@ export class AdminService {
         ...(input.whatsappReceiptTemplateApproved !== undefined
           ? { whatsappReceiptTemplateApproved: input.whatsappReceiptTemplateApproved }
           : {}),
+        ...(input.whatsappBroadcastAutoEnabled !== undefined
+          ? {
+              whatsappBroadcastAutoEnabled:
+                input.whatsappReminderMode === 'AUTOMATIC' ? input.whatsappBroadcastAutoEnabled : false,
+            }
+          : {}),
+        ...(input.whatsappBroadcastTemplateName !== undefined
+          ? { whatsappBroadcastTemplateName: input.whatsappBroadcastTemplateName.trim() }
+          : {}),
+        ...(input.whatsappBroadcastTemplateApproved !== undefined
+          ? { whatsappBroadcastTemplateApproved: input.whatsappBroadcastTemplateApproved }
+          : {}),
       };
 
       const setting = existingSetting
@@ -745,6 +763,9 @@ export class AdminService {
         whatsappReceiptAutoEnabled: (setting as any).whatsappReceiptAutoEnabled ?? false,
         whatsappReceiptTemplateName: (setting as any).whatsappReceiptTemplateName ?? 'payment_receipt',
         whatsappReceiptTemplateApproved: (setting as any).whatsappReceiptTemplateApproved ?? false,
+        whatsappBroadcastAutoEnabled: (setting as any).whatsappBroadcastAutoEnabled ?? false,
+        whatsappBroadcastTemplateName: (setting as any).whatsappBroadcastTemplateName ?? 'library_announcement',
+        whatsappBroadcastTemplateApproved: (setting as any).whatsappBroadcastTemplateApproved ?? false,
       };
     }, this.prisma);
   }

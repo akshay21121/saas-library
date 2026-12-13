@@ -10,6 +10,7 @@ import {
   Globe,
   Grid2x2,
   IndianRupee,
+  Megaphone,
   Palette,
   Plus,
   Receipt,
@@ -155,6 +156,7 @@ export function OwnerOverviewPage() {
     { label: 'Floor Plan Builder', to: '/owner/floor-plan', icon: Grid2x2 },
     { label: 'Create Booking', to: '/owner/seats', icon: CalendarCheck },
     { label: 'Manage Fees', to: '/owner/shifts-fees', icon: Clock },
+    { label: 'Send Announcement', to: '/owner/broadcast', icon: Megaphone },
     { label: 'Website Builder', to: '/owner/website', icon: Globe },
   ];
 

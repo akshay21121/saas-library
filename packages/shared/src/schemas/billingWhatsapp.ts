@@ -398,6 +398,9 @@ export const adminUpdateLibraryWhatsappSchema = z.object({
   whatsappReceiptAutoEnabled: z.boolean().optional(),
   whatsappReceiptTemplateName: z.string().trim().min(2).max(120).optional(),
   whatsappReceiptTemplateApproved: z.boolean().optional(),
+  whatsappBroadcastAutoEnabled: z.boolean().optional(),
+  whatsappBroadcastTemplateName: z.string().trim().min(2).max(120).optional(),
+  whatsappBroadcastTemplateApproved: z.boolean().optional(),
 });
 
 export const updateOwnerWhatsappTemplateSchema = z
