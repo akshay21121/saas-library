@@ -1,13 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_WHATSAPP_FEE_TEMPLATE,
+  DEFAULT_WHATSAPP_RECEIPT_TEMPLATE,
+  DEFAULT_WHATSAPP_WELCOME_TEMPLATE,
   classifyHost,
   customDomainSchema,
   isReservedSubdomainSlug,
   isValidSliderCtaUrl,
   renderWhatsappMessageTemplate,
+  renderWhatsappReceiptTemplate,
+  renderWhatsappWelcomeTemplate,
   subdomainSlugSchema,
   validateWhatsappMessageTemplate,
+  validateWhatsappReceiptTemplate,
+  validateWhatsappWelcomeTemplate,
   websiteSliderSchema,
 } from '../index.js';
 
@@ -162,5 +168,51 @@ describe('validateWhatsappMessageTemplate & renderWhatsappMessageTemplate', () =
     expect(renderedDefault).toContain('2026-12-20');
     expect(renderedDefault).toContain('+91 9999999999');
     expect(DEFAULT_WHATSAPP_FEE_TEMPLATE).toContain('{{student_name}}');
+  });
+
+  it('validates and renders Admission Welcome and Payment Receipt WhatsApp templates', () => {
+    expect(validateWhatsappWelcomeTemplate(DEFAULT_WHATSAPP_WELCOME_TEMPLATE)).toEqual({
+      valid: true,
+    });
+    expect(validateWhatsappWelcomeTemplate('Welcome {{attendance_status}}')).toEqual(
+      expect.objectContaining({ valid: false }),
+    );
+
+    const renderedWelcome = renderWhatsappWelcomeTemplate(null, {
+      studentName: 'Rahul Sharma',
+      libraryName: 'MasterDesk Study Hall',
+      seatNumber: 'Seat #4',
+      shiftName: 'Morning',
+      startDate: '2026-12-29',
+      endDate: '2027-01-28',
+      libraryContact: '+91 9876543210',
+    });
+    expect(renderedWelcome).toContain('Welcome to MasterDesk Study Hall!');
+    expect(renderedWelcome).toContain('Seat Number: Seat #4');
+    expect(renderedWelcome).toContain('Shift: Morning');
+    expect(renderedWelcome).toContain('Membership Start: 2026-12-29');
+    expect(renderedWelcome).toContain('Membership Expiry: 2027-01-28');
+
+    expect(validateWhatsappReceiptTemplate(DEFAULT_WHATSAPP_RECEIPT_TEMPLATE)).toEqual({
+      valid: true,
+    });
+    expect(validateWhatsappReceiptTemplate('Paid {{unknown_token}}')).toEqual(
+      expect.objectContaining({ valid: false }),
+    );
+
+    const renderedReceipt = renderWhatsappReceiptTemplate(null, {
+      studentName: 'Rahul Sharma',
+      libraryName: 'MasterDesk Study Hall',
+      receiptNumber: 'RCP-2026-0011',
+      amountPaid: '500',
+      paymentDate: '2026-12-29',
+      paymentMode: 'UPI',
+      remainingBalance: '300',
+      libraryContact: '+91 9876543210',
+    });
+    expect(renderedReceipt).toContain('Receipt Number: RCP-2026-0011');
+    expect(renderedReceipt).toContain('Amount Paid: ₹500');
+    expect(renderedReceipt).toContain('Payment Mode: UPI');
+    expect(renderedReceipt).toContain('Remaining Balance: ₹300');
   });
 });

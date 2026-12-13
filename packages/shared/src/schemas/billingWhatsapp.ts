@@ -115,6 +115,13 @@ export const WHATSAPP_META_TEMPLATE_STATUSES = [
 ] as const;
 export type WhatsappMetaTemplateStatus = (typeof WHATSAPP_META_TEMPLATE_STATUSES)[number];
 
+export const WHATSAPP_MESSAGE_CATEGORIES = [
+  'FEE_REMINDER',
+  'ADMISSION_WELCOME',
+  'PAYMENT_RECEIPT',
+] as const;
+export type WhatsappMessageCategory = (typeof WHATSAPP_MESSAGE_CATEGORIES)[number];
+
 export const WHATSAPP_TEMPLATE_PLACEHOLDERS = [
   '{{student_name}}',
   '{{library_name}}',
@@ -124,6 +131,29 @@ export const WHATSAPP_TEMPLATE_PLACEHOLDERS = [
   '{{owner_phone}}',
 ] as const;
 export type WhatsappTemplatePlaceholder = (typeof WHATSAPP_TEMPLATE_PLACEHOLDERS)[number];
+
+export const WHATSAPP_WELCOME_PLACEHOLDERS = [
+  '{{student_name}}',
+  '{{library_name}}',
+  '{{seat_number}}',
+  '{{shift_name}}',
+  '{{start_date}}',
+  '{{end_date}}',
+  '{{library_contact}}',
+] as const;
+export type WhatsappWelcomePlaceholder = (typeof WHATSAPP_WELCOME_PLACEHOLDERS)[number];
+
+export const WHATSAPP_RECEIPT_PLACEHOLDERS = [
+  '{{student_name}}',
+  '{{library_name}}',
+  '{{receipt_number}}',
+  '{{amount_paid}}',
+  '{{payment_date}}',
+  '{{payment_mode}}',
+  '{{remaining_balance}}',
+  '{{library_contact}}',
+] as const;
+export type WhatsappReceiptPlaceholder = (typeof WHATSAPP_RECEIPT_PLACEHOLDERS)[number];
 
 export const MAX_WHATSAPP_TEMPLATE_LENGTH = 1000;
 export const MIN_WHATSAPP_TEMPLATE_LENGTH = 10;
@@ -137,6 +167,32 @@ export const DEFAULT_WHATSAPP_FEE_TEMPLATE =
   'For assistance, contact: {{owner_phone}}\n' +
   'Kindly complete the payment at your earliest convenience.';
 
+export const DEFAULT_WHATSAPP_WELCOME_TEMPLATE =
+  'Hello {{student_name}},\n\n' +
+  'Welcome to {{library_name}}!\n\n' +
+  'Your admission has been successfully confirmed.\n\n' +
+  'Seat Number: {{seat_number}}\n' +
+  'Shift: {{shift_name}}\n' +
+  'Membership Start: {{start_date}}\n' +
+  'Membership Expiry: {{end_date}}\n\n' +
+  'We wish you a productive learning experience.\n\n' +
+  'Regards,\n' +
+  '{{library_name}}\n' +
+  'Contact: {{library_contact}}';
+
+export const DEFAULT_WHATSAPP_RECEIPT_TEMPLATE =
+  'Hello {{student_name}},\n\n' +
+  'We have received your payment at {{library_name}}.\n\n' +
+  'Receipt Number: {{receipt_number}}\n' +
+  'Amount Paid: ₹{{amount_paid}}\n' +
+  'Payment Date: {{payment_date}}\n' +
+  'Payment Mode: {{payment_mode}}\n' +
+  'Remaining Balance: ₹{{remaining_balance}}\n\n' +
+  'Thank you for your payment.\n\n' +
+  'Regards,\n' +
+  '{{library_name}}\n' +
+  'Contact: {{library_contact}}';
+
 export interface WhatsappTemplateVariables {
   studentName: string;
   libraryName: string;
@@ -146,8 +202,30 @@ export interface WhatsappTemplateVariables {
   ownerPhone?: string | null;
 }
 
-export function validateWhatsappMessageTemplate(
+export interface WhatsappWelcomeVariables {
+  studentName: string;
+  libraryName: string;
+  seatNumber?: string | null;
+  shiftName?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  libraryContact?: string | null;
+}
+
+export interface WhatsappReceiptVariables {
+  studentName: string;
+  libraryName: string;
+  receiptNumber: string;
+  amountPaid: string;
+  paymentDate: string;
+  paymentMode: string;
+  remainingBalance: string;
+  libraryContact?: string | null;
+}
+
+function validatePlainTextTemplateWithPlaceholders(
   raw: string | null | undefined,
+  allowedPlaceholders: readonly string[],
 ): { valid: true } | { valid: false; error: string } {
   if (raw === null || raw === undefined || raw.trim() === '') {
     return { valid: true };
@@ -187,26 +265,53 @@ export function validateWhatsappMessageTemplate(
 
   const placeholderMatches = trimmed.match(/\{\{[^}]*\}\}/g) ?? [];
   for (const match of placeholderMatches) {
-    if (!WHATSAPP_TEMPLATE_PLACEHOLDERS.includes(match as WhatsappTemplatePlaceholder)) {
+    if (!allowedPlaceholders.includes(match)) {
       return {
         valid: false,
-        error: `Unsupported placeholder "${match}". Allowed placeholders: ${WHATSAPP_TEMPLATE_PLACEHOLDERS.join(', ')}.`,
+        error: `Unsupported placeholder "${match}". Allowed placeholders: ${allowedPlaceholders.join(', ')}.`,
       };
     }
   }
 
   let remainder = trimmed;
-  for (const placeholder of WHATSAPP_TEMPLATE_PLACEHOLDERS) {
+  for (const placeholder of allowedPlaceholders) {
     remainder = remainder.split(placeholder).join('');
   }
   if (/[{}]/.test(remainder)) {
     return {
       valid: false,
-      error: `Invalid brace syntax. Only use supported placeholders: ${WHATSAPP_TEMPLATE_PLACEHOLDERS.join(', ')}.`,
+      error: `Invalid brace syntax. Only use supported placeholders: ${allowedPlaceholders.join(', ')}.`,
     };
   }
 
   return { valid: true };
+}
+
+export function validateWhatsappMessageTemplate(
+  raw: string | null | undefined,
+): { valid: true } | { valid: false; error: string } {
+  return validatePlainTextTemplateWithPlaceholders(raw, WHATSAPP_TEMPLATE_PLACEHOLDERS);
+}
+
+export function validateWhatsappWelcomeTemplate(
+  raw: string | null | undefined,
+): { valid: true } | { valid: false; error: string } {
+  return validatePlainTextTemplateWithPlaceholders(raw, WHATSAPP_WELCOME_PLACEHOLDERS);
+}
+
+export function validateWhatsappReceiptTemplate(
+  raw: string | null | undefined,
+): { valid: true } | { valid: false; error: string } {
+  return validatePlainTextTemplateWithPlaceholders(raw, WHATSAPP_RECEIPT_PLACEHOLDERS);
+}
+
+export function validateWhatsappCategoryTemplate(
+  category: WhatsappMessageCategory,
+  raw: string | null | undefined,
+): { valid: true } | { valid: false; error: string } {
+  if (category === 'ADMISSION_WELCOME') return validateWhatsappWelcomeTemplate(raw);
+  if (category === 'PAYMENT_RECEIPT') return validateWhatsappReceiptTemplate(raw);
+  return validateWhatsappMessageTemplate(raw);
 }
 
 export function renderWhatsappMessageTemplate(
@@ -231,6 +336,53 @@ export function renderWhatsappMessageTemplate(
   return output;
 }
 
+export function renderWhatsappWelcomeTemplate(
+  template: string | null | undefined,
+  vars: WhatsappWelcomeVariables,
+): string {
+  const source =
+    template && template.trim().length > 0 ? template : DEFAULT_WHATSAPP_WELCOME_TEMPLATE;
+  const replacements: Record<WhatsappWelcomePlaceholder, string> = {
+    '{{student_name}}': vars.studentName?.trim() || 'Student',
+    '{{library_name}}': vars.libraryName?.trim() || 'Study Library',
+    '{{seat_number}}': vars.seatNumber?.trim() || 'To be assigned',
+    '{{shift_name}}': vars.shiftName?.trim() || 'Standard Shift',
+    '{{start_date}}': vars.startDate ? vars.startDate.slice(0, 10) : 'Immediate',
+    '{{end_date}}': vars.endDate ? vars.endDate.slice(0, 10) : 'Ongoing',
+    '{{library_contact}}': vars.libraryContact?.trim() || 'Library Office',
+  };
+
+  let output = source;
+  for (const placeholder of WHATSAPP_WELCOME_PLACEHOLDERS) {
+    output = output.split(placeholder).join(replacements[placeholder]);
+  }
+  return output;
+}
+
+export function renderWhatsappReceiptTemplate(
+  template: string | null | undefined,
+  vars: WhatsappReceiptVariables,
+): string {
+  const source =
+    template && template.trim().length > 0 ? template : DEFAULT_WHATSAPP_RECEIPT_TEMPLATE;
+  const replacements: Record<WhatsappReceiptPlaceholder, string> = {
+    '{{student_name}}': vars.studentName?.trim() || 'Student',
+    '{{library_name}}': vars.libraryName?.trim() || 'Study Library',
+    '{{receipt_number}}': vars.receiptNumber?.trim() || 'RCP',
+    '{{amount_paid}}': vars.amountPaid?.trim() || '0',
+    '{{payment_date}}': vars.paymentDate ? vars.paymentDate.slice(0, 10) : 'Today',
+    '{{payment_mode}}': vars.paymentMode?.trim() || 'CASH',
+    '{{remaining_balance}}': vars.remainingBalance?.trim() || '0',
+    '{{library_contact}}': vars.libraryContact?.trim() || 'Library Office',
+  };
+
+  let output = source;
+  for (const placeholder of WHATSAPP_RECEIPT_PLACEHOLDERS) {
+    output = output.split(placeholder).join(replacements[placeholder]);
+  }
+  return output;
+}
+
 export const adminUpdateLibraryWhatsappSchema = z.object({
   whatsappReminderMode: z.enum(WHATSAPP_REMINDER_MODES),
   whatsappEnabled: z.boolean().optional(),
@@ -240,31 +392,49 @@ export const adminUpdateLibraryWhatsappSchema = z.object({
   whatsappMetaTemplateStatus: z.enum(WHATSAPP_META_TEMPLATE_STATUSES).optional(),
   approvePendingTemplate: z.boolean().optional(),
   whatsappSchedule: whatsappReminderScheduleSchema.optional(),
+  whatsappWelcomeAutoEnabled: z.boolean().optional(),
+  whatsappWelcomeTemplateName: z.string().trim().min(2).max(120).optional(),
+  whatsappWelcomeTemplateApproved: z.boolean().optional(),
+  whatsappReceiptAutoEnabled: z.boolean().optional(),
+  whatsappReceiptTemplateName: z.string().trim().min(2).max(120).optional(),
+  whatsappReceiptTemplateApproved: z.boolean().optional(),
 });
 
-export const updateOwnerWhatsappTemplateSchema = z.object({
-  whatsappCustomMessage: z
-    .string()
-    .max(MAX_WHATSAPP_TEMPLATE_LENGTH, `Template cannot exceed ${MAX_WHATSAPP_TEMPLATE_LENGTH} characters`)
-    .nullable()
-    .transform((v) => (v === null ? '' : v.trim()))
-    .superRefine((val, ctx) => {
-      const check = validateWhatsappMessageTemplate(val);
-      if (!check.valid) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: check.error,
-        });
-      }
-    }),
-  pendingMetaTemplateName: z
-    .string()
-    .trim()
-    .max(120)
-    .regex(/^[a-z0-9_]*$/, 'Meta template name must use lowercase letters, numbers, and underscores only')
-    .nullable()
-    .optional(),
-});
+export const updateOwnerWhatsappTemplateSchema = z
+  .object({
+    category: z.enum(WHATSAPP_MESSAGE_CATEGORIES).optional().default('FEE_REMINDER'),
+    enabled: z.boolean().optional(),
+    whatsappCustomMessage: z
+      .string()
+      .max(MAX_WHATSAPP_TEMPLATE_LENGTH, `Template cannot exceed ${MAX_WHATSAPP_TEMPLATE_LENGTH} characters`)
+      .nullable()
+      .optional()
+      .transform((v) => (v === undefined ? undefined : v === null ? '' : v.trim())),
+    templateText: z
+      .string()
+      .max(MAX_WHATSAPP_TEMPLATE_LENGTH, `Template cannot exceed ${MAX_WHATSAPP_TEMPLATE_LENGTH} characters`)
+      .nullable()
+      .optional()
+      .transform((v) => (v === undefined ? undefined : v === null ? '' : v.trim())),
+    pendingMetaTemplateName: z
+      .string()
+      .trim()
+      .max(120)
+      .regex(/^[a-z0-9_]*$/, 'Meta template name must use lowercase letters, numbers, and underscores only')
+      .nullable()
+      .optional(),
+  })
+  .superRefine((val, ctx) => {
+    const raw = val.templateText !== undefined ? val.templateText : (val.whatsappCustomMessage ?? '');
+    const check = validateWhatsappCategoryTemplate(val.category, raw);
+    if (!check.valid) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['whatsappCustomMessage'],
+        message: check.error,
+      });
+    }
+  });
 
 export const updateOwnerManualWhatsappSchema = z.object({
   whatsappManualNumber: z
@@ -298,6 +468,17 @@ export const sendWhatsappReminderSchema = z.object({
   idempotencyKey: z.string().trim().min(6).max(128).optional(),
 });
 
+export const sendWhatsappWelcomeSchema = z.object({
+  studentId: z.string().uuid(),
+  admissionId: z.string().uuid().optional(),
+  idempotencyKey: z.string().trim().min(6).max(128).optional(),
+});
+
+export const sendWhatsappReceiptSchema = z.object({
+  paymentId: z.string().uuid(),
+  idempotencyKey: z.string().trim().min(6).max(128).optional(),
+});
+
 export type CreateInvoiceInput = z.infer<typeof createInvoiceSchema>;
 export type ListInvoicesQuery = z.infer<typeof listInvoicesQuerySchema>;
 export type RecordPaymentInput = z.infer<typeof recordPaymentSchema>;
@@ -309,3 +490,5 @@ export type UpdateOwnerWhatsappTemplateInput = z.infer<typeof updateOwnerWhatsap
 export type UpdateOwnerManualWhatsappInput = z.infer<typeof updateOwnerManualWhatsappSchema>;
 export type UpdateWhatsappSettingsInput = z.infer<typeof updateWhatsappSettingsSchema>;
 export type SendWhatsappReminderInput = z.infer<typeof sendWhatsappReminderSchema>;
+export type SendWhatsappWelcomeInput = z.infer<typeof sendWhatsappWelcomeSchema>;
+export type SendWhatsappReceiptInput = z.infer<typeof sendWhatsappReceiptSchema>;

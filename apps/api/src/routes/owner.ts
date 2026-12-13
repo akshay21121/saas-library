@@ -168,7 +168,7 @@ export function createOwnerRouter(
   router.use(createFloorPlanRouter(prisma, fileStorage));
   router.use(createSeatBookingRouter(prisma));
   router.use(createShiftsFeesRouter(prisma));
-  router.use(createStudentsAttendanceRouter(prisma, fileStorage));
+  router.use(createStudentsAttendanceRouter(prisma, fileStorage, whatsappService));
   router.use(createBillingRouter(prisma, whatsappService));
   router.use(createWebsiteRouter(env, fileStorage, prisma, customDnsResolver));
 

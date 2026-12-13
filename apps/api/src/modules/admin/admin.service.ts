@@ -177,6 +177,14 @@ export class AdminService {
                 whatsappPendingMetaTemplateName: true,
                 whatsappMetaTemplateStatus: true,
                 whatsappSchedule: true,
+                whatsappWelcomeEnabled: true,
+                whatsappWelcomeAutoEnabled: true,
+                whatsappWelcomeTemplateName: true,
+                whatsappWelcomeTemplateApproved: true,
+                whatsappReceiptEnabled: true,
+                whatsappReceiptAutoEnabled: true,
+                whatsappReceiptTemplateName: true,
+                whatsappReceiptTemplateApproved: true,
               },
             },
           },
@@ -234,6 +242,14 @@ export class AdminService {
               whatsappSchedule: scheduleParsed.success
                 ? scheduleParsed.data
                 : { ...DEFAULT_WHATSAPP_REMINDER_SCHEDULE },
+              whatsappWelcomeEnabled: (ls as any)?.whatsappWelcomeEnabled ?? true,
+              whatsappWelcomeAutoEnabled: (ls as any)?.whatsappWelcomeAutoEnabled ?? false,
+              whatsappWelcomeTemplateName: (ls as any)?.whatsappWelcomeTemplateName ?? 'admission_welcome',
+              whatsappWelcomeTemplateApproved: (ls as any)?.whatsappWelcomeTemplateApproved ?? false,
+              whatsappReceiptEnabled: (ls as any)?.whatsappReceiptEnabled ?? true,
+              whatsappReceiptAutoEnabled: (ls as any)?.whatsappReceiptAutoEnabled ?? false,
+              whatsappReceiptTemplateName: (ls as any)?.whatsappReceiptTemplateName ?? 'payment_receipt',
+              whatsappReceiptTemplateApproved: (ls as any)?.whatsappReceiptTemplateApproved ?? false,
             },
           };
         }),
@@ -660,6 +676,30 @@ export class AdminService {
         whatsappMetaTemplateStatus: nextTemplateStatus,
         ...(approvePending ? { whatsappPendingMetaTemplateName: null } : {}),
         whatsappSchedule: nextSchedule as unknown as Prisma.InputJsonValue,
+        ...(input.whatsappWelcomeAutoEnabled !== undefined
+          ? {
+              whatsappWelcomeAutoEnabled:
+                input.whatsappReminderMode === 'AUTOMATIC' ? input.whatsappWelcomeAutoEnabled : false,
+            }
+          : {}),
+        ...(input.whatsappWelcomeTemplateName !== undefined
+          ? { whatsappWelcomeTemplateName: input.whatsappWelcomeTemplateName.trim() }
+          : {}),
+        ...(input.whatsappWelcomeTemplateApproved !== undefined
+          ? { whatsappWelcomeTemplateApproved: input.whatsappWelcomeTemplateApproved }
+          : {}),
+        ...(input.whatsappReceiptAutoEnabled !== undefined
+          ? {
+              whatsappReceiptAutoEnabled:
+                input.whatsappReminderMode === 'AUTOMATIC' ? input.whatsappReceiptAutoEnabled : false,
+            }
+          : {}),
+        ...(input.whatsappReceiptTemplateName !== undefined
+          ? { whatsappReceiptTemplateName: input.whatsappReceiptTemplateName.trim() }
+          : {}),
+        ...(input.whatsappReceiptTemplateApproved !== undefined
+          ? { whatsappReceiptTemplateApproved: input.whatsappReceiptTemplateApproved }
+          : {}),
       };
 
       const setting = existingSetting
@@ -699,6 +739,12 @@ export class AdminService {
         whatsappPendingMetaTemplateName: setting.whatsappPendingMetaTemplateName ?? '',
         whatsappMetaTemplateStatus: setting.whatsappMetaTemplateStatus ?? 'APPROVED',
         whatsappSchedule: nextSchedule,
+        whatsappWelcomeAutoEnabled: (setting as any).whatsappWelcomeAutoEnabled ?? false,
+        whatsappWelcomeTemplateName: (setting as any).whatsappWelcomeTemplateName ?? 'admission_welcome',
+        whatsappWelcomeTemplateApproved: (setting as any).whatsappWelcomeTemplateApproved ?? false,
+        whatsappReceiptAutoEnabled: (setting as any).whatsappReceiptAutoEnabled ?? false,
+        whatsappReceiptTemplateName: (setting as any).whatsappReceiptTemplateName ?? 'payment_receipt',
+        whatsappReceiptTemplateApproved: (setting as any).whatsappReceiptTemplateApproved ?? false,
       };
     }, this.prisma);
   }

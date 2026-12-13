@@ -448,6 +448,16 @@ model LibrarySetting {
   whatsappPendingMetaTemplateName  String?              @map("whatsapp_pending_meta_template_name") @db.VarChar(120)
   whatsappMetaTemplateStatus       String               @default("APPROVED") @map("whatsapp_meta_template_status") @db.VarChar(30)
   whatsappSchedule                 Json                 @default("{\"beforeDueEnabled\":true,\"beforeDueDays\":3,\"onDueEnabled\":true,\"afterDueEnabled\":true,\"afterDueDays\":3}") @map("whatsapp_schedule")
+  whatsappWelcomeEnabled           Boolean              @default(true) @map("whatsapp_welcome_enabled")
+  whatsappWelcomeMessage           String?              @map("whatsapp_welcome_message") @db.Text
+  whatsappWelcomeAutoEnabled       Boolean              @default(false) @map("whatsapp_welcome_auto_enabled")
+  whatsappWelcomeTemplateName      String               @default("admission_welcome") @map("whatsapp_welcome_template_name") @db.VarChar(120)
+  whatsappWelcomeTemplateApproved  Boolean              @default(false) @map("whatsapp_welcome_template_approved")
+  whatsappReceiptEnabled           Boolean              @default(true) @map("whatsapp_receipt_enabled")
+  whatsappReceiptMessage           String?              @map("whatsapp_receipt_message") @db.Text
+  whatsappReceiptAutoEnabled       Boolean              @default(false) @map("whatsapp_receipt_auto_enabled")
+  whatsappReceiptTemplateName      String               @default("payment_receipt") @map("whatsapp_receipt_template_name") @db.VarChar(120)
+  whatsappReceiptTemplateApproved  Boolean              @default(false) @map("whatsapp_receipt_template_approved")
   studentEmailNotificationsEnabled Boolean              @default(true) @map("student_email_notifications_enabled")
   membershipExpirySchedule         Json                 @default("{\"before7Enabled\":true,\"before3Enabled\":true,\"before1Enabled\":true,\"onExpiryEnabled\":true,\"afterExpiryEnabled\":true,\"afterExpiryDays\":3}") @map("membership_expiry_schedule")
   createdAt             DateTime             @default(now()) @map("created_at")
@@ -1122,6 +1132,7 @@ model WhatsappLog {
   studentId      String?        @map("student_id") @db.Uuid
   invoiceId      String?        @map("invoice_id") @db.Uuid
   admissionId    String?        @map("admission_id") @db.Uuid
+  paymentId      String?        @map("payment_id") @db.Uuid
   notificationId String?        @map("notification_id") @db.Uuid
   eventType      String?        @map("event_type") @db.VarChar(40)
   recipient      String         @db.VarChar(30)
@@ -1143,6 +1154,7 @@ model WhatsappLog {
 
   @@index([tenantId, status])
   @@index([tenantId, invoiceId])
+  @@index([tenantId, paymentId])
   @@index([notificationId])
   @@index([wamid])
   @@map("whatsapp_logs")

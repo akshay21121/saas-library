@@ -26,12 +26,16 @@ function createInMemoryBillingPrisma() {
   const librarySettings = new Map<string, any>();
   const students = new Map<string, any>();
   const admissions = new Map<string, any>();
+  const bookings = new Map<string, any>();
+  const seats = new Map<string, any>();
+  const shifts = new Map<string, any>();
   const invoices = new Map<string, any>();
   const invoiceItems = new Map<string, any>();
   const payments = new Map<string, any>();
   const receipts = new Map<string, any>();
   const expenses = new Map<string, any>();
   const whatsappLogs = new Map<string, any>();
+  const notifications = new Map<string, any>();
   const auditLogs: any[] = [];
 
   const tx = {
@@ -108,8 +112,34 @@ function createInMemoryBillingPrisma() {
     admission: {
       findFirst: async ({ where }: any) =>
         [...admissions.values()].find(
-          (a) => a.tenantId === where.tenantId && a.id === where.id,
+          (a) =>
+            a.tenantId === where.tenantId &&
+            (where.id ? a.id === where.id : true) &&
+            (where.studentId ? a.studentId === where.studentId : true),
         ) ?? null,
+    },
+    booking: {
+      findFirst: async ({ where }: any) => {
+        const bk = [...bookings.values()].find(
+          (b) =>
+            b.tenantId === where.tenantId &&
+            (where.admissionId ? b.admissionId === where.admissionId : true),
+        );
+        if (!bk) return null;
+        return {
+          ...bk,
+          seat: seats.get(bk.seatId) ?? null,
+          shift: shifts.get(bk.shiftId) ?? null,
+        };
+      },
+      findMany: async ({ where }: any) =>
+        [...bookings.values()]
+          .filter((b) => b.tenantId === where.tenantId)
+          .map((b) => ({
+            ...b,
+            seat: seats.get(b.seatId) ?? null,
+            shift: shifts.get(b.shiftId) ?? null,
+          })),
     },
     invoice: {
       findFirst: async ({ where }: any) => {
@@ -166,6 +196,18 @@ function createInMemoryBillingPrisma() {
       },
     },
     payment: {
+      findFirst: async ({ where }: any) => {
+        const pay = [...payments.values()].find(
+          (p) => p.tenantId === where.tenantId && p.id === where.id,
+        );
+        if (!pay) return null;
+        return {
+          ...pay,
+          student: students.get(pay.studentId) ?? null,
+          receipt: [...receipts.values()].find((r) => r.paymentId === pay.id) ?? null,
+          invoice: invoices.get(pay.invoiceId) ?? null,
+        };
+      },
       findMany: async ({ where }: any) =>
         [...payments.values()].filter((p) => {
           if (p.tenantId !== where.tenantId) return false;
@@ -266,6 +308,29 @@ function createInMemoryBillingPrisma() {
         return updated;
       },
     },
+    notification: {
+      findFirst: async ({ where }: any) =>
+        [...notifications.values()].find((n) =>
+          where.dedupeKey ? n.dedupeKey === where.dedupeKey : n.id === where.id,
+        ) ?? null,
+      findMany: async ({ where }: any) =>
+        [...notifications.values()].filter((n) => n.tenantId === where.tenantId),
+      create: async ({ data }: any) => {
+        const record = { id: randomUUID(), isRead: false, createdAt: new Date(), updatedAt: new Date(), ...data };
+        notifications.set(record.id, record);
+        return record;
+      },
+      updateMany: async ({ where, data }: any) => {
+        let count = 0;
+        for (const [id, n] of notifications.entries()) {
+          if (where.tenantId && n.tenantId !== where.tenantId) continue;
+          if (where.id && n.id !== where.id) continue;
+          notifications.set(id, { ...n, ...data });
+          count += 1;
+        }
+        return { count };
+      },
+    },
     auditLog: {
       create: async ({ data }: any) => {
         const record = { id: randomUUID(), createdAt: new Date(), ...data };
@@ -286,11 +351,16 @@ function createInMemoryBillingPrisma() {
     sessions,
     librarySettings,
     students,
+    admissions,
+    bookings,
+    seats,
+    shifts,
     invoices,
     payments,
     receipts,
     expenses,
     whatsappLogs,
+    notifications,
   };
 }
 
@@ -1029,5 +1099,264 @@ describe('Phase 10 Billing, Receipts PDF, Expenses & Meta WhatsApp Cloud API', (
     const afterDuePaidRun = await scheduler.runOnce(new Date('2026-12-22T06:15:00.000Z'));
     expect(afterDuePaidRun.sentCount).toBe(0);
     expect(waTransport.sendTemplateMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('supports Admission Welcome and Payment Receipt WhatsApp (Manual vs Automatic, Super Admin gating, partial payment balance, opt-in, idempotency, tenant isolation)', async () => {
+    const tenantBId = randomUUID();
+    const ownerBId = randomUUID();
+    const ownerBSid = randomUUID();
+    db.tenants.set(tenantBId, {
+      id: tenantBId,
+      name: 'Bright Study Hall',
+      subdomainSlug: 'bright',
+      status: 'ACTIVE',
+    });
+    db.librarySettings.set(randomUUID(), {
+      id: randomUUID(),
+      tenantId: tenantBId,
+      libraryDisplayName: 'Bright Study Hall',
+      currency: 'INR',
+      whatsappReminderMode: 'MANUAL',
+    });
+    db.users.set(ownerBId, {
+      id: ownerBId,
+      tenantId: tenantBId,
+      name: 'Owner B',
+      email: 'owner@bright.com',
+      role: 'LIBRARY_OWNER',
+      isActive: true,
+    });
+    db.sessions.set(ownerBSid, {
+      id: ownerBSid,
+      userId: ownerBId,
+      tokenFamily: randomUUID(),
+      refreshTokenHash: ownerBSid,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      revokedAt: null,
+      replacedById: null,
+    });
+    const ownerBToken = await signAccessToken(
+      { sub: ownerBId, role: 'LIBRARY_OWNER', tenantId: tenantBId, sid: ownerBSid },
+      testEnv,
+    );
+
+    // Seed seat, shift, admission, booking & invoice for Tenant A
+    const seatId = randomUUID();
+    const shiftId = randomUUID();
+    const admissionId = randomUUID();
+    db.seats.set(seatId, { id: seatId, tenantId, seatNumber: 14, label: null });
+    db.shifts.set(shiftId, { id: shiftId, tenantId, name: 'Morning', shortLabel: 'M' });
+    db.admissions.set(admissionId, {
+      id: admissionId,
+      tenantId,
+      studentId,
+      admissionNo: 'ADM-2026-0042',
+      status: 'ACTIVE',
+      startDate: new Date('2026-12-29T00:00:00.000Z'),
+      endDate: new Date('2027-01-28T00:00:00.000Z'),
+      createdAt: new Date(),
+    });
+    db.bookings.set(randomUUID(), {
+      id: randomUUID(),
+      tenantId,
+      seatId,
+      shiftId,
+      studentId,
+      admissionId,
+      status: 'BOOKED',
+    });
+
+    // Owner cannot escalate Super Admin auto-approval flags via template endpoint
+    const blockedAdminEsc = await request(app)
+      .patch('/api/v1/owner/whatsapp/template')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        category: 'ADMISSION_WELCOME',
+        whatsappWelcomeAutoEnabled: true,
+        whatsappCustomMessage: 'Welcome {{student_name}} to {{library_name}}!',
+      });
+    expect(blockedAdminEsc.status).toBe(403);
+
+    // Owner saves custom Welcome & Receipt templates in Manual Mode
+    const saveWelcomeTpl = await request(app)
+      .patch('/api/v1/owner/whatsapp/template')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        category: 'ADMISSION_WELCOME',
+        enabled: true,
+        templateText: 'Welcome {{student_name}}! Seat {{seat_number}} ({{shift_name}}) at {{library_name}}.',
+      });
+    expect(saveWelcomeTpl.status).toBe(200);
+    expect(saveWelcomeTpl.body.config.whatsappWelcomeMessage).toContain('{{shift_name}}');
+
+    const saveReceiptTpl = await request(app)
+      .patch('/api/v1/owner/whatsapp/template')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        category: 'PAYMENT_RECEIPT',
+        enabled: true,
+        templateText: 'Receipt {{receipt_number}}: Paid ₹{{amount_paid}}, Balance ₹{{remaining_balance}}.',
+      });
+    expect(saveReceiptTpl.status).toBe(200);
+    expect(saveReceiptTpl.body.config.whatsappReceiptMessage).toContain('{{remaining_balance}}');
+
+    // Create invoice & record PARTIAL payment (₹200 of ₹500) in Manual Mode -> MUST NOT auto-send
+    const invRes = await request(app)
+      .post('/api/v1/owner/invoices')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        studentId,
+        admissionId,
+        dueDate: '2026-12-29',
+        items: [{ description: 'Monthly-M', quantity: 1, unitPrice: 500 }],
+      });
+    expect(invRes.status).toBe(201);
+    const invoiceId = invRes.body.invoice.id as string;
+
+    const partialPayRes = await request(app)
+      .post('/api/v1/owner/payments')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ invoiceId, amount: 200, method: 'UPI' });
+    expect(partialPayRes.status).toBe(201);
+    const partialPaymentId = partialPayRes.body.payment.id as string;
+    const partialReceiptNumber = partialPayRes.body.receipt.receiptNumber as string;
+    expect(waTransport.sendTemplateMessage).not.toHaveBeenCalled();
+
+    // Manual Mode rejects Cloud API welcome/receipt endpoints cleanly (400)
+    const manualWelcomeBlocked = await request(app)
+      .post('/api/v1/owner/whatsapp/send-welcome')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ studentId, admissionId });
+    expect(manualWelcomeBlocked.status).toBe(400);
+
+    const manualReceiptBlocked = await request(app)
+      .post('/api/v1/owner/whatsapp/send-receipt')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ paymentId: partialPaymentId });
+    expect(manualReceiptBlocked.status).toBe(400);
+
+    // Manual open tracks MANUALLY_OPENED (not DELIVERED) for Welcome and Payment Receipt
+    const manualOpenWelcome = await request(app)
+      .post('/api/v1/owner/whatsapp/manual-opened')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ studentId, admissionId, messageCategory: 'ADMISSION_WELCOME' });
+    expect(manualOpenWelcome.status).toBe(201);
+    expect(manualOpenWelcome.body.channelStatus).toBe('MANUALLY_OPENED');
+
+    const manualOpenReceipt = await request(app)
+      .post('/api/v1/owner/whatsapp/manual-opened')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ studentId, invoiceId, paymentId: partialPaymentId, messageCategory: 'PAYMENT_RECEIPT' });
+    expect(manualOpenReceipt.status).toBe(201);
+    expect(manualOpenReceipt.body.channelStatus).toBe('MANUALLY_OPENED');
+
+    const welcomeNotif = [...db.notifications.values()].find(
+      (n) => n.tenantId === tenantId && n.eventType === 'WHATSAPP_WELCOME_OPENED',
+    );
+    expect(welcomeNotif?.whatsappStatus).toBe('MANUALLY_OPENED');
+
+    // Switch library to AUTOMATIC mode WITHOUT enabling Welcome/Receipt -> still disabled by default!
+    await request(app)
+      .patch(`/api/v1/admin/libraries/${tenantId}/whatsapp`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        whatsappReminderMode: 'AUTOMATIC',
+        whatsappEnabled: true,
+        whatsappPhoneId: 'phone-id-123',
+        whatsappTemplateName: 'fee_due_reminder',
+      });
+
+    const unauthWelcome = await request(app)
+      .post('/api/v1/owner/whatsapp/send-welcome')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ studentId, admissionId });
+    expect(unauthWelcome.status).toBe(400);
+
+    // Super Admin explicitly authorizes & approves Welcome and Receipt Meta templates
+    await request(app)
+      .patch(`/api/v1/admin/libraries/${tenantId}/whatsapp`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        whatsappReminderMode: 'AUTOMATIC',
+        whatsappEnabled: true,
+        whatsappPhoneId: 'phone-id-123',
+        whatsappWelcomeAutoEnabled: true,
+        whatsappWelcomeTemplateName: 'admission_welcome_v1',
+        whatsappWelcomeTemplateApproved: true,
+        whatsappReceiptAutoEnabled: true,
+        whatsappReceiptTemplateName: 'payment_receipt_v1',
+        whatsappReceiptTemplateApproved: true,
+      });
+
+    // Automatic Welcome sends once and deduplicates retries
+    const sendWelcomeRes = await request(app)
+      .post('/api/v1/owner/whatsapp/send-welcome')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ studentId, admissionId });
+    expect(sendWelcomeRes.status).toBe(200);
+    expect(sendWelcomeRes.body.deduplicated).toBe(false);
+    expect(sendWelcomeRes.body.log.status).toBe('SENT');
+    expect(waTransport.sendTemplateMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        templateName: 'admission_welcome_v1',
+        bodyVariables: expect.arrayContaining(['Rohan Kulkarni', 'Apex Study Library', 'Seat #14', 'Morning']),
+      }),
+    );
+
+    const retryWelcome = await request(app)
+      .post('/api/v1/owner/whatsapp/send-welcome')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ studentId, admissionId });
+    expect(retryWelcome.status).toBe(200);
+    expect(retryWelcome.body.deduplicated).toBe(true);
+
+    // Automatic Partial Receipt sends exact ₹200 paid and ₹300 remaining balance
+    const sendPartialReceipt = await request(app)
+      .post('/api/v1/owner/whatsapp/send-receipt')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ paymentId: partialPaymentId });
+    expect(sendPartialReceipt.status).toBe(200);
+    expect(sendPartialReceipt.body.deduplicated).toBe(false);
+    expect(waTransport.sendTemplateMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        templateName: 'payment_receipt_v1',
+        bodyVariables: expect.arrayContaining([
+          'Rohan Kulkarni',
+          partialReceiptNumber,
+          'INR 200.00',
+          'UPI',
+          'INR 300.00',
+        ]),
+      }),
+    );
+
+    // Remaining ₹300 full payment auto-dispatches once & cross-tenant owner B cannot access Tenant A's payment
+    const fullPayRes = await request(app)
+      .post('/api/v1/owner/payments')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ invoiceId, amount: 300, method: 'CASH' });
+    expect(fullPayRes.status).toBe(201);
+    const fullPaymentId = fullPayRes.body.payment.id as string;
+
+    const retryFullAutoReceipt = await request(app)
+      .post('/api/v1/owner/whatsapp/send-receipt')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ paymentId: fullPaymentId, idempotencyKey: `receipt-auto:${tenantId}:${fullPaymentId}` });
+    expect(retryFullAutoReceipt.status).toBe(200);
+    expect(retryFullAutoReceipt.body.deduplicated).toBe(true);
+
+    const crossTenantReceipt = await request(app)
+      .post('/api/v1/owner/whatsapp/send-receipt')
+      .set('Authorization', `Bearer ${ownerBToken}`)
+      .send({ paymentId: partialPaymentId });
+    expect(crossTenantReceipt.status).toBe(404);
+
+    // Student opt-out blocks automatic welcome
+    db.students.set(studentId, { ...db.students.get(studentId), whatsappOptIn: false });
+    const optOutWelcome = await request(app)
+      .post('/api/v1/owner/whatsapp/send-welcome')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ studentId, admissionId, idempotencyKey: `welcome-optout:${admissionId}` });
+    expect(optOutWelcome.status).toBe(400);
   });
 });

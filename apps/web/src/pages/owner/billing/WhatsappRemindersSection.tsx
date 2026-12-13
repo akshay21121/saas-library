@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   DEFAULT_WHATSAPP_REMINDER_SCHEDULE,
   whatsappReminderScheduleSchema,
+  type UpdateOwnerWhatsappTemplateInput,
   type WhatsappReminderModeValue,
   type WhatsappReminderSchedule,
 } from '@librarypilot/shared';
@@ -33,10 +34,7 @@ interface WhatsappRemindersSectionProps {
   onSaveSchedule: (schedule: WhatsappReminderSchedule) => void;
   isSavingSchedule: boolean;
   onManualWhatsappOpen?: (params: { studentId: string; invoiceId: string }) => void;
-  onSaveTemplate: (payload: {
-    whatsappCustomMessage: string;
-    pendingMetaTemplateName?: string | null;
-  }) => void;
+  onSaveTemplate: (payload: Partial<UpdateOwnerWhatsappTemplateInput>) => void;
   isSavingTemplate: boolean;
   onSendCloudReminder: (params: { studentId: string; invoiceId: string }) => void;
   isSendingCloudReminder: boolean;
@@ -496,6 +494,16 @@ export function WhatsappRemindersSection({
         templateApproved={templateApproved}
         pendingMetaTemplateName={pendingMetaTemplateName}
         metaTemplateStatus={metaTemplateStatus}
+        savedWelcomeEnabled={overview?.config.whatsappWelcomeEnabled ?? true}
+        savedWelcomeMessage={overview?.config.whatsappWelcomeMessage ?? ''}
+        welcomeAutoEnabled={overview?.config.whatsappWelcomeAutoEnabled ?? false}
+        welcomeTemplateName={overview?.config.whatsappWelcomeTemplateName ?? 'admission_welcome'}
+        welcomeTemplateApproved={overview?.config.whatsappWelcomeTemplateApproved ?? false}
+        savedReceiptEnabled={overview?.config.whatsappReceiptEnabled ?? true}
+        savedReceiptMessage={overview?.config.whatsappReceiptMessage ?? ''}
+        receiptAutoEnabled={overview?.config.whatsappReceiptAutoEnabled ?? false}
+        receiptTemplateName={overview?.config.whatsappReceiptTemplateName ?? 'payment_receipt'}
+        receiptTemplateApproved={overview?.config.whatsappReceiptTemplateApproved ?? false}
         libraryName={libraryName}
         currency={currency}
         ownerPhone={ownerPhoneForTemplate}

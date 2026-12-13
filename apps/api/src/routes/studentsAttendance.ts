@@ -20,6 +20,7 @@ import { getPrismaClient } from '../db/prisma.js';
 import { resolveEffectiveTenant } from '../middleware/auth.js';
 import { RenewalService } from '../modules/renewals/renewal.service.js';
 import { StudentsAttendanceService } from '../modules/studentsAttendance/studentsAttendance.service.js';
+import type { WhatsappService } from '../modules/whatsapp/whatsapp.service.js';
 import { AppError } from '../utils/errors.js';
 import type { TenantFileStorage } from '../utils/uploads.js';
 
@@ -31,9 +32,10 @@ const photoUpload = multer({
 export function createStudentsAttendanceRouter(
   prisma: PrismaClient = getPrismaClient(),
   fileStorage: TenantFileStorage,
+  whatsappService?: WhatsappService,
 ): Router {
   const router = Router();
-  const service = new StudentsAttendanceService(fileStorage, prisma);
+  const service = new StudentsAttendanceService(fileStorage, prisma, whatsappService);
   const renewalService = new RenewalService(prisma);
 
   router.get('/renewals', async (req, res) => {

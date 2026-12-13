@@ -19,6 +19,12 @@ export const NOTIFICATION_EVENT_TYPES = [
   'STUDENT_COMBINED_ALERT',
   'WHATSAPP_REMINDER_SENT',
   'WHATSAPP_REMINDER_FAILED',
+  'WHATSAPP_WELCOME_OPENED',
+  'WHATSAPP_WELCOME_SENT',
+  'WHATSAPP_WELCOME_FAILED',
+  'WHATSAPP_RECEIPT_OPENED',
+  'WHATSAPP_RECEIPT_SENT',
+  'WHATSAPP_RECEIPT_FAILED',
   'EMAIL_REMINDER_SENT',
   'EMAIL_REMINDER_FAILED',
   'OWNER_SUBSCRIPTION_EXPIRING_SOON',
@@ -101,7 +107,9 @@ export const markManualWhatsappOpenedSchema = z.object({
   studentId: z.string().uuid(),
   invoiceId: z.string().uuid().optional(),
   admissionId: z.string().uuid().optional(),
+  paymentId: z.string().uuid().optional(),
   notificationId: z.string().uuid().optional(),
+  messageCategory: z.enum(['FEE_REMINDER', 'ADMISSION_WELCOME', 'PAYMENT_RECEIPT']).optional(),
 });
 
 export type MarkManualWhatsappOpenedInput = z.infer<typeof markManualWhatsappOpenedSchema>;

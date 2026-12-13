@@ -5,7 +5,9 @@ import type {
   MarkManualWhatsappOpenedInput,
   PaymentMethod,
   RecordPaymentInput,
+  SendWhatsappReceiptInput,
   SendWhatsappReminderInput,
+  SendWhatsappWelcomeInput,
   UpdateOwnerManualWhatsappInput,
   UpdateOwnerWhatsappTemplateInput,
   WhatsappMetaTemplateStatus,
@@ -75,6 +77,9 @@ export interface InvoicesListResponseDto {
     whatsappReminderMode: WhatsappReminderModeValue;
     whatsappManualNumber: string;
     whatsappCustomMessage?: string;
+    whatsappReceiptEnabled?: boolean;
+    whatsappReceiptMessage?: string;
+    whatsappReceiptAutoReady?: boolean;
   };
   summary: {
     totalBilled: number;
@@ -116,6 +121,16 @@ export interface WhatsappOverviewDto {
     whatsappPendingMetaTemplateName?: string;
     whatsappMetaTemplateStatus?: WhatsappMetaTemplateStatus;
     whatsappSchedule?: WhatsappReminderSchedule;
+    whatsappWelcomeEnabled?: boolean;
+    whatsappWelcomeMessage?: string;
+    whatsappWelcomeAutoEnabled?: boolean;
+    whatsappWelcomeTemplateName?: string;
+    whatsappWelcomeTemplateApproved?: boolean;
+    whatsappReceiptEnabled?: boolean;
+    whatsappReceiptMessage?: string;
+    whatsappReceiptAutoEnabled?: boolean;
+    whatsappReceiptTemplateName?: string;
+    whatsappReceiptTemplateApproved?: boolean;
     timezone?: string;
   };
   libraryName?: string;
@@ -259,6 +274,26 @@ export async function sendWhatsappReminderApi(input: SendWhatsappReminderInput) 
     log: WhatsappOverviewDto['logs'][number];
     deduplicated: boolean;
   }>('/owner/whatsapp/send-reminder', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function sendWhatsappWelcomeApi(input: SendWhatsappWelcomeInput) {
+  return apiRequest<{
+    log: WhatsappOverviewDto['logs'][number];
+    deduplicated: boolean;
+  }>('/owner/whatsapp/send-welcome', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function sendWhatsappReceiptApi(input: SendWhatsappReceiptInput) {
+  return apiRequest<{
+    log: WhatsappOverviewDto['logs'][number];
+    deduplicated: boolean;
+  }>('/owner/whatsapp/send-receipt', {
     method: 'POST',
     body: JSON.stringify(input),
   });

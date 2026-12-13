@@ -22,6 +22,18 @@ interface AdminWhatsappConfigFieldsProps {
   onApprovePendingTemplateChange?: (approve: boolean) => void;
   schedule: WhatsappReminderSchedule;
   onScheduleChange: (next: WhatsappReminderSchedule) => void;
+  welcomeAutoEnabled?: boolean;
+  onWelcomeAutoEnabledChange?: (enabled: boolean) => void;
+  welcomeTemplateName?: string;
+  onWelcomeTemplateNameChange?: (name: string) => void;
+  welcomeTemplateApproved?: boolean;
+  onWelcomeTemplateApprovedChange?: (approved: boolean) => void;
+  receiptAutoEnabled?: boolean;
+  onReceiptAutoEnabledChange?: (enabled: boolean) => void;
+  receiptTemplateName?: string;
+  onReceiptTemplateNameChange?: (name: string) => void;
+  receiptTemplateApproved?: boolean;
+  onReceiptTemplateApprovedChange?: (approved: boolean) => void;
 }
 
 export function AdminWhatsappConfigFields({
@@ -41,6 +53,18 @@ export function AdminWhatsappConfigFields({
   onApprovePendingTemplateChange,
   schedule,
   onScheduleChange,
+  welcomeAutoEnabled = false,
+  onWelcomeAutoEnabledChange,
+  welcomeTemplateName = 'admission_welcome',
+  onWelcomeTemplateNameChange,
+  welcomeTemplateApproved = false,
+  onWelcomeTemplateApprovedChange,
+  receiptAutoEnabled = false,
+  onReceiptAutoEnabledChange,
+  receiptTemplateName = 'payment_receipt',
+  onReceiptTemplateNameChange,
+  receiptTemplateApproved = false,
+  onReceiptTemplateApprovedChange,
 }: AdminWhatsappConfigFieldsProps) {
   return (
     <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/70 p-4 sm:col-span-2">
@@ -227,6 +251,78 @@ export function AdminWhatsappConfigFields({
               </div>
             </div>
           </div>
+
+          {(onWelcomeAutoEnabledChange || onReceiptAutoEnabledChange) && (
+            <div className="space-y-2 rounded-md border bg-white p-3">
+              <div className="text-xs font-semibold text-slate-800">
+                Additional Automatic Templates (Disabled by Default)
+              </div>
+              {onWelcomeAutoEnabledChange && (
+                <div className="space-y-1.5 border-t pt-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="flex items-center gap-2 font-medium">
+                      <input
+                        type="checkbox"
+                        checked={welcomeAutoEnabled}
+                        onChange={(e) => onWelcomeAutoEnabledChange(e.target.checked)}
+                      />
+                      <span>Enable Automatic Admission Welcome</span>
+                    </label>
+                    {onWelcomeTemplateApprovedChange && (
+                      <label className="flex items-center gap-1.5 text-slate-600">
+                        <input
+                          type="checkbox"
+                          checked={welcomeTemplateApproved}
+                          onChange={(e) => onWelcomeTemplateApprovedChange(e.target.checked)}
+                        />
+                        <span>Meta Template Approved</span>
+                      </label>
+                    )}
+                  </div>
+                  {onWelcomeTemplateNameChange && (
+                    <Input
+                      placeholder="admission_welcome"
+                      className="h-7 text-xs"
+                      value={welcomeTemplateName}
+                      onChange={(e) => onWelcomeTemplateNameChange(e.target.value)}
+                    />
+                  )}
+                </div>
+              )}
+              {onReceiptAutoEnabledChange && (
+                <div className="space-y-1.5 border-t pt-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="flex items-center gap-2 font-medium">
+                      <input
+                        type="checkbox"
+                        checked={receiptAutoEnabled}
+                        onChange={(e) => onReceiptAutoEnabledChange(e.target.checked)}
+                      />
+                      <span>Enable Automatic Payment Receipt</span>
+                    </label>
+                    {onReceiptTemplateApprovedChange && (
+                      <label className="flex items-center gap-1.5 text-slate-600">
+                        <input
+                          type="checkbox"
+                          checked={receiptTemplateApproved}
+                          onChange={(e) => onReceiptTemplateApprovedChange(e.target.checked)}
+                        />
+                        <span>Meta Template Approved</span>
+                      </label>
+                    )}
+                  </div>
+                  {onReceiptTemplateNameChange && (
+                    <Input
+                      placeholder="payment_receipt"
+                      className="h-7 text-xs"
+                      value={receiptTemplateName}
+                      onChange={(e) => onReceiptTemplateNameChange(e.target.value)}
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

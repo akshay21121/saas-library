@@ -51,6 +51,24 @@ export function EditLibraryModal({
   const [waSchedule, setWaSchedule] = useState<WhatsappReminderSchedule>(
     initialWa?.whatsappSchedule ?? { ...DEFAULT_WHATSAPP_REMINDER_SCHEDULE },
   );
+  const [welcomeAutoEnabled, setWelcomeAutoEnabled] = useState<boolean>(
+    initialWa?.whatsappWelcomeAutoEnabled ?? false,
+  );
+  const [welcomeTemplateName, setWelcomeTemplateName] = useState<string>(
+    initialWa?.whatsappWelcomeTemplateName || 'admission_welcome',
+  );
+  const [welcomeTemplateApproved, setWelcomeTemplateApproved] = useState<boolean>(
+    initialWa?.whatsappWelcomeTemplateApproved ?? false,
+  );
+  const [receiptAutoEnabled, setReceiptAutoEnabled] = useState<boolean>(
+    initialWa?.whatsappReceiptAutoEnabled ?? false,
+  );
+  const [receiptTemplateName, setReceiptTemplateName] = useState<string>(
+    initialWa?.whatsappReceiptTemplateName || 'payment_receipt',
+  );
+  const [receiptTemplateApproved, setReceiptTemplateApproved] = useState<boolean>(
+    initialWa?.whatsappReceiptTemplateApproved ?? false,
+  );
 
   const form = useForm<UpdateLibraryInput>({
     resolver: zodResolver(updateLibrarySchema),
@@ -79,6 +97,12 @@ export function EditLibraryModal({
         whatsappTemplateApproved: waTemplateApproved,
         approvePendingTemplate,
         whatsappSchedule: waSchedule,
+        whatsappWelcomeAutoEnabled: waMode === 'AUTOMATIC' ? welcomeAutoEnabled : false,
+        whatsappWelcomeTemplateName: welcomeTemplateName.trim() || 'admission_welcome',
+        whatsappWelcomeTemplateApproved: welcomeTemplateApproved,
+        whatsappReceiptAutoEnabled: waMode === 'AUTOMATIC' ? receiptAutoEnabled : false,
+        whatsappReceiptTemplateName: receiptTemplateName.trim() || 'payment_receipt',
+        whatsappReceiptTemplateApproved: receiptTemplateApproved,
       });
       onSaved();
     } catch (err) {
@@ -166,6 +190,18 @@ export function EditLibraryModal({
               onApprovePendingTemplateChange={setApprovePendingTemplate}
               schedule={waSchedule}
               onScheduleChange={setWaSchedule}
+              welcomeAutoEnabled={welcomeAutoEnabled}
+              onWelcomeAutoEnabledChange={setWelcomeAutoEnabled}
+              welcomeTemplateName={welcomeTemplateName}
+              onWelcomeTemplateNameChange={setWelcomeTemplateName}
+              welcomeTemplateApproved={welcomeTemplateApproved}
+              onWelcomeTemplateApprovedChange={setWelcomeTemplateApproved}
+              receiptAutoEnabled={receiptAutoEnabled}
+              onReceiptAutoEnabledChange={setReceiptAutoEnabled}
+              receiptTemplateName={receiptTemplateName}
+              onReceiptTemplateNameChange={setReceiptTemplateName}
+              receiptTemplateApproved={receiptTemplateApproved}
+              onReceiptTemplateApprovedChange={setReceiptTemplateApproved}
             />
           </div>
           <div className="flex justify-end gap-2 border-t pt-4">

@@ -333,5 +333,20 @@ describe('Phase 9 Students & Attendance UI', () => {
     expect(screen.getByRole('button', { name: /Download Invoice PDF/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Collect Payment/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /View Student/i })).toBeInTheDocument();
+
+    const welcomeLink = screen.getByRole('link', { name: /Send Welcome WhatsApp/i });
+    const decodedWelcome = decodeURIComponent(welcomeLink.getAttribute('href') || '');
+    expect(welcomeLink).toHaveAttribute('href', expect.stringContaining('https://wa.me/919876543210'));
+    expect(decodedWelcome).toContain('Rahul Sharma');
+    expect(decodedWelcome).toContain('Seat #1');
+    expect(decodedWelcome).toContain('Morning');
+    expect(decodedWelcome).toContain('2026-12-29');
+    expect(decodedWelcome).toContain('2027-01-28');
+
+    const receiptLink = screen.getByRole('link', { name: /Send Receipt on WhatsApp/i });
+    const decodedReceipt = decodeURIComponent(receiptLink.getAttribute('href') || '');
+    expect(decodedReceipt).toContain('RCP-2026-0099');
+    expect(decodedReceipt).toContain('Amount Paid: ₹200');
+    expect(decodedReceipt).toContain('Remaining Balance: ₹300');
   });
 });

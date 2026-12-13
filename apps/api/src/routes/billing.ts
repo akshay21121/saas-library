@@ -7,7 +7,9 @@ import {
   listExpensesQuerySchema,
   listInvoicesQuerySchema,
   recordPaymentSchema,
+  sendWhatsappReceiptSchema,
   sendWhatsappReminderSchema,
+  sendWhatsappWelcomeSchema,
   updateExpenseSchema,
   updateOwnerManualWhatsappSchema,
   updateOwnerWhatsappTemplateSchema,
@@ -174,6 +176,12 @@ export function createBillingRouter(
       'whatsappTemplateName',
       'whatsappTemplateApproved',
       'whatsappMetaTemplateStatus',
+      'whatsappWelcomeAutoEnabled',
+      'whatsappWelcomeTemplateName',
+      'whatsappWelcomeTemplateApproved',
+      'whatsappReceiptAutoEnabled',
+      'whatsappReceiptTemplateName',
+      'whatsappReceiptTemplateApproved',
     ];
     if (
       req.body &&
@@ -232,6 +240,28 @@ export function createBillingRouter(
     const { tenantId } = resolveEffectiveTenant(req);
     const input = sendWhatsappReminderSchema.parse(req.body);
     const result = await service.sendFeeReminder(tenantId, input, {
+      userId: req.auth!.userId,
+      role: req.auth!.role,
+      ipAddress: req.ip,
+    });
+    res.json(result);
+  });
+
+  router.post('/whatsapp/send-welcome', async (req, res) => {
+    const { tenantId } = resolveEffectiveTenant(req);
+    const input = sendWhatsappWelcomeSchema.parse(req.body);
+    const result = await service.sendWelcomeMessage(tenantId, input, {
+      userId: req.auth!.userId,
+      role: req.auth!.role,
+      ipAddress: req.ip,
+    });
+    res.json(result);
+  });
+
+  router.post('/whatsapp/send-receipt', async (req, res) => {
+    const { tenantId } = resolveEffectiveTenant(req);
+    const input = sendWhatsappReceiptSchema.parse(req.body);
+    const result = await service.sendReceiptMessage(tenantId, input, {
       userId: req.auth!.userId,
       role: req.auth!.role,
       ipAddress: req.ip,

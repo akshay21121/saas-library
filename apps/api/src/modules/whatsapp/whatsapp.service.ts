@@ -133,6 +133,7 @@ export class WhatsappService {
     studentId: string;
     invoiceId?: string;
     admissionId?: string;
+    paymentId?: string;
     notificationId?: string;
     eventType?: string;
     recipient: string;
@@ -175,6 +176,7 @@ export class WhatsappService {
             studentId: params.studentId,
             invoiceId: params.invoiceId ?? null,
             admissionId: params.admissionId ?? null,
+            paymentId: params.paymentId ?? null,
             notificationId: params.notificationId ?? null,
             eventType: params.eventType ?? null,
             recipient: params.recipient,

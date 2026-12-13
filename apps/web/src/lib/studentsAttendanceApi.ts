@@ -90,6 +90,7 @@ export interface StudentProfileDto {
   }>;
   bookings: Array<{
     id: string;
+    admissionId?: string | null;
     status: string;
     startDate: string;
     endDate: string | null;
@@ -126,11 +127,15 @@ export interface StudentProfileDto {
   }>;
   payments: Array<{
     id: string;
+    invoiceId?: string | null;
+    invoiceNumber?: string | null;
     amount: number;
     method: string;
     status: string;
     paidAt: string;
     referenceNo: string | null;
+    remainingBalance?: number;
+    receipt?: { id: string; receiptNumber: string; issuedAt: string } | null;
   }>;
   renewals?: Array<{
     id: string;

@@ -414,4 +414,195 @@ describe('Phase 10 Billing, Expenses & WhatsApp UI', () => {
       );
     });
   });
+
+  it('displays strictly 3 WhatsApp template tabs (no absence/attendance) and Send Receipt on WhatsApp for partial payments', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/owner/payments') && init?.method === 'POST') {
+        return {
+          ok: true,
+          json: async () => ({
+            payment: {
+              id: 'pay-partial-1',
+              amount: 200,
+              method: 'UPI',
+              referenceNo: 'UPI-123',
+              paidAt: '2026-12-29T10:00:00.000Z',
+            },
+            receipt: {
+              id: 'rcp-partial-1',
+              receiptNumber: 'RCP-2026-0055',
+              issuedAt: '2026-12-29T10:00:00.000Z',
+            },
+            invoice: {
+              id: '33333333-3333-4333-8333-333333333331',
+              totalAmount: 500,
+              paidAmount: 200,
+              status: 'PARTIAL',
+            },
+          }),
+        };
+      }
+      if (url.includes('/owner/whatsapp/manual-opened')) {
+        return { ok: true, json: async () => ({ channelStatus: 'MANUALLY_OPENED' }) };
+      }
+      if (url.includes('/owner/whatsapp/template') && init?.method === 'PATCH') {
+        return {
+          ok: true,
+          json: async () => ({
+            config: {
+              whatsappReminderMode: 'MANUAL',
+              whatsappManualNumber: '+91 9988776655',
+              whatsappEnabled: false,
+              whatsappPhoneId: '',
+              whatsappWelcomeEnabled: true,
+              whatsappWelcomeMessage: 'Welcome {{student_name}} to {{library_name}}!',
+              whatsappReceiptEnabled: true,
+              whatsappReceiptMessage: '',
+            },
+          }),
+        };
+      }
+      if (url.includes('/owner/whatsapp')) {
+        return {
+          ok: true,
+          json: async () => ({
+            config: {
+              whatsappReminderMode: 'MANUAL',
+              whatsappManualNumber: '+91 9988776655',
+              whatsappEnabled: false,
+              whatsappPhoneId: '',
+              whatsappTemplateName: 'fee_due_reminder',
+              whatsappWelcomeEnabled: true,
+              whatsappWelcomeMessage: '',
+              whatsappWelcomeAutoEnabled: false,
+              whatsappWelcomeTemplateApproved: false,
+              whatsappReceiptEnabled: true,
+              whatsappReceiptMessage: '',
+              whatsappReceiptAutoEnabled: false,
+              whatsappReceiptTemplateApproved: false,
+            },
+            libraryName: 'Apex Study Library',
+            currency: 'INR',
+            logs: [],
+            unpaidTargets: [],
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          invoices: [
+            {
+              id: '33333333-3333-4333-8333-333333333331',
+              invoiceNumber: 'INV-2026-0009',
+              studentId: '44444444-4444-4444-8444-444444444441',
+              student: {
+                id: '44444444-4444-4444-8444-444444444441',
+                fullName: 'Rahul Sharma',
+                mobile: '9876543210',
+              },
+              issueDate: '2026-12-29',
+              dueDate: '2026-12-29',
+              subtotal: 500,
+              discountTotal: 0,
+              lateFeeTotal: 0,
+              extraCharges: 0,
+              totalAmount: 500,
+              paidAmount: 200,
+              balanceDue: 300,
+              status: 'PARTIAL',
+              notes: null,
+              items: [],
+              payments: [
+                {
+                  id: 'pay-hist-1',
+                  amount: 200,
+                  method: 'UPI',
+                  status: 'SUCCESS',
+                  referenceNo: null,
+                  paidAt: '2026-12-29T10:00:00.000Z',
+                  receipt: {
+                    id: 'rcp-hist-1',
+                    receiptNumber: 'RCP-2026-0055',
+                    issuedAt: '2026-12-29T10:00:00.000Z',
+                  },
+                },
+              ],
+            },
+          ],
+          students: [
+            {
+              id: '44444444-4444-4444-8444-444444444441',
+              fullName: 'Rahul Sharma',
+              mobile: '9876543210',
+            },
+          ],
+          branding: { currency: 'INR', libraryDisplayName: 'Apex Study Library' },
+          whatsapp: {
+            whatsappReminderMode: 'MANUAL',
+            whatsappManualNumber: '+91 9988776655',
+            whatsappReceiptEnabled: true,
+          },
+          summary: { totalBilled: 500, totalCollected: 200, totalOutstanding: 300 },
+        }),
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <BillingWhatsappPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    // Payment History shows Send Receipt on WhatsApp with correct partial payment & remaining balance
+    const historyWaLink = await screen.findByRole('link', { name: /Send Receipt on WhatsApp/i });
+    const historyHref = decodeURIComponent(historyWaLink.getAttribute('href') || '');
+    expect(historyHref).toContain('RCP-2026-0055');
+    expect(historyHref).toContain('Amount Paid: ₹200');
+    expect(historyHref).toContain('Remaining Balance: ₹300');
+
+    // Collect another partial payment -> confirmation banner appears with Send Receipt on WhatsApp
+    fireEvent.click(screen.getByRole('button', { name: /collect payment/i }));
+    fireEvent.click(screen.getByRole('button', { name: /confirm & issue receipt/i }));
+    expect(await screen.findByText(/Receipt Issued:/i)).toBeInTheDocument();
+
+    // Switch to WhatsApp Reminders tab and verify ONLY 3 template tabs exist (no absence/attendance)
+    fireEvent.click(screen.getByRole('button', { name: /whatsapp reminders/i }));
+    const tabs = await screen.findAllByRole('tab');
+    expect(tabs.map((t) => t.textContent?.trim())).toEqual([
+      'Fee Reminder',
+      'Welcome Message',
+      'Payment Receipt',
+    ]);
+    expect(screen.queryByText(/Absence Alert|Attendance Notification/i)).not.toBeInTheDocument();
+
+    // Switch to Welcome Message tab & save
+    fireEvent.click(screen.getByRole('tab', { name: /Welcome Message/i }));
+    expect(screen.getByLabelText(/Welcome Message Editor/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '{{shift_name}}' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Save Message Template/i }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/owner/whatsapp/template'),
+        expect.objectContaining({
+          method: 'PATCH',
+          body: expect.stringContaining('"category":"ADMISSION_WELCOME"'),
+        }),
+      );
+    });
+
+    // Switch to Payment Receipt tab
+    fireEvent.click(screen.getByRole('tab', { name: /Payment Receipt/i }));
+    expect(screen.getByLabelText(/Payment Receipt Message Editor/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '{{receipt_number}}' })).toBeInTheDocument();
+    expect(screen.getByLabelText('WhatsApp template live preview').textContent).toContain(
+      'RCP-2026-0042',
+    );
+  });
 });

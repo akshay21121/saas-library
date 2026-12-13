@@ -7,6 +7,7 @@ import {
   recordPaymentSchema,
   type InvoiceStatusValue,
   type PaymentMethod,
+  type UpdateOwnerWhatsappTemplateInput,
 } from '@librarypilot/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -39,6 +40,7 @@ import {
   fetchWhatsappOverviewApi,
   markManualWhatsappOpenedApi,
   recordPaymentApi,
+  sendWhatsappReceiptApi,
   sendWhatsappReminderApi,
   updateWhatsappConfigApi,
   updateWhatsappScheduleApi,
@@ -46,7 +48,10 @@ import {
   voidInvoiceApi,
   type InvoiceDto,
 } from '@/lib/billingApi';
-import { buildManualWhatsappReminderUrl } from '@/lib/whatsappReminder';
+import {
+  buildManualWhatsappReceiptUrl,
+  buildManualWhatsappReminderUrl,
+} from '@/lib/whatsappReminder';
 import { useAuthStore } from '@/store/authStore';
 import { WhatsappRemindersSection } from './billing/WhatsappRemindersSection';
 
@@ -107,6 +112,20 @@ export function BillingWhatsappPage() {
   const [payAmount, setPayAmount] = useState('');
   const [payMethod, setPayMethod] = useState<PaymentMethod>('UPI');
   const [payRef, setPayRef] = useState('');
+  const [lastPaymentReceipt, setLastPaymentReceipt] = useState<{
+    studentId: string;
+    studentName: string;
+    studentMobile: string;
+    invoiceId: string;
+    invoiceNumber: string;
+    paymentId: string;
+    receiptId: string;
+    receiptNumber: string;
+    amountPaid: number;
+    paymentDate: string;
+    paymentMode: string;
+    remainingBalance: number;
+  } | null>(null);
 
   const [printInvoice, setPrintInvoice] = useState<InvoiceDto | null>(null);
 
@@ -163,6 +182,25 @@ export function BillingWhatsappPage() {
     whatsappQuery.data?.config.whatsappCustomMessage ??
     invoicesQuery.data?.whatsapp?.whatsappCustomMessage ??
     '';
+  const waReceiptEnabled =
+    whatsappQuery.data?.config.whatsappReceiptEnabled ??
+    invoicesQuery.data?.whatsapp?.whatsappReceiptEnabled ??
+    true;
+  const waReceiptMessage =
+    whatsappQuery.data?.config.whatsappReceiptMessage ??
+    invoicesQuery.data?.whatsapp?.whatsappReceiptMessage ??
+    '';
+  const waReceiptAutoReady = Boolean(
+    waMode === 'AUTOMATIC' &&
+      ((whatsappQuery.data?.config.whatsappEnabled &&
+        whatsappQuery.data?.config.whatsappPhoneId &&
+        whatsappQuery.data?.config.whatsappReceiptAutoEnabled &&
+        whatsappQuery.data?.config.whatsappReceiptTemplateApproved &&
+        waReceiptEnabled) ||
+        invoicesQuery.data?.whatsapp?.whatsappReceiptAutoReady),
+  );
+  const libraryContactPhone =
+    waManualNumber || whatsappQuery.data?.config.contactNumber || branding?.contactNumber || '';
 
   function invalidateBilling() {
     void queryClient.invalidateQueries({ queryKey: ['owner-invoices'] });
@@ -215,6 +253,22 @@ export function BillingWhatsappPage() {
     onError: (err) => setFeedbackError(getErrorMsg(err, 'Cannot void invoice')),
   });
 
+  function trackManualWhatsappOpen(params: {
+    studentId: string;
+    invoiceId?: string;
+    paymentId?: string;
+    messageCategory: 'FEE_REMINDER' | 'ADMISSION_WELCOME' | 'PAYMENT_RECEIPT';
+  }) {
+    if (isReadOnly) return;
+    void markManualWhatsappOpenedApi(params)
+      .then(() => {
+        void queryClient.invalidateQueries({ queryKey: ['owner-notifications-drawer'] });
+        void queryClient.invalidateQueries({ queryKey: ['owner-notifications'] });
+        void queryClient.invalidateQueries({ queryKey: ['owner-notification-history'] });
+      })
+      .catch(() => undefined);
+  }
+
   const paymentMutation = useMutation({
     mutationFn: async () => {
       if (!paymentInvoice) throw new Error('No invoice selected');
@@ -227,9 +281,30 @@ export function BillingWhatsappPage() {
       if (!parsed.success) {
         throw new Error(parsed.error.issues[0]?.message ?? 'Invalid payment details');
       }
-      return recordPaymentApi(parsed.data);
+      const res = await recordPaymentApi(parsed.data);
+      return { res, sourceInvoice: paymentInvoice };
     },
-    onSuccess: () => {
+    onSuccess: ({ res, sourceInvoice }) => {
+      if (res?.receipt && res?.invoice) {
+        const remainingBalance = Math.max(
+          0,
+          Math.round((res.invoice.totalAmount - res.invoice.paidAmount) * 100) / 100,
+        );
+        setLastPaymentReceipt({
+          studentId: sourceInvoice.studentId,
+          studentName: sourceInvoice.student.fullName,
+          studentMobile: sourceInvoice.student.mobile,
+          invoiceId: sourceInvoice.id,
+          invoiceNumber: sourceInvoice.invoiceNumber,
+          paymentId: res.payment.id,
+          receiptId: res.receipt.id,
+          receiptNumber: res.receipt.receiptNumber,
+          amountPaid: res.payment.amount,
+          paymentDate: res.payment.paidAt,
+          paymentMode: res.payment.method,
+          remainingBalance,
+        });
+      }
       setPaymentInvoice(null);
       setPayAmount('');
       setPayRef('');
@@ -289,10 +364,8 @@ export function BillingWhatsappPage() {
   });
 
   const saveWhatsappTemplateMutation = useMutation({
-    mutationFn: (payload: {
-      whatsappCustomMessage: string;
-      pendingMetaTemplateName?: string | null;
-    }) => updateWhatsappTemplateApi(payload),
+    mutationFn: (payload: Partial<UpdateOwnerWhatsappTemplateInput>) =>
+      updateWhatsappTemplateApi(payload as UpdateOwnerWhatsappTemplateInput),
     onSuccess: () => {
       setFeedbackError(null);
       setFeedbackSuccess('WhatsApp message template saved.');
@@ -334,6 +407,27 @@ export function BillingWhatsappPage() {
       invalidateBilling();
     },
     onError: (err) => setFeedbackError(getErrorMsg(err, 'Failed to send reminder')),
+  });
+
+  const sendReceiptMutation = useMutation({
+    mutationFn: (params: { paymentId: string }) =>
+      sendWhatsappReceiptApi({ paymentId: params.paymentId }),
+    onSuccess: (res) => {
+      setFeedbackError(null);
+      if (res.log.status === 'FAILED') {
+        setFeedbackError(
+          `Payment receipt WhatsApp failed: ${res.log.errorMessage ?? 'Delivery failed'}`,
+        );
+      } else {
+        setFeedbackSuccess(
+          res.deduplicated
+            ? 'Payment receipt already sent via WhatsApp (duplicate blocked).'
+            : 'Payment receipt sent via WhatsApp Cloud API.',
+        );
+      }
+      invalidateBilling();
+    },
+    onError: (err) => setFeedbackError(getErrorMsg(err, 'Failed to send WhatsApp receipt')),
   });
 
   async function downloadPdf(path: string, filename: string) {
@@ -404,6 +498,106 @@ export function BillingWhatsappPage() {
         <div className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700">
           {feedbackSuccess}
         </div>
+      )}
+
+      {lastPaymentReceipt && (
+        <Card className="border-blue-200 bg-gradient-to-r from-blue-50/80 via-white to-orange-50/70">
+          <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3.5 text-xs">
+            <div className="space-y-0.5">
+              <p className="font-semibold text-blue-950">
+                Receipt Issued: <span className="font-mono">{lastPaymentReceipt.receiptNumber}</span>{' '}
+                — {lastPaymentReceipt.studentName}
+              </p>
+              <p className="text-slate-700">
+                Paid: <strong>{formatMoney(currency, lastPaymentReceipt.amountPaid)}</strong> (
+                {lastPaymentReceipt.paymentMode}) • Date:{' '}
+                {formatDateBadge(lastPaymentReceipt.paymentDate)} • Remaining Balance:{' '}
+                <strong>{formatMoney(currency, lastPaymentReceipt.remainingBalance)}</strong>
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  void downloadPdf(
+                    `/owner/receipts/${lastPaymentReceipt.receiptId}/pdf`,
+                    `${lastPaymentReceipt.receiptNumber}.pdf`,
+                  )
+                }
+              >
+                <FileText className="mr-1.5 h-3.5 w-3.5" />
+                Download Receipt PDF
+              </Button>
+              {waReceiptEnabled && !isReadOnly && (
+                waMode === 'MANUAL' ? (
+                  <a
+                    href={buildManualWhatsappReceiptUrl({
+                      studentName: lastPaymentReceipt.studentName,
+                      studentMobile: lastPaymentReceipt.studentMobile,
+                      libraryName: libraryDisplayName,
+                      receiptNumber: lastPaymentReceipt.receiptNumber,
+                      amountPaid: lastPaymentReceipt.amountPaid,
+                      paymentDate: lastPaymentReceipt.paymentDate,
+                      paymentMode: lastPaymentReceipt.paymentMode,
+                      remainingBalance: lastPaymentReceipt.remainingBalance,
+                      libraryContact: libraryContactPhone,
+                      customTemplate: waReceiptMessage,
+                      currency,
+                    })}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() =>
+                      trackManualWhatsappOpen({
+                        studentId: lastPaymentReceipt.studentId,
+                        invoiceId: lastPaymentReceipt.invoiceId,
+                        paymentId: lastPaymentReceipt.paymentId,
+                        messageCategory: 'PAYMENT_RECEIPT',
+                      })
+                    }
+                  >
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="gap-1.5 bg-emerald-600 text-white hover:bg-emerald-700"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      Send Receipt on WhatsApp
+                      <ExternalLink className="h-3 w-3 opacity-80" />
+                    </Button>
+                  </a>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={!waReceiptAutoReady || sendReceiptMutation.isPending}
+                    title={
+                      waReceiptAutoReady
+                        ? 'Send approved payment receipt via WhatsApp Cloud API'
+                        : 'Automatic Payment Receipt requires Super Admin approval'
+                    }
+                    onClick={() =>
+                      sendReceiptMutation.mutate({ paymentId: lastPaymentReceipt.paymentId })
+                    }
+                  >
+                    <MessageCircle className="mr-1.5 h-3.5 w-3.5" />
+                    Send Receipt on WhatsApp
+                  </Button>
+                )
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                aria-label="Dismiss payment receipt prompt"
+                onClick={() => setLastPaymentReceipt(null)}
+              >
+                <X className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
       )}
 
       {activeTab === 'invoices' && (
@@ -554,6 +748,13 @@ export function BillingWhatsappPage() {
                             })}
                             target="_blank"
                             rel="noopener noreferrer"
+                            onClick={() =>
+                              trackManualWhatsappOpen({
+                                studentId: inv.studentId,
+                                invoiceId: inv.id,
+                                messageCategory: 'FEE_REMINDER',
+                              })
+                            }
                           >
                             <Button
                               type="button"
@@ -635,18 +836,68 @@ export function BillingWhatsappPage() {
                               {formatMoney(currency, p.amount)} ({p.method} • {formatDateBadge(p.paidAt)})
                             </span>
                             {p.receipt && (
-                              <button
-                                type="button"
-                                className="text-primary hover:underline"
-                                onClick={() =>
-                                  void downloadPdf(
-                                    `/owner/receipts/${p.receipt!.id}/pdf`,
-                                    `${p.receipt!.receiptNumber}.pdf`,
+                              <>
+                                <button
+                                  type="button"
+                                  className="text-primary hover:underline"
+                                  onClick={() =>
+                                    void downloadPdf(
+                                      `/owner/receipts/${p.receipt!.id}/pdf`,
+                                      `${p.receipt!.receiptNumber}.pdf`,
+                                    )
+                                  }
+                                >
+                                  Receipt PDF
+                                </button>
+                                {waReceiptEnabled && !isReadOnly && (
+                                  waMode === 'MANUAL' ? (
+                                    <a
+                                      href={buildManualWhatsappReceiptUrl({
+                                        studentName: inv.student.fullName,
+                                        studentMobile: inv.student.mobile,
+                                        libraryName: libraryDisplayName,
+                                        receiptNumber: p.receipt.receiptNumber,
+                                        amountPaid: p.amount,
+                                        paymentDate: p.paidAt,
+                                        paymentMode: p.method,
+                                        remainingBalance: inv.balanceDue,
+                                        libraryContact: libraryContactPhone,
+                                        customTemplate: waReceiptMessage,
+                                        currency,
+                                      })}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={() =>
+                                        trackManualWhatsappOpen({
+                                          studentId: inv.studentId,
+                                          invoiceId: inv.id,
+                                          paymentId: p.id,
+                                          messageCategory: 'PAYMENT_RECEIPT',
+                                        })
+                                      }
+                                      className="inline-flex items-center gap-1 font-medium text-emerald-700 hover:underline"
+                                    >
+                                      <MessageCircle className="h-3 w-3" />
+                                      Send Receipt on WhatsApp
+                                    </a>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled={!waReceiptAutoReady || sendReceiptMutation.isPending}
+                                      title={
+                                        waReceiptAutoReady
+                                          ? 'Send payment receipt via WhatsApp Cloud API'
+                                          : 'Automatic Payment Receipt requires Super Admin approval'
+                                      }
+                                      className="inline-flex items-center gap-1 font-medium text-emerald-700 hover:underline disabled:opacity-50"
+                                      onClick={() => sendReceiptMutation.mutate({ paymentId: p.id })}
+                                    >
+                                      <MessageCircle className="h-3 w-3" />
+                                      Send Receipt on WhatsApp
+                                    </button>
                                   )
-                                }
-                              >
-                                Receipt PDF
-                              </button>
+                                )}
+                              </>
                             )}
                           </div>
                         ))}

@@ -9,7 +9,9 @@ import {
   type ListExpensesQuery,
   type ListInvoicesQuery,
   type RecordPaymentInput,
+  type SendWhatsappReceiptInput,
   type SendWhatsappReminderInput,
+  type SendWhatsappWelcomeInput,
   type UpdateExpenseInput,
   type UpdateOwnerManualWhatsappInput,
   type UpdateOwnerWhatsappTemplateInput,
@@ -121,6 +123,16 @@ function formatWhatsappConfig(setting: {
   whatsappPendingMetaTemplateName?: string | null;
   whatsappMetaTemplateStatus?: string | null;
   whatsappSchedule?: unknown;
+  whatsappWelcomeEnabled?: boolean | null;
+  whatsappWelcomeMessage?: string | null;
+  whatsappWelcomeAutoEnabled?: boolean | null;
+  whatsappWelcomeTemplateName?: string | null;
+  whatsappWelcomeTemplateApproved?: boolean | null;
+  whatsappReceiptEnabled?: boolean | null;
+  whatsappReceiptMessage?: string | null;
+  whatsappReceiptAutoEnabled?: boolean | null;
+  whatsappReceiptTemplateName?: string | null;
+  whatsappReceiptTemplateApproved?: boolean | null;
   timezone?: string | null;
 } | null) {
   return {
@@ -138,6 +150,16 @@ function formatWhatsappConfig(setting: {
       | 'PENDING_APPROVAL'
       | 'REJECTED',
     whatsappSchedule: resolveWhatsappSchedule(setting?.whatsappSchedule),
+    whatsappWelcomeEnabled: setting?.whatsappWelcomeEnabled ?? true,
+    whatsappWelcomeMessage: setting?.whatsappWelcomeMessage ?? '',
+    whatsappWelcomeAutoEnabled: setting?.whatsappWelcomeAutoEnabled ?? false,
+    whatsappWelcomeTemplateName: setting?.whatsappWelcomeTemplateName ?? 'admission_welcome',
+    whatsappWelcomeTemplateApproved: setting?.whatsappWelcomeTemplateApproved ?? false,
+    whatsappReceiptEnabled: setting?.whatsappReceiptEnabled ?? true,
+    whatsappReceiptMessage: setting?.whatsappReceiptMessage ?? '',
+    whatsappReceiptAutoEnabled: setting?.whatsappReceiptAutoEnabled ?? false,
+    whatsappReceiptTemplateName: setting?.whatsappReceiptTemplateName ?? 'payment_receipt',
+    whatsappReceiptTemplateApproved: setting?.whatsappReceiptTemplateApproved ?? false,
     timezone: setting?.timezone?.trim() || 'Asia/Kolkata',
   };
 }
@@ -222,6 +244,14 @@ export class BillingService {
               whatsappCustomMessage: true,
               whatsappEnabled: true,
               whatsappPhoneId: true,
+              whatsappWelcomeEnabled: true,
+              whatsappWelcomeMessage: true,
+              whatsappWelcomeAutoEnabled: true,
+              whatsappWelcomeTemplateApproved: true,
+              whatsappReceiptEnabled: true,
+              whatsappReceiptMessage: true,
+              whatsappReceiptAutoEnabled: true,
+              whatsappReceiptTemplateApproved: true,
             },
           }),
           loadActiveSeatNumbersByStudent(tx, tenantId),
@@ -316,6 +346,16 @@ export class BillingService {
             whatsappReminderMode: resolveWhatsappMode(setting),
             whatsappManualNumber: setting?.whatsappManualNumber ?? '',
             whatsappCustomMessage: setting?.whatsappCustomMessage ?? '',
+            whatsappReceiptEnabled: (setting as any)?.whatsappReceiptEnabled ?? true,
+            whatsappReceiptMessage: (setting as any)?.whatsappReceiptMessage ?? '',
+            whatsappReceiptAutoReady: Boolean(
+              resolveWhatsappMode(setting) === 'AUTOMATIC' &&
+                setting?.whatsappEnabled &&
+                setting?.whatsappPhoneId &&
+                (setting as any)?.whatsappReceiptAutoEnabled === true &&
+                (setting as any)?.whatsappReceiptTemplateApproved === true &&
+                (setting as any)?.whatsappReceiptEnabled !== false,
+            ),
           },
           summary: {
             totalBilled,
@@ -487,7 +527,7 @@ export class BillingService {
     input: RecordPaymentInput,
     actor: BillingActor,
   ) {
-    return withTenantContext(
+    const txRes = await withTenantContext(
       tenantId,
       async (tx) => {
         const invoice = await tx.invoice.findFirst({
@@ -520,7 +560,7 @@ export class BillingService {
           throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Invalid payment date');
         }
 
-        return recordInvoicePaymentTx(tx, {
+        const paymentOutcome = await recordInvoicePaymentTx(tx, {
           tenantId,
           invoice,
           amount: input.amount,
@@ -530,9 +570,51 @@ export class BillingService {
           paidAt,
           actor,
         });
+
+        const setting = typeof tx.librarySetting?.findFirst === 'function'
+          ? await tx.librarySetting.findFirst({ where: { tenantId } })
+          : null;
+        const student = typeof tx.student?.findFirst === 'function'
+          ? await tx.student.findFirst({
+              where: { id: invoice.studentId, tenantId },
+              select: { id: true, whatsappOptIn: true },
+            })
+          : null;
+
+        return {
+          paymentOutcome,
+          shouldAutoSendReceipt: Boolean(
+            this.whatsappService &&
+              resolveWhatsappMode(setting) === 'AUTOMATIC' &&
+              setting?.whatsappEnabled &&
+              setting?.whatsappPhoneId &&
+              (setting as any)?.whatsappReceiptEnabled !== false &&
+              (setting as any)?.whatsappReceiptAutoEnabled === true &&
+              (setting as any)?.whatsappReceiptTemplateApproved === true &&
+              (setting as any)?.whatsappReceiptTemplateName?.trim() &&
+              student?.whatsappOptIn !== false,
+          ),
+        };
       },
       { client: this.prisma },
     );
+
+    if (txRes.shouldAutoSendReceipt) {
+      try {
+        await this.sendReceiptMessage(
+          tenantId,
+          {
+            paymentId: txRes.paymentOutcome.payment.id,
+            idempotencyKey: `receipt-auto:${tenantId}:${txRes.paymentOutcome.payment.id}`,
+          },
+          actor,
+        );
+      } catch {
+        // Payment is already committed; automatic receipt dispatch failure must not fail payment recording.
+      }
+    }
+
+    return txRes.paymentOutcome;
   }
 
   async generateInvoicePdf(tenantId: string, invoiceId: string, readOnly: boolean) {
@@ -894,6 +976,16 @@ export class BillingService {
               whatsappPendingMetaTemplateName: true,
               whatsappMetaTemplateStatus: true,
               whatsappSchedule: true,
+              whatsappWelcomeEnabled: true,
+              whatsappWelcomeMessage: true,
+              whatsappWelcomeAutoEnabled: true,
+              whatsappWelcomeTemplateName: true,
+              whatsappWelcomeTemplateApproved: true,
+              whatsappReceiptEnabled: true,
+              whatsappReceiptMessage: true,
+              whatsappReceiptAutoEnabled: true,
+              whatsappReceiptTemplateName: true,
+              whatsappReceiptTemplateApproved: true,
               timezone: true,
               libraryDisplayName: true,
               currency: true,
@@ -955,16 +1047,32 @@ export class BillingService {
           throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Library settings not found');
         }
         const mode = resolveWhatsappMode(current);
+        const category = input.category ?? 'FEE_REMINDER';
+        const rawText =
+          input.templateText !== undefined
+            ? input.templateText
+            : (input.whatsappCustomMessage ?? '');
+        const nextMessage = rawText.trim() || null;
         const pendingName = input.pendingMetaTemplateName?.trim() || null;
-        const nextCustomMessage = input.whatsappCustomMessage.trim() || null;
 
-        // Preserve existing approved Meta template name & approval flag until Super Admin activates a replacement
-        const updateData: Record<string, unknown> = {
-          whatsappCustomMessage: nextCustomMessage,
-        };
-        if (mode === 'AUTOMATIC' && pendingName) {
-          updateData.whatsappPendingMetaTemplateName = pendingName;
-          updateData.whatsappMetaTemplateStatus = 'PENDING_APPROVAL';
+        const updateData: Record<string, unknown> = {};
+        if (category === 'ADMISSION_WELCOME') {
+          updateData.whatsappWelcomeMessage = nextMessage;
+          if (input.enabled !== undefined) {
+            updateData.whatsappWelcomeEnabled = input.enabled;
+          }
+        } else if (category === 'PAYMENT_RECEIPT') {
+          updateData.whatsappReceiptMessage = nextMessage;
+          if (input.enabled !== undefined) {
+            updateData.whatsappReceiptEnabled = input.enabled;
+          }
+        } else {
+          // Preserve existing approved Meta template name & approval flag until Super Admin activates a replacement
+          updateData.whatsappCustomMessage = nextMessage;
+          if (mode === 'AUTOMATIC' && pendingName) {
+            updateData.whatsappPendingMetaTemplateName = pendingName;
+            updateData.whatsappMetaTemplateStatus = 'PENDING_APPROVAL';
+          }
         }
 
         const setting = await tx.librarySetting.update({
@@ -982,8 +1090,10 @@ export class BillingService {
             entityId: setting.id,
             ipAddress: actor.ipAddress?.slice(0, 64),
             metadata: {
+              category,
               mode,
-              hasCustomMessage: Boolean(nextCustomMessage),
+              enabled: input.enabled,
+              hasCustomMessage: Boolean(nextMessage),
               pendingMetaTemplateName: pendingName,
             },
           },
@@ -1216,6 +1326,413 @@ export class BillingService {
             entityId: dispatch.log.id,
             ipAddress: actor.ipAddress?.slice(0, 64),
             metadata: { status: dispatch.log.status, deduplicated: dispatch.deduplicated },
+          },
+        });
+      },
+      { client: this.prisma },
+    );
+
+    return dispatch;
+  }
+
+  async sendWelcomeMessage(
+    tenantId: string,
+    input: SendWhatsappWelcomeInput,
+    actor: BillingActor,
+  ) {
+    if (!this.whatsappService) {
+      throw new AppError(500, ERROR_CODES.INTERNAL_ERROR, 'WhatsApp service unavailable');
+    }
+
+    const prep = await withTenantContext(
+      tenantId,
+      async (tx) => {
+        const [setting, student, admission] = await Promise.all([
+          tx.librarySetting.findFirst({ where: { tenantId } }),
+          tx.student.findFirst({ where: { id: input.studentId, tenantId } }),
+          input.admissionId
+            ? tx.admission.findFirst({
+                where: { id: input.admissionId, tenantId, studentId: input.studentId },
+              })
+            : tx.admission.findFirst({
+                where: { tenantId, studentId: input.studentId, status: 'ACTIVE' },
+                orderBy: { createdAt: 'desc' },
+              }),
+        ]);
+
+        if (!student) {
+          throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Student not found');
+        }
+        if (!admission) {
+          throw new AppError(
+            404,
+            ERROR_CODES.NOT_FOUND,
+            'Completed admission record not found for student.',
+          );
+        }
+        const mode = resolveWhatsappMode(setting);
+        if (mode !== 'AUTOMATIC') {
+          throw new AppError(
+            400,
+            ERROR_CODES.VALIDATION_ERROR,
+            'Automated welcome messages are disabled in Manual Mode. Use Send Welcome WhatsApp manually.',
+          );
+        }
+        if (!setting?.whatsappEnabled || !setting.whatsappPhoneId) {
+          throw new AppError(
+            400,
+            ERROR_CODES.VALIDATION_ERROR,
+            'Automatic WhatsApp Cloud API is not configured by Super Admin for this library.',
+          );
+        }
+        if ((setting as any).whatsappWelcomeEnabled === false) {
+          throw new AppError(
+            400,
+            ERROR_CODES.VALIDATION_ERROR,
+            'Welcome WhatsApp messages are disabled in template settings.',
+          );
+        }
+        const welcomeTemplateName = (setting as any).whatsappWelcomeTemplateName?.trim();
+        if (
+          (setting as any).whatsappWelcomeAutoEnabled !== true ||
+          (setting as any).whatsappWelcomeTemplateApproved !== true ||
+          !welcomeTemplateName
+        ) {
+          throw new AppError(
+            400,
+            ERROR_CODES.VALIDATION_ERROR,
+            'Super Admin must enable and approve the automatic Admission Welcome Meta template before automatic sending.',
+          );
+        }
+        if (student.whatsappOptIn === false) {
+          throw new AppError(
+            400,
+            ERROR_CODES.VALIDATION_ERROR,
+            'Student has opted out of automated WhatsApp messages.',
+          );
+        }
+
+        const booking =
+          typeof tx.booking?.findFirst === 'function'
+            ? await tx.booking.findFirst({
+                where: { tenantId, admissionId: admission.id },
+                include: {
+                  seat: { select: { seatNumber: true, label: true } },
+                  shift: { select: { name: true } },
+                },
+              })
+            : null;
+
+        const seatLabel = booking?.seat?.seatNumber
+          ? `Seat #${booking.seat.seatNumber}`
+          : booking?.seat?.label || 'To be assigned';
+        const shiftLabel = booking?.shift?.name || 'Standard Shift';
+        const startText = formatDateOnly(admission.startDate);
+        const endText = admission.endDate ? formatDateOnly(admission.endDate) : 'Ongoing';
+        const idempotencyKey =
+          input.idempotencyKey ?? `welcome:${tenantId}:${admission.id}`;
+
+        return {
+          admissionId: admission.id,
+          phoneNumberId: setting.whatsappPhoneId,
+          recipient: student.mobile,
+          studentName: student.fullName,
+          libraryName: setting.libraryDisplayName,
+          seatLabel,
+          shiftLabel,
+          startText,
+          endText,
+          templateName: welcomeTemplateName,
+          idempotencyKey,
+        };
+      },
+      { readOnly: true, client: this.prisma },
+    );
+
+    const dispatch = await this.whatsappService.sendReminderWithIdempotency({
+      tenantId,
+      studentId: input.studentId,
+      admissionId: prep.admissionId,
+      eventType: 'ADMISSION_WELCOME',
+      recipient: prep.recipient,
+      phoneNumberId: prep.phoneNumberId,
+      templateName: prep.templateName,
+      idempotencyKey: prep.idempotencyKey,
+      bodyVariables: [
+        prep.studentName,
+        prep.libraryName,
+        prep.seatLabel,
+        prep.shiftLabel,
+        prep.startText,
+        prep.endText,
+      ],
+    });
+
+    await withTenantContext(
+      tenantId,
+      async (tx) => {
+        if (typeof tx.notification?.create === 'function') {
+          const dedupeKey = `notif:wa-welcome:${tenantId}:${prep.admissionId}`;
+          const existingNotif =
+            typeof tx.notification.findFirst === 'function'
+              ? await tx.notification.findFirst({ where: { dedupeKey } })
+              : null;
+          if (!existingNotif) {
+            await tx.notification.create({
+              data: {
+                tenantId,
+                studentId: input.studentId,
+                admissionId: prep.admissionId,
+                category: 'WHATSAPP',
+                eventType:
+                  dispatch.log.status === 'FAILED'
+                    ? 'WHATSAPP_WELCOME_FAILED'
+                    : 'WHATSAPP_WELCOME_SENT',
+                dedupeKey,
+                title:
+                  dispatch.log.status === 'FAILED'
+                    ? `Welcome WhatsApp Failed — ${prep.studentName}`
+                    : `Welcome WhatsApp Sent — ${prep.studentName}`,
+                body:
+                  dispatch.log.status === 'FAILED'
+                    ? `Admission welcome message failed: ${dispatch.log.errorMessage ?? 'Delivery failed'}.`
+                    : `Admission welcome message accepted by WhatsApp Cloud API (${prep.seatLabel} • ${prep.shiftLabel}).`,
+                actionPath: '/owner/students',
+                whatsappStatus: dispatch.log.status,
+                metadata: {
+                  studentName: prep.studentName,
+                  messageCategory: 'ADMISSION_WELCOME',
+                } as Prisma.InputJsonValue,
+              },
+            });
+          } else if (typeof tx.notification.updateMany === 'function') {
+            await tx.notification.updateMany({
+              where: { id: existingNotif.id, tenantId },
+              data: { whatsappStatus: dispatch.log.status },
+            });
+          }
+        }
+
+        await tx.auditLog.create({
+          data: {
+            tenantId,
+            actorId: actor.userId,
+            actorRole: actor.role,
+            action: 'WHATSAPP_WELCOME_DISPATCHED',
+            entityType: 'WhatsappLog',
+            entityId: dispatch.log.id,
+            ipAddress: actor.ipAddress?.slice(0, 64),
+            metadata: {
+              admissionId: prep.admissionId,
+              status: dispatch.log.status,
+              deduplicated: dispatch.deduplicated,
+            },
+          },
+        });
+      },
+      { client: this.prisma },
+    );
+
+    return dispatch;
+  }
+
+  async sendReceiptMessage(
+    tenantId: string,
+    input: SendWhatsappReceiptInput,
+    actor: BillingActor,
+  ) {
+    if (!this.whatsappService) {
+      throw new AppError(500, ERROR_CODES.INTERNAL_ERROR, 'WhatsApp service unavailable');
+    }
+
+    const prep = await withTenantContext(
+      tenantId,
+      async (tx) => {
+        const [setting, payment] = await Promise.all([
+          tx.librarySetting.findFirst({ where: { tenantId } }),
+          tx.payment.findFirst({
+            where: { id: input.paymentId, tenantId },
+            include: {
+              student: true,
+              receipt: true,
+              invoice: true,
+            },
+          }),
+        ]);
+
+        if (!payment) {
+          throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Payment record not found');
+        }
+        if (payment.status !== 'SUCCESS') {
+          throw new AppError(
+            400,
+            ERROR_CODES.VALIDATION_ERROR,
+            'Cannot send WhatsApp receipt for an unrecorded or failed payment.',
+          );
+        }
+        if (!payment.invoice || payment.invoice.status === 'VOID') {
+          throw new AppError(
+            400,
+            ERROR_CODES.VALIDATION_ERROR,
+            'Cannot send receipt for a void invoice.',
+          );
+        }
+        const mode = resolveWhatsappMode(setting);
+        if (mode !== 'AUTOMATIC') {
+          throw new AppError(
+            400,
+            ERROR_CODES.VALIDATION_ERROR,
+            'Automated receipt messages are disabled in Manual Mode. Use Send Receipt on WhatsApp manually.',
+          );
+        }
+        if (!setting?.whatsappEnabled || !setting.whatsappPhoneId) {
+          throw new AppError(
+            400,
+            ERROR_CODES.VALIDATION_ERROR,
+            'Automatic WhatsApp Cloud API is not configured by Super Admin for this library.',
+          );
+        }
+        if ((setting as any).whatsappReceiptEnabled === false) {
+          throw new AppError(
+            400,
+            ERROR_CODES.VALIDATION_ERROR,
+            'Payment Receipt WhatsApp messages are disabled in template settings.',
+          );
+        }
+        const receiptTemplateName = (setting as any).whatsappReceiptTemplateName?.trim();
+        if (
+          (setting as any).whatsappReceiptAutoEnabled !== true ||
+          (setting as any).whatsappReceiptTemplateApproved !== true ||
+          !receiptTemplateName
+        ) {
+          throw new AppError(
+            400,
+            ERROR_CODES.VALIDATION_ERROR,
+            'Super Admin must enable and approve the automatic Payment Receipt Meta template before automatic sending.',
+          );
+        }
+        if (payment.student?.whatsappOptIn === false) {
+          throw new AppError(
+            400,
+            ERROR_CODES.VALIDATION_ERROR,
+            'Student has opted out of automated WhatsApp messages.',
+          );
+        }
+
+        const totalAmount = Number(payment.invoice.totalAmount);
+        const paidAmount = Number(payment.invoice.paidAmount);
+        const remainingBalance = Math.max(0, Math.round((totalAmount - paidAmount) * 100) / 100);
+        const receiptNumber = payment.receipt?.receiptNumber ?? payment.invoice.invoiceNumber;
+        const paidDateText = formatDateOnly(payment.paidAt);
+        const paidAmountNum = Number(payment.amount);
+        const idempotencyKey =
+          input.idempotencyKey ?? `receipt:${tenantId}:${payment.id}`;
+
+        return {
+          paymentId: payment.id,
+          invoiceId: payment.invoiceId,
+          studentId: payment.studentId,
+          phoneNumberId: setting.whatsappPhoneId,
+          recipient: payment.student.mobile,
+          studentName: payment.student.fullName,
+          libraryName: setting.libraryDisplayName,
+          currency: setting.currency ?? 'INR',
+          receiptNumber,
+          amountPaidNum: paidAmountNum,
+          amountPaidText: paidAmountNum.toFixed(2),
+          paymentDateText: paidDateText,
+          paymentMode: payment.method,
+          remainingBalanceText: remainingBalance.toFixed(2),
+          templateName: receiptTemplateName,
+          idempotencyKey,
+        };
+      },
+      { readOnly: true, client: this.prisma },
+    );
+
+    const dispatch = await this.whatsappService.sendReminderWithIdempotency({
+      tenantId,
+      studentId: prep.studentId,
+      invoiceId: prep.invoiceId,
+      paymentId: prep.paymentId,
+      eventType: 'PAYMENT_RECEIPT',
+      recipient: prep.recipient,
+      phoneNumberId: prep.phoneNumberId,
+      templateName: prep.templateName,
+      idempotencyKey: prep.idempotencyKey,
+      bodyVariables: [
+        prep.studentName,
+        prep.receiptNumber,
+        `${prep.currency} ${prep.amountPaidText}`,
+        prep.paymentDateText,
+        prep.paymentMode,
+        `${prep.currency} ${prep.remainingBalanceText}`,
+        prep.libraryName,
+      ],
+    });
+
+    await withTenantContext(
+      tenantId,
+      async (tx) => {
+        if (typeof tx.notification?.create === 'function') {
+          const dedupeKey = `notif:wa-receipt:${tenantId}:${prep.paymentId}`;
+          const existingNotif =
+            typeof tx.notification.findFirst === 'function'
+              ? await tx.notification.findFirst({ where: { dedupeKey } })
+              : null;
+          if (!existingNotif) {
+            await tx.notification.create({
+              data: {
+                tenantId,
+                studentId: prep.studentId,
+                invoiceId: prep.invoiceId,
+                category: 'WHATSAPP',
+                eventType:
+                  dispatch.log.status === 'FAILED'
+                    ? 'WHATSAPP_RECEIPT_FAILED'
+                    : 'WHATSAPP_RECEIPT_SENT',
+                dedupeKey,
+                title:
+                  dispatch.log.status === 'FAILED'
+                    ? `Payment Receipt WhatsApp Failed — ${prep.studentName}`
+                    : `Payment Receipt WhatsApp Sent — ${prep.studentName}`,
+                body:
+                  dispatch.log.status === 'FAILED'
+                    ? `Receipt ${prep.receiptNumber} failed: ${dispatch.log.errorMessage ?? 'Delivery failed'}.`
+                    : `Receipt ${prep.receiptNumber} (${prep.currency} ${prep.amountPaidText}) accepted by WhatsApp Cloud API.`,
+                actionPath: '/owner/billing',
+                whatsappStatus: dispatch.log.status,
+                metadata: {
+                  studentName: prep.studentName,
+                  receiptNumber: prep.receiptNumber,
+                  feeAmount: prep.amountPaidNum,
+                  messageCategory: 'PAYMENT_RECEIPT',
+                } as Prisma.InputJsonValue,
+              },
+            });
+          } else if (typeof tx.notification.updateMany === 'function') {
+            await tx.notification.updateMany({
+              where: { id: existingNotif.id, tenantId },
+              data: { whatsappStatus: dispatch.log.status },
+            });
+          }
+        }
+
+        await tx.auditLog.create({
+          data: {
+            tenantId,
+            actorId: actor.userId,
+            actorRole: actor.role,
+            action: 'WHATSAPP_RECEIPT_DISPATCHED',
+            entityType: 'WhatsappLog',
+            entityId: dispatch.log.id,
+            ipAddress: actor.ipAddress?.slice(0, 64),
+            metadata: {
+              paymentId: prep.paymentId,
+              receiptNumber: prep.receiptNumber,
+              status: dispatch.log.status,
+              deduplicated: dispatch.deduplicated,
+            },
           },
         });
       },

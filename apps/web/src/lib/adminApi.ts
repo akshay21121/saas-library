@@ -64,6 +64,14 @@ export interface LibraryListItemDto {
     whatsappPendingMetaTemplateName?: string;
     whatsappMetaTemplateStatus?: WhatsappMetaTemplateStatus;
     whatsappSchedule: WhatsappReminderSchedule;
+    whatsappWelcomeEnabled?: boolean;
+    whatsappWelcomeAutoEnabled?: boolean;
+    whatsappWelcomeTemplateName?: string;
+    whatsappWelcomeTemplateApproved?: boolean;
+    whatsappReceiptEnabled?: boolean;
+    whatsappReceiptAutoEnabled?: boolean;
+    whatsappReceiptTemplateName?: string;
+    whatsappReceiptTemplateApproved?: boolean;
   };
 }
 

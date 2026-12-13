@@ -341,12 +341,20 @@ export class NotificationCenterService {
 
         for (const w of whatsappLogs as any[]) {
           const status = w.channelStatus ?? w.status;
+          const ev = String(w.eventType ?? 'WHATSAPP_REMINDER');
+          const title =
+            ev.includes('WELCOME')
+              ? 'WhatsApp Welcome Message'
+              : ev.includes('RECEIPT')
+                ? 'WhatsApp Payment Receipt'
+                : `WhatsApp: ${w.templateName}`;
+          const actionPath = ev.includes('WELCOME') ? '/owner/students' : '/owner/billing';
           items.push({
             id: `wa:${w.id}`,
             source: 'WHATSAPP',
             category: 'WHATSAPP',
-            eventType: w.eventType ?? 'WHATSAPP_REMINDER',
-            title: `WhatsApp: ${w.templateName}`,
+            eventType: ev,
+            title,
             subjectName:
               (w.studentId && studentMap.get(w.studentId)?.fullName) ||
               w.recipient ||
@@ -360,7 +368,7 @@ export class NotificationCenterService {
             failureReason: w.errorMessage ?? null,
             isRead: null,
             notificationId: w.notificationId ?? null,
-            actionPath: '/owner/billing',
+            actionPath,
             createdAt: new Date(w.createdAt).toISOString(),
             updatedAt: new Date(w.updatedAt ?? w.readAt ?? w.deliveredAt ?? w.sentAt ?? w.createdAt).toISOString(),
           });
@@ -473,20 +481,40 @@ export class NotificationCenterService {
           throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Student not found');
         }
 
+        const msgCategory = input.messageCategory ?? 'FEE_REMINDER';
+        const logEventType =
+          msgCategory === 'ADMISSION_WELCOME'
+            ? 'MANUAL_WELCOME_OPENED'
+            : msgCategory === 'PAYMENT_RECEIPT'
+              ? 'MANUAL_RECEIPT_OPENED'
+              : 'MANUAL_WHATSAPP_OPENED';
+        const templateName =
+          msgCategory === 'ADMISSION_WELCOME'
+            ? setting?.whatsappWelcomeMessage?.trim()
+              ? 'owner_custom_welcome'
+              : 'manual_welcome_default'
+            : msgCategory === 'PAYMENT_RECEIPT'
+              ? setting?.whatsappReceiptMessage?.trim()
+                ? 'owner_custom_receipt'
+                : 'manual_receipt_default'
+              : setting?.whatsappCustomMessage?.trim()
+                ? 'owner_custom_manual'
+                : 'manual_whatsapp_default';
+
+        const entityRef = input.paymentId ?? input.invoiceId ?? input.admissionId ?? 'general';
         // Manual click does NOT mark as SENT/DELIVERED; records QUEUED + MANUALLY_OPENED honestly.
-        const idempotencyKey = `manual-open:${tenantId}:${input.studentId}:${input.invoiceId ?? input.admissionId ?? 'general'}:${Date.now()}`;
+        const idempotencyKey = `manual-open:${tenantId}:${msgCategory}:${input.studentId}:${entityRef}:${Date.now()}`;
         const log = await tx.whatsappLog.create({
           data: {
             tenantId,
             studentId: student.id,
             invoiceId: input.invoiceId ?? null,
             admissionId: input.admissionId ?? null,
+            paymentId: input.paymentId ?? null,
             notificationId: input.notificationId ?? null,
-            eventType: 'MANUAL_WHATSAPP_OPENED',
+            eventType: logEventType,
             recipient: student.mobile,
-            templateName: setting?.whatsappCustomMessage?.trim()
-              ? 'owner_custom_manual'
-              : 'manual_whatsapp_default',
+            templateName,
             idempotencyKey,
             status: 'QUEUED',
             channelStatus: 'MANUALLY_OPENED',
@@ -504,7 +532,7 @@ export class NotificationCenterService {
               },
               data: { whatsappStatus: 'MANUALLY_OPENED' },
             });
-          } else {
+          } else if (msgCategory === 'FEE_REMINDER') {
             await tx.notification.updateMany({
               where: {
                 tenantId,
@@ -513,6 +541,49 @@ export class NotificationCenterService {
                 whatsappStatus: { notIn: ['SENT', 'DELIVERED', 'READ'] },
               },
               data: { whatsappStatus: 'MANUALLY_OPENED' },
+            });
+          }
+        }
+
+        if (
+          (msgCategory === 'ADMISSION_WELCOME' || msgCategory === 'PAYMENT_RECEIPT') &&
+          typeof tx.notification?.create === 'function'
+        ) {
+          const notifDedupe = `wa-manual:${msgCategory}:${tenantId}:${student.id}:${entityRef}`;
+          const existingNotif =
+            typeof tx.notification.findFirst === 'function'
+              ? await tx.notification.findFirst({ where: { dedupeKey: notifDedupe } })
+              : null;
+
+          if (!existingNotif) {
+            await tx.notification.create({
+              data: {
+                tenantId,
+                studentId: student.id,
+                invoiceId: input.invoiceId ?? null,
+                admissionId: input.admissionId ?? null,
+                category: 'WHATSAPP',
+                eventType:
+                  msgCategory === 'ADMISSION_WELCOME'
+                    ? 'WHATSAPP_WELCOME_OPENED'
+                    : 'WHATSAPP_RECEIPT_OPENED',
+                dedupeKey: notifDedupe,
+                title:
+                  msgCategory === 'ADMISSION_WELCOME'
+                    ? `Welcome WhatsApp Opened — ${student.fullName}`
+                    : `Payment Receipt WhatsApp Opened — ${student.fullName}`,
+                body:
+                  msgCategory === 'ADMISSION_WELCOME'
+                    ? `Admission welcome WhatsApp message prepared and opened manually for ${student.fullName} (${student.mobile}).`
+                    : `Payment receipt WhatsApp message prepared and opened manually for ${student.fullName} (${student.mobile}).`,
+                actionPath: msgCategory === 'ADMISSION_WELCOME' ? '/owner/students' : '/owner/billing',
+                whatsappStatus: 'MANUALLY_OPENED',
+                metadata: {
+                  studentName: student.fullName,
+                  messageCategory: msgCategory,
+                  paymentId: input.paymentId ?? null,
+                } as Prisma.InputJsonValue,
+              },
             });
           }
         }
@@ -528,7 +599,10 @@ export class NotificationCenterService {
             ipAddress: actor.ipAddress?.slice(0, 64),
             metadata: {
               studentId: student.id,
+              messageCategory: msgCategory,
               invoiceId: input.invoiceId ?? null,
+              admissionId: input.admissionId ?? null,
+              paymentId: input.paymentId ?? null,
               channelStatus: 'MANUALLY_OPENED',
             },
           },

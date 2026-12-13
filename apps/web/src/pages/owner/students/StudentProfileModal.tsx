@@ -1,14 +1,36 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Camera, FileText, GraduationCap, History, IndianRupee, RefreshCw, Upload, X } from 'lucide-react';
+import {
+  Camera,
+  ExternalLink,
+  FileText,
+  GraduationCap,
+  History,
+  IndianRupee,
+  MessageCircle,
+  RefreshCw,
+  Upload,
+  X,
+} from 'lucide-react';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ApiClientError } from '@/lib/api';
 import {
+  fetchWhatsappOverviewApi,
+  markManualWhatsappOpenedApi,
+  sendWhatsappReceiptApi,
+  sendWhatsappWelcomeApi,
+} from '@/lib/billingApi';
+import {
   fetchStudentProfileApi,
   updateAdmissionApi,
   uploadStudentPhotoApi,
 } from '@/lib/studentsAttendanceApi';
+import {
+  buildManualWhatsappReceiptUrl,
+  buildManualWhatsappWelcomeUrl,
+} from '@/lib/whatsappReminder';
+import { useAuthStore } from '@/store/authStore';
 
 interface Props {
   studentId: string;
@@ -26,11 +48,81 @@ export function StudentProfileModal({
   onOpenRenew,
 }: Props) {
   const queryClient = useQueryClient();
+  const { user } = useAuthStore();
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [waStatusMsg, setWaStatusMsg] = useState<string | null>(null);
 
   const profileQuery = useQuery({
     queryKey: ['student-profile', studentId],
     queryFn: () => fetchStudentProfileApi(studentId),
+  });
+
+  const whatsappQuery = useQuery({
+    queryKey: ['owner-whatsapp'],
+    queryFn: fetchWhatsappOverviewApi,
+  });
+
+  const waConfig = whatsappQuery.data?.config;
+  const waMode = waConfig?.whatsappReminderMode ?? 'MANUAL';
+  const waLibraryName = whatsappQuery.data?.libraryName || user?.tenantName || 'Study Library';
+  const waCurrency = whatsappQuery.data?.currency || 'INR';
+  const waContact = waConfig?.whatsappManualNumber || waConfig?.contactNumber || '';
+  const waWelcomeEnabled = waConfig?.whatsappWelcomeEnabled ?? true;
+  const waWelcomeMessage = waConfig?.whatsappWelcomeMessage ?? '';
+  const waWelcomeAutoReady = Boolean(
+    waMode === 'AUTOMATIC' &&
+      waConfig?.whatsappEnabled &&
+      waConfig?.whatsappPhoneId &&
+      waConfig?.whatsappWelcomeAutoEnabled &&
+      waConfig?.whatsappWelcomeTemplateApproved &&
+      waWelcomeEnabled,
+  );
+  const waReceiptEnabled = waConfig?.whatsappReceiptEnabled ?? true;
+  const waReceiptMessage = waConfig?.whatsappReceiptMessage ?? '';
+  const waReceiptAutoReady = Boolean(
+    waMode === 'AUTOMATIC' &&
+      waConfig?.whatsappEnabled &&
+      waConfig?.whatsappPhoneId &&
+      waConfig?.whatsappReceiptAutoEnabled &&
+      waConfig?.whatsappReceiptTemplateApproved &&
+      waReceiptEnabled,
+  );
+
+  const sendWelcomeMutation = useMutation({
+    mutationFn: (admissionId: string) =>
+      sendWhatsappWelcomeApi({ studentId, admissionId }),
+    onSuccess: (res) => {
+      setUploadError(null);
+      setWaStatusMsg(
+        res.log.status === 'FAILED'
+          ? `Welcome WhatsApp failed: ${res.log.errorMessage ?? 'Delivery failed'}`
+          : res.deduplicated
+            ? 'Welcome WhatsApp already dispatched for this admission.'
+            : 'Welcome WhatsApp sent via Cloud API.',
+      );
+      void queryClient.invalidateQueries({ queryKey: ['owner-whatsapp'] });
+    },
+    onError: (err) => {
+      setUploadError(err instanceof ApiClientError ? err.message : 'Failed to send Welcome WhatsApp');
+    },
+  });
+
+  const sendReceiptMutation = useMutation({
+    mutationFn: (paymentId: string) => sendWhatsappReceiptApi({ paymentId }),
+    onSuccess: (res) => {
+      setUploadError(null);
+      setWaStatusMsg(
+        res.log.status === 'FAILED'
+          ? `Payment receipt failed: ${res.log.errorMessage ?? 'Delivery failed'}`
+          : res.deduplicated
+            ? 'Payment receipt already sent via WhatsApp.'
+            : 'Payment receipt sent via Cloud API.',
+      );
+      void queryClient.invalidateQueries({ queryKey: ['owner-whatsapp'] });
+    },
+    onError: (err) => {
+      setUploadError(err instanceof ApiClientError ? err.message : 'Failed to send receipt WhatsApp');
+    },
   });
 
   const photoMutation = useMutation({
@@ -87,6 +179,11 @@ export function StudentProfileModal({
           </div>
         ) : (
           <div className="space-y-6">
+            {waStatusMsg && (
+              <div className="rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+                {waStatusMsg}
+              </div>
+            )}
             <div className="flex flex-wrap items-start justify-between gap-4 rounded-lg border p-4">
               <div className="flex items-start gap-4">
                 <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-muted">
@@ -209,54 +306,125 @@ export function StudentProfileModal({
                 <p className="text-xs text-muted-foreground">No admissions recorded yet.</p>
               ) : (
                 <div className="space-y-2">
-                  {profile.admissions.map((adm) => (
-                    <div
-                      key={adm.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3 text-xs"
-                    >
-                      <div>
-                        <span className="font-mono font-semibold">{adm.admissionNo}</span>{' '}
-                        <Badge variant="outline">{adm.status}</Badge>
-                        <p className="mt-1 text-muted-foreground">
-                          Plan: {adm.feeStructure?.name || 'Custom'} • Start:{' '}
-                          {adm.startDate.slice(0, 10)}
-                          {adm.endDate ? ` • End: ${adm.endDate.slice(0, 10)}` : ''}
-                        </p>
-                      </div>
-                      {adm.status === 'ACTIVE' && (
-                        <div className="flex gap-1">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={isReadOnly || admissionMutation.isPending}
-                            onClick={() =>
-                              admissionMutation.mutate({
-                                admissionId: adm.id,
-                                status: 'COMPLETED',
-                              })
-                            }
-                          >
-                            Complete
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={isReadOnly || admissionMutation.isPending}
-                            onClick={() =>
-                              admissionMutation.mutate({
-                                admissionId: adm.id,
-                                status: 'CANCELLED',
-                              })
-                            }
-                          >
-                            Cancel
-                          </Button>
+                  {profile.admissions.map((adm) => {
+                    const matchedBooking =
+                      profile.bookings.find((b) => b.admissionId === adm.id) ??
+                      profile.bookings.find((b) => b.status === 'BOOKED' || b.status === 'RESERVED') ??
+                      null;
+                    const admSeatLabel = matchedBooking?.seat?.seatNumber
+                      ? `Seat #${matchedBooking.seat.seatNumber}`
+                      : 'To be assigned';
+                    const admShiftLabel = matchedBooking?.shift?.name || 'Standard Shift';
+
+                    return (
+                      <div
+                        key={adm.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3 text-xs"
+                      >
+                        <div>
+                          <span className="font-mono font-semibold">{adm.admissionNo}</span>{' '}
+                          <Badge variant="outline">{adm.status}</Badge>
+                          <p className="mt-1 text-muted-foreground">
+                            Plan: {adm.feeStructure?.name || 'Custom'} • Start:{' '}
+                            {adm.startDate.slice(0, 10)}
+                            {adm.endDate ? ` • End: ${adm.endDate.slice(0, 10)}` : ''}
+                          </p>
                         </div>
-                      )}
-                    </div>
-                  ))}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {waWelcomeEnabled && !isReadOnly && (
+                            waMode === 'MANUAL' ? (
+                              <a
+                                href={buildManualWhatsappWelcomeUrl({
+                                  studentName: profile.student.fullName,
+                                  studentMobile: profile.student.mobile,
+                                  libraryName: waLibraryName,
+                                  seatNumber: admSeatLabel,
+                                  shiftName: admShiftLabel,
+                                  startDate: adm.startDate,
+                                  endDate: adm.endDate,
+                                  libraryContact: waContact,
+                                  customTemplate: waWelcomeMessage,
+                                  currency: waCurrency,
+                                })}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={() => {
+                                  void markManualWhatsappOpenedApi({
+                                    studentId: profile.student.id,
+                                    admissionId: adm.id,
+                                    messageCategory: 'ADMISSION_WELCOME',
+                                  }).catch(() => undefined);
+                                }}
+                              >
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="gap-1 border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                                >
+                                  <MessageCircle className="h-3.5 w-3.5" />
+                                  Send Welcome WhatsApp
+                                  <ExternalLink className="h-3 w-3 opacity-75" />
+                                </Button>
+                              </a>
+                            ) : (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={
+                                  !waWelcomeAutoReady ||
+                                  profile.student.whatsappOptIn === false ||
+                                  sendWelcomeMutation.isPending
+                                }
+                                title={
+                                  waWelcomeAutoReady
+                                    ? 'Send approved Admission Welcome via WhatsApp Cloud API'
+                                    : 'Automatic Welcome message requires Super Admin approval'
+                                }
+                                onClick={() => sendWelcomeMutation.mutate(adm.id)}
+                              >
+                                <MessageCircle className="mr-1 h-3.5 w-3.5" />
+                                Send Welcome WhatsApp
+                              </Button>
+                            )
+                          )}
+                          {adm.status === 'ACTIVE' && (
+                            <>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={isReadOnly || admissionMutation.isPending}
+                                onClick={() =>
+                                  admissionMutation.mutate({
+                                    admissionId: adm.id,
+                                    status: 'COMPLETED',
+                                  })
+                                }
+                              >
+                                Complete
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={isReadOnly || admissionMutation.isPending}
+                                onClick={() =>
+                                  admissionMutation.mutate({
+                                    admissionId: adm.id,
+                                    status: 'CANCELLED',
+                                  })
+                                }
+                              >
+                                Cancel
+                              </Button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -313,6 +481,75 @@ export function StudentProfileModal({
                               ? `Period: ${inv.billingPeriodStart} to ${inv.billingPeriodEnd ?? '—'}`
                               : ''}
                           </p>
+                        )}
+                      </div>
+                    ))}
+                    {profile.payments.slice(0, 8).map((p) => (
+                      <div
+                        key={p.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded border bg-slate-50/70 p-2"
+                      >
+                        <div>
+                          <span className="font-mono font-semibold">
+                            {p.receipt?.receiptNumber ?? 'Payment'}
+                          </span>{' '}
+                          • {waCurrency} {p.amount} ({p.method})
+                          <p className="text-[11px] text-muted-foreground">
+                            Date: {p.paidAt.slice(0, 10)} • Remaining: {waCurrency}{' '}
+                            {(p.remainingBalance ?? 0).toLocaleString('en-IN')}
+                          </p>
+                        </div>
+                        {p.receipt && waReceiptEnabled && !isReadOnly && (
+                          waMode === 'MANUAL' ? (
+                            <a
+                              href={buildManualWhatsappReceiptUrl({
+                                studentName: profile.student.fullName,
+                                studentMobile: profile.student.mobile,
+                                libraryName: waLibraryName,
+                                receiptNumber: p.receipt.receiptNumber,
+                                amountPaid: p.amount,
+                                paymentDate: p.paidAt,
+                                paymentMode: p.method,
+                                remainingBalance: p.remainingBalance ?? 0,
+                                libraryContact: waContact,
+                                customTemplate: waReceiptMessage,
+                                currency: waCurrency,
+                              })}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={() => {
+                                void markManualWhatsappOpenedApi({
+                                  studentId: profile.student.id,
+                                  invoiceId: p.invoiceId ?? undefined,
+                                  paymentId: p.id,
+                                  messageCategory: 'PAYMENT_RECEIPT',
+                                }).catch(() => undefined);
+                              }}
+                              className="inline-flex items-center gap-1 font-medium text-emerald-700 hover:underline"
+                            >
+                              <MessageCircle className="h-3 w-3" />
+                              Send Receipt on WhatsApp
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={
+                                !waReceiptAutoReady ||
+                                profile.student.whatsappOptIn === false ||
+                                sendReceiptMutation.isPending
+                              }
+                              title={
+                                waReceiptAutoReady
+                                  ? 'Send approved Payment Receipt via WhatsApp Cloud API'
+                                  : 'Automatic Payment Receipt requires Super Admin approval'
+                              }
+                              className="inline-flex items-center gap-1 font-medium text-emerald-700 hover:underline disabled:opacity-50"
+                              onClick={() => sendReceiptMutation.mutate(p.id)}
+                            >
+                              <MessageCircle className="h-3 w-3" />
+                              Send Receipt on WhatsApp
+                            </button>
+                          )
                         )}
                       </div>
                     ))}

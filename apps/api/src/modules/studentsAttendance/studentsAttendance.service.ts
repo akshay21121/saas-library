@@ -22,6 +22,8 @@ import {
   generatePeriodInvoiceTx,
   recordInvoicePaymentTx,
 } from '../billing/invoicePeriodHelper.js';
+import { BillingService } from '../billing/billing.service.js';
+import type { WhatsappService } from '../whatsapp/whatsapp.service.js';
 
 export interface StudentsAttendanceActor {
   userId: string;
@@ -84,7 +86,8 @@ export class StudentsAttendanceService {
   constructor(
     private readonly fileStorage: TenantFileStorage,
     private readonly prisma: PrismaClient = getPrismaClient(),
-  ) {}
+    private readonly whatsappService?: WhatsappService,
+  ) { }
 
   async listStudents(tenantId: string, query: ListStudentsQuery, readOnly: boolean) {
     return withTenantContext(
@@ -127,9 +130,9 @@ export class StudentsAttendanceService {
             }),
             typeof tx.librarySetting?.findFirst === 'function'
               ? tx.librarySetting.findFirst({
-                  where: { tenantId },
-                  select: { timezone: true },
-                })
+                where: { tenantId },
+                select: { timezone: true },
+              })
               : Promise.resolve(null),
           ]);
 
@@ -190,25 +193,25 @@ export class StudentsAttendanceService {
               })),
               activeAdmission: activeAdmission
                 ? {
-                    id: activeAdmission.id,
-                    admissionNo: activeAdmission.admissionNo,
-                    status: activeAdmission.status,
-                    startDate: activeAdmission.startDate,
-                    endDate: activeAdmission.endDate,
-                    discountAmount: Number(activeAdmission.discountAmount),
-                    feeStructureName: activeAdmission.feeStructure?.name ?? null,
-                  }
+                  id: activeAdmission.id,
+                  admissionNo: activeAdmission.admissionNo,
+                  status: activeAdmission.status,
+                  startDate: activeAdmission.startDate,
+                  endDate: activeAdmission.endDate,
+                  discountAmount: Number(activeAdmission.discountAmount),
+                  feeStructureName: activeAdmission.feeStructure?.name ?? null,
+                }
                 : null,
               scheduledAdmission: scheduledAdmission
                 ? {
-                    id: scheduledAdmission.id,
-                    admissionNo: scheduledAdmission.admissionNo,
-                    status: 'SCHEDULED' as const,
-                    startDate: scheduledAdmission.startDate,
-                    endDate: scheduledAdmission.endDate,
-                    discountAmount: Number(scheduledAdmission.discountAmount),
-                    feeStructureName: scheduledAdmission.feeStructure?.name ?? null,
-                  }
+                  id: scheduledAdmission.id,
+                  admissionNo: scheduledAdmission.admissionNo,
+                  status: 'SCHEDULED' as const,
+                  startDate: scheduledAdmission.startDate,
+                  endDate: scheduledAdmission.endDate,
+                  discountAmount: Number(scheduledAdmission.discountAmount),
+                  feeStructureName: scheduledAdmission.feeStructure?.name ?? null,
+                }
                 : null,
             };
           })
@@ -329,18 +332,31 @@ export class StudentsAttendanceService {
               orderBy: { paidAt: 'desc' },
               select: {
                 id: true,
+                invoiceId: true,
                 amount: true,
                 method: true,
                 status: true,
                 paidAt: true,
                 referenceNo: true,
+                receipt: {
+                  select: { id: true, receiptNumber: true, issuedAt: true },
+                },
+                invoice: {
+                  select: {
+                    id: true,
+                    invoiceNumber: true,
+                    totalAmount: true,
+                    paidAmount: true,
+                    status: true,
+                  },
+                },
               },
             }),
             typeof (tx as any).membershipRenewal?.findMany === 'function'
               ? (tx as any).membershipRenewal.findMany({
-                  where: { tenantId, studentId },
-                  orderBy: { createdAt: 'desc' },
-                })
+                where: { tenantId, studentId },
+                orderBy: { createdAt: 'desc' },
+              })
               : Promise.resolve([]),
           ]);
 
@@ -357,9 +373,9 @@ export class StudentsAttendanceService {
             discountAmount: Number(a.discountAmount),
             feeStructure: a.feeStructure
               ? {
-                  ...a.feeStructure,
-                  baseAmount: Number(a.feeStructure.baseAmount),
-                }
+                ...a.feeStructure,
+                baseAmount: Number(a.feeStructure.baseAmount),
+              }
               : null,
           })),
           bookings,
@@ -390,10 +406,25 @@ export class StudentsAttendanceService {
               billingPeriodEnd: admEnd,
             };
           }),
-          payments: payments.map((p) => ({
-            ...p,
-            amount: Number(p.amount),
-          })),
+          payments: payments.map((p: any) => {
+            const invTotal = p.invoice ? Number(p.invoice.totalAmount) : 0;
+            const invPaid = p.invoice ? Number(p.invoice.paidAmount) : 0;
+            const remainingBalance = p.invoice
+              ? Math.max(0, Math.round((invTotal - invPaid) * 100) / 100)
+              : 0;
+            return {
+              id: p.id,
+              invoiceId: p.invoiceId ?? p.invoice?.id ?? null,
+              invoiceNumber: p.invoice?.invoiceNumber ?? null,
+              amount: Number(p.amount),
+              method: p.method,
+              status: p.status,
+              paidAt: p.paidAt,
+              referenceNo: p.referenceNo,
+              receipt: p.receipt ?? null,
+              remainingBalance,
+            };
+          }),
           renewals: (renewals as any[]).map((r) => ({
             ...r,
             renewalFee: Number(r.renewalFee),
@@ -591,7 +622,7 @@ export class StudentsAttendanceService {
     input: CreateAdmissionInput,
     actor: StudentsAttendanceActor,
   ) {
-    return withTenantContext(
+    const outcome = await withTenantContext(
       tenantId,
       async (tx) => {
         const [student, feeStructure, existingStudentAdmissions, setting] = await Promise.all([
@@ -600,8 +631,8 @@ export class StudentsAttendanceService {
           }),
           input.feeStructureId
             ? tx.feeStructure.findFirst({
-                where: { id: input.feeStructureId, tenantId },
-              })
+              where: { id: input.feeStructureId, tenantId },
+            })
             : Promise.resolve(null),
           tx.admission.findMany({
             where: { tenantId, studentId },
@@ -610,7 +641,6 @@ export class StudentsAttendanceService {
           typeof tx.librarySetting?.findFirst === 'function'
             ? tx.librarySetting.findFirst({
                 where: { tenantId },
-                select: { timezone: true },
               })
             : Promise.resolve(null),
         ]);
@@ -659,8 +689,8 @@ export class StudentsAttendanceService {
                 }),
                 typeof tx.invoice?.findFirst === 'function'
                   ? tx.invoice.findFirst({
-                      where: { tenantId, admissionId: existingAdm.id, status: { notIn: ['VOID'] } },
-                    })
+                    where: { tenantId, admissionId: existingAdm.id, status: { notIn: ['VOID'] } },
+                  })
                   : Promise.resolve(null),
               ]);
               const exStartIso = formatDateOnly(existingAdm.startDate);
@@ -673,22 +703,22 @@ export class StudentsAttendanceService {
                   discountAmount: Number(existingAdm.discountAmount),
                   feeStructure: existingAdm.feeStructure
                     ? {
-                        ...existingAdm.feeStructure,
-                        baseAmount: Number(existingAdm.feeStructure.baseAmount),
-                      }
+                      ...existingAdm.feeStructure,
+                      baseAmount: Number(existingAdm.feeStructure.baseAmount),
+                    }
                     : null,
                 },
                 booking: existingBk,
                 invoice: existingInv
                   ? {
-                      ...existingInv,
-                      subtotal: Number(existingInv.subtotal),
-                      discountTotal: Number(existingInv.discountTotal),
-                      lateFeeTotal: Number(existingInv.lateFeeTotal),
-                      extraCharges: Number(existingInv.extraCharges),
-                      totalAmount: Number(existingInv.totalAmount),
-                      paidAmount: Number(existingInv.paidAmount),
-                    }
+                    ...existingInv,
+                    subtotal: Number(existingInv.subtotal),
+                    discountTotal: Number(existingInv.discountTotal),
+                    lateFeeTotal: Number(existingInv.lateFeeTotal),
+                    extraCharges: Number(existingInv.extraCharges),
+                    totalAmount: Number(existingInv.totalAmount),
+                    paidAmount: Number(existingInv.paidAmount),
+                  }
                   : null,
                 payment: null,
                 receipt: null,
@@ -998,34 +1028,100 @@ export class StudentsAttendanceService {
           },
         });
 
+        const s = setting as any;
+        const autoWelcomeEligible = Boolean(
+          this.whatsappService &&
+            s?.whatsappReminderMode === 'AUTOMATIC' &&
+            s?.whatsappEnabled &&
+            s?.whatsappPhoneId &&
+            s?.whatsappWelcomeEnabled !== false &&
+            s?.whatsappWelcomeAutoEnabled === true &&
+            s?.whatsappWelcomeTemplateApproved === true &&
+            s?.whatsappWelcomeTemplateName?.trim() &&
+            student.whatsappOptIn !== false,
+        );
+        const autoReceiptEligible = Boolean(
+          this.whatsappService &&
+            initialPayment &&
+            s?.whatsappReminderMode === 'AUTOMATIC' &&
+            s?.whatsappEnabled &&
+            s?.whatsappPhoneId &&
+            s?.whatsappReceiptEnabled !== false &&
+            s?.whatsappReceiptAutoEnabled === true &&
+            s?.whatsappReceiptTemplateApproved === true &&
+            s?.whatsappReceiptTemplateName?.trim() &&
+            student.whatsappOptIn !== false,
+        );
+
         const isFutureScheduled = startIso > todayIso;
         return {
-          idempotent: false,
-          isFutureScheduled,
-          admission: {
-            ...admission,
-            discountAmount: Number(admission.discountAmount),
-            feeStructure: admission.feeStructure
+          _autoWelcomeEligible: autoWelcomeEligible,
+          _autoReceiptEligible: autoReceiptEligible,
+          payload: {
+            idempotent: false,
+            isFutureScheduled,
+            admission: {
+              ...admission,
+              discountAmount: Number(admission.discountAmount),
+              feeStructure: admission.feeStructure
+                ? {
+                    ...admission.feeStructure,
+                    baseAmount: Number(admission.feeStructure.baseAmount),
+                  }
+                : null,
+            },
+            booking: booking
               ? {
-                  ...admission.feeStructure,
-                  baseAmount: Number(admission.feeStructure.baseAmount),
+                  ...booking,
+                  seat: targetSeat ? { id: targetSeat.id, seatNumber: targetSeat.seatNumber } : null,
+                  shift: targetShift ? { id: targetShift.id, name: targetShift.name } : null,
                 }
               : null,
+            invoice: generatedInvoice,
+            payment: initialPayment,
+            receipt: initialReceipt,
           },
-          booking: booking
-            ? {
-                ...booking,
-                seat: targetSeat ? { id: targetSeat.id, seatNumber: targetSeat.seatNumber } : null,
-                shift: targetShift ? { id: targetShift.id, name: targetShift.name } : null,
-              }
-            : null,
-          invoice: generatedInvoice,
-          payment: initialPayment,
-          receipt: initialReceipt,
         };
       },
       { client: this.prisma },
     );
+
+    if ('payload' in outcome) {
+      if (this.whatsappService && outcome._autoWelcomeEligible) {
+        try {
+          const billingSvc = new BillingService(this.prisma, this.whatsappService);
+          await billingSvc.sendWelcomeMessage(
+            tenantId,
+            {
+              studentId,
+              admissionId: outcome.payload.admission.id,
+              idempotencyKey: `welcome-auto:${tenantId}:${outcome.payload.admission.id}`,
+            },
+            actor,
+          );
+        } catch {
+          // Admission already succeeded; automatic welcome failure must not roll back admission.
+        }
+      }
+      if (this.whatsappService && outcome._autoReceiptEligible && outcome.payload.payment?.id) {
+        try {
+          const billingSvc = new BillingService(this.prisma, this.whatsappService);
+          await billingSvc.sendReceiptMessage(
+            tenantId,
+            {
+              paymentId: outcome.payload.payment.id,
+              idempotencyKey: `receipt-auto:${tenantId}:${outcome.payload.payment.id}`,
+            },
+            actor,
+          );
+        } catch {
+          // Best-effort only
+        }
+      }
+      return outcome.payload;
+    }
+
+    return outcome;
   }
 
   async updateAdmission(
@@ -1168,13 +1264,13 @@ export class StudentsAttendanceService {
               assignedOnShift,
               attendance: record
                 ? {
-                    id: record.id,
-                    status: record.status,
-                    shiftId: record.shiftId,
-                    checkInAt: record.checkInAt,
-                    checkOutAt: record.checkOutAt,
-                    notes: record.notes,
-                  }
+                  id: record.id,
+                  status: record.status,
+                  shiftId: record.shiftId,
+                  checkInAt: record.checkInAt,
+                  checkOutAt: record.checkOutAt,
+                  notes: record.notes,
+                }
                 : null,
             };
           });
