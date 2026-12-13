@@ -103,6 +103,29 @@ export function computeRenewalStartDate(
   };
 }
 
+export function computeAdmissionEndDate(
+  startDateIso: string,
+  durationType: FeeDurationTypeValue,
+  planDurationDays?: number | null,
+): {
+  endDate: string;
+  inclusiveDays: number;
+} {
+  let endDate: string;
+  if (durationType === 'MONTHLY') {
+    endDate = addCalendarMonthsInclusiveEnd(startDateIso, 1);
+  } else if (durationType === 'WEEKLY') {
+    endDate = addDaysIso(startDateIso, 6);
+  } else if (durationType === 'DAILY') {
+    endDate = startDateIso;
+  } else {
+    const days = Math.max(1, planDurationDays ?? 30);
+    endDate = addDaysIso(startDateIso, days - 1);
+  }
+  const inclusiveDays = Math.max(1, diffDaysIso(endDate, startDateIso) + 1);
+  return { endDate, inclusiveDays };
+}
+
 export function computeRenewalEndDate(
   newStartDateIso: string,
   durationOption: RenewalDurationValue,

@@ -21,6 +21,7 @@ import { withTenantContext } from '../../db/tenantContext.js';
 import { AppError } from '../../utils/errors.js';
 import { generateBrandedDocumentPdfBuffer } from '../../utils/pdfReceipt.js';
 import type { WhatsappService } from '../whatsapp/whatsapp.service.js';
+import { recordInvoicePaymentTx } from './invoicePeriodHelper.js';
 
 export interface BillingActor {
   userId: string;
@@ -519,83 +520,16 @@ export class BillingService {
           throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Invalid payment date');
         }
 
-        const payment = await tx.payment.create({
-          data: {
-            tenantId,
-            invoiceId: invoice.id,
-            studentId: invoice.studentId,
-            amount: input.amount,
-            method: input.method,
-            status: 'SUCCESS',
-            referenceNo: input.referenceNo?.trim() || null,
-            paidAt,
-            notes: input.notes?.trim() || null,
-          },
+        return recordInvoicePaymentTx(tx, {
+          tenantId,
+          invoice,
+          amount: input.amount,
+          method: input.method,
+          referenceNo: input.referenceNo,
+          notes: input.notes,
+          paidAt,
+          actor,
         });
-
-        const existingReceipts = await tx.receipt.findMany({
-          where: { tenantId },
-          select: { receiptNumber: true },
-        });
-        const usedRcp = new Set(existingReceipts.map((r) => r.receiptNumber));
-        const year = new Date().getUTCFullYear();
-        let seq = existingReceipts.length + 1;
-        let receiptNumber = `RCP-${year}-${String(seq).padStart(4, '0')}`;
-        while (usedRcp.has(receiptNumber)) {
-          seq += 1;
-          receiptNumber = `RCP-${year}-${String(seq).padStart(4, '0')}`;
-        }
-
-        const receipt = await tx.receipt.create({
-          data: {
-            tenantId,
-            paymentId: payment.id,
-            receiptNumber,
-            issuedAt: paidAt,
-          },
-        });
-
-        const nextPaidAmount = Math.min(
-          totalAmount,
-          Math.round((alreadyPaid + input.amount) * 100) / 100,
-        );
-        const nextStatus = nextPaidAmount >= totalAmount ? 'PAID' : 'PARTIAL';
-
-        const updatedInvoice = await tx.invoice.update({
-          where: { id: invoice.id },
-          data: {
-            paidAmount: nextPaidAmount,
-            status: nextStatus,
-          },
-        });
-
-        await tx.auditLog.create({
-          data: {
-            tenantId,
-            actorId: actor.userId,
-            actorRole: actor.role,
-            action: 'PAYMENT_RECORDED',
-            entityType: 'Payment',
-            entityId: payment.id,
-            ipAddress: actor.ipAddress?.slice(0, 64),
-            metadata: {
-              invoiceNumber: invoice.invoiceNumber,
-              receiptNumber: receipt.receiptNumber,
-              amount: input.amount,
-              method: input.method,
-            },
-          },
-        });
-
-        return {
-          payment: { ...payment, amount: Number(payment.amount) },
-          receipt,
-          invoice: {
-            ...updatedInvoice,
-            totalAmount: Number(updatedInvoice.totalAmount),
-            paidAmount: Number(updatedInvoice.paidAmount),
-          },
-        };
       },
       { client: this.prisma },
     );

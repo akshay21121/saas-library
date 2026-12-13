@@ -1,6 +1,7 @@
-import type { PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 import {
   ERROR_CODES,
+  computeAdmissionEndDate,
   doShiftsOverlap,
   type AppRole,
   type AttendanceSummaryQuery,
@@ -17,6 +18,10 @@ import { getPrismaClient } from '../../db/prisma.js';
 import { withTenantContext } from '../../db/tenantContext.js';
 import { AppError } from '../../utils/errors.js';
 import type { TenantFileStorage } from '../../utils/uploads.js';
+import {
+  generatePeriodInvoiceTx,
+  recordInvoicePaymentTx,
+} from '../billing/invoicePeriodHelper.js';
 
 export interface StudentsAttendanceActor {
   userId: string;
@@ -25,12 +30,42 @@ export interface StudentsAttendanceActor {
 }
 
 function parseUtcDateOnly(dateStr?: string): { date: Date; iso: string } {
-  const iso = dateStr ?? new Date().toISOString().slice(0, 10);
+  const iso = (dateStr ?? new Date().toISOString().slice(0, 10)).slice(0, 10);
   const date = new Date(`${iso}T00:00:00.000Z`);
   if (Number.isNaN(date.getTime())) {
     throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Invalid date value');
   }
   return { date, iso };
+}
+
+function formatLocalTodayIso(timezone?: string | null): string {
+  const tz = timezone?.trim() || 'Asia/Kolkata';
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
+function formatDateOnly(value: Date | string | null | undefined): string | null {
+  if (!value) return null;
+  const d = typeof value === 'string' ? new Date(value) : value;
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toISOString().slice(0, 10);
+}
+
+function isUniqueViolation(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'code' in err &&
+    (err as { code?: unknown }).code === 'P2002'
+  );
 }
 
 function isBookingCurrentlyActive(booking: {
@@ -55,7 +90,7 @@ export class StudentsAttendanceService {
     return withTenantContext(
       tenantId,
       async (tx) => {
-        const [students, bookings, admissions, shifts, feeStructures, seats] =
+        const [students, bookings, admissions, shifts, feeStructures, seats, setting] =
           await Promise.all([
             tx.student.findMany({
               where: { tenantId },
@@ -90,7 +125,15 @@ export class StudentsAttendanceService {
               orderBy: { seatNumber: 'asc' },
               select: { id: true, seatNumber: true, label: true },
             }),
+            typeof tx.librarySetting?.findFirst === 'function'
+              ? tx.librarySetting.findFirst({
+                  where: { tenantId },
+                  select: { timezone: true },
+                })
+              : Promise.resolve(null),
           ]);
+
+        const todayIso = formatLocalTodayIso(setting?.timezone);
 
         const bookingsByStudent = new Map<string, typeof bookings>();
         for (const booking of bookings) {
@@ -101,9 +144,28 @@ export class StudentsAttendanceService {
         }
 
         const admissionsByStudent = new Map<string, (typeof admissions)[number]>();
+        const scheduledByStudent = new Map<string, (typeof admissions)[number]>();
         for (const admission of admissions) {
-          if (admission.status === 'ACTIVE' && !admissionsByStudent.has(admission.studentId)) {
+          if (admission.status !== 'ACTIVE') continue;
+          const sIso = formatDateOnly(admission.startDate);
+          const eIso = formatDateOnly(admission.endDate);
+          const isFuture = Boolean(sIso && sIso > todayIso);
+          if (isFuture) {
+            if (!scheduledByStudent.has(admission.studentId)) {
+              scheduledByStudent.set(admission.studentId, admission);
+            }
+            continue;
+          }
+          const existing = admissionsByStudent.get(admission.studentId);
+          if (!existing) {
             admissionsByStudent.set(admission.studentId, admission);
+          } else {
+            const exEnd = formatDateOnly(existing.endDate);
+            const currCoversToday = eIso === null || eIso >= todayIso;
+            const exCoversToday = exEnd === null || exEnd >= todayIso;
+            if (currCoversToday && !exCoversToday) {
+              admissionsByStudent.set(admission.studentId, admission);
+            }
           }
         }
 
@@ -111,6 +173,7 @@ export class StudentsAttendanceService {
           .map((student) => {
             const studentBookings = bookingsByStudent.get(student.id) ?? [];
             const activeAdmission = admissionsByStudent.get(student.id) ?? null;
+            const scheduledAdmission = scheduledByStudent.get(student.id) ?? null;
 
             return {
               ...student,
@@ -134,6 +197,17 @@ export class StudentsAttendanceService {
                     endDate: activeAdmission.endDate,
                     discountAmount: Number(activeAdmission.discountAmount),
                     feeStructureName: activeAdmission.feeStructure?.name ?? null,
+                  }
+                : null,
+              scheduledAdmission: scheduledAdmission
+                ? {
+                    id: scheduledAdmission.id,
+                    admissionNo: scheduledAdmission.admissionNo,
+                    status: 'SCHEDULED' as const,
+                    startDate: scheduledAdmission.startDate,
+                    endDate: scheduledAdmission.endDate,
+                    discountAmount: Number(scheduledAdmission.discountAmount),
+                    feeStructureName: scheduledAdmission.feeStructure?.name ?? null,
                   }
                 : null,
             };
@@ -520,9 +594,27 @@ export class StudentsAttendanceService {
     return withTenantContext(
       tenantId,
       async (tx) => {
-        const student = await tx.student.findFirst({
-          where: { id: studentId, tenantId },
-        });
+        const [student, feeStructure, existingStudentAdmissions, setting] = await Promise.all([
+          tx.student.findFirst({
+            where: { id: studentId, tenantId },
+          }),
+          input.feeStructureId
+            ? tx.feeStructure.findFirst({
+                where: { id: input.feeStructureId, tenantId },
+              })
+            : Promise.resolve(null),
+          tx.admission.findMany({
+            where: { tenantId, studentId },
+            orderBy: { createdAt: 'desc' },
+          }),
+          typeof tx.librarySetting?.findFirst === 'function'
+            ? tx.librarySetting.findFirst({
+                where: { tenantId },
+                select: { timezone: true },
+              })
+            : Promise.resolve(null),
+        ]);
+
         if (!student) {
           throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Student not found');
         }
@@ -533,26 +625,151 @@ export class StudentsAttendanceService {
             'Cannot create an admission for an inactive student.',
           );
         }
+        if (input.feeStructureId && !feeStructure) {
+          throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Fee structure not found');
+        }
 
-        if (input.feeStructureId) {
-          const fee = await tx.feeStructure.findFirst({
-            where: { id: input.feeStructureId, tenantId },
-            select: { id: true },
+        // Idempotency guard for retries / double-clicks when idempotencyKey is provided
+        if (input.idempotencyKey && typeof tx.auditLog?.findMany === 'function') {
+          const recentLogs = await tx.auditLog.findMany({
+            where: { tenantId, action: 'ADMISSION_CREATED' },
+            orderBy: { createdAt: 'desc' },
+            take: 50,
           });
-          if (!fee) {
-            throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Fee structure not found');
+          const matchingLog = recentLogs.find(
+            (l: any) => l.metadata?.idempotencyKey === input.idempotencyKey,
+          );
+          if (matchingLog?.entityId) {
+            const existingAdm = await tx.admission.findFirst({
+              where: { id: matchingLog.entityId, tenantId, studentId },
+              include: {
+                feeStructure: {
+                  select: { id: true, name: true, durationType: true, baseAmount: true },
+                },
+              },
+            });
+            if (existingAdm) {
+              const [existingBk, existingInv] = await Promise.all([
+                tx.booking.findFirst({
+                  where: { tenantId, admissionId: existingAdm.id },
+                  include: {
+                    seat: { select: { id: true, seatNumber: true, label: true } },
+                    shift: { select: { id: true, name: true, shortLabel: true } },
+                  },
+                }),
+                typeof tx.invoice?.findFirst === 'function'
+                  ? tx.invoice.findFirst({
+                      where: { tenantId, admissionId: existingAdm.id, status: { notIn: ['VOID'] } },
+                    })
+                  : Promise.resolve(null),
+              ]);
+              const exStartIso = formatDateOnly(existingAdm.startDate);
+              const exTodayIso = formatLocalTodayIso(setting?.timezone);
+              return {
+                idempotent: true,
+                isFutureScheduled: Boolean(exStartIso && exStartIso > exTodayIso),
+                admission: {
+                  ...existingAdm,
+                  discountAmount: Number(existingAdm.discountAmount),
+                  feeStructure: existingAdm.feeStructure
+                    ? {
+                        ...existingAdm.feeStructure,
+                        baseAmount: Number(existingAdm.feeStructure.baseAmount),
+                      }
+                    : null,
+                },
+                booking: existingBk,
+                invoice: existingInv
+                  ? {
+                      ...existingInv,
+                      subtotal: Number(existingInv.subtotal),
+                      discountTotal: Number(existingInv.discountTotal),
+                      lateFeeTotal: Number(existingInv.lateFeeTotal),
+                      extraCharges: Number(existingInv.extraCharges),
+                      totalAmount: Number(existingInv.totalAmount),
+                      paidAmount: Number(existingInv.paidAmount),
+                    }
+                  : null,
+                payment: null,
+                receipt: null,
+              };
+            }
           }
         }
 
-        const startDate = new Date(input.startDate);
-        if (Number.isNaN(startDate.getTime())) {
-          throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Invalid start date');
-        }
-        const endDate = input.endDate ? new Date(input.endDate) : null;
-        if (endDate && Number.isNaN(endDate.getTime())) {
-          throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Invalid end date');
+        const { date: startDate, iso: startIso } = parseUtcDateOnly(input.startDate);
+        let endDate: Date | null = null;
+        let endIso: string | null = null;
+        if (input.endDate) {
+          const parsedEnd = parseUtcDateOnly(input.endDate);
+          if (parsedEnd.iso < startIso) {
+            throw new AppError(
+              400,
+              ERROR_CODES.VALIDATION_ERROR,
+              'Admission end date cannot be before start date',
+            );
+          }
+          endDate = parsedEnd.date;
+          endIso = parsedEnd.iso;
+        } else if (feeStructure) {
+          const computed = computeAdmissionEndDate(
+            startIso,
+            feeStructure.durationType as any,
+            feeStructure.durationDays,
+          );
+          endIso = computed.endDate;
+          endDate = new Date(`${endIso}T00:00:00.000Z`);
         }
 
+        // Prevent duplicate or overlapping active admissions for the same student & period
+        for (const existingAdm of existingStudentAdmissions) {
+          if (existingAdm.status !== 'ACTIVE') continue;
+          const aStart = formatDateOnly(existingAdm.startDate);
+          const aEnd = formatDateOnly(existingAdm.endDate);
+          if (!aStart) continue;
+          const startsBeforeExistingEnds = aEnd === null || startIso <= aEnd;
+          const endsAfterExistingStarts = endIso === null || aStart <= endIso;
+          if (startsBeforeExistingEnds && endsAfterExistingStarts) {
+            throw new AppError(
+              409,
+              ERROR_CODES.CONFLICT,
+              `Student already has an active admission (${existingAdm.admissionNo}: ${aStart} to ${aEnd ?? 'Ongoing'}). Use One-Click Renewal or select a non-overlapping period.`,
+            );
+          }
+        }
+
+        const subtotal = feeStructure ? Number(feeStructure.baseAmount) : 0;
+        const extraCharges = Math.max(0, input.extraCharges ?? 0);
+        const appliedDiscount = Math.min(
+          subtotal + extraCharges,
+          Math.max(0, input.discountAmount ?? 0),
+        );
+        const invoiceTotalAmount = Math.max(
+          0,
+          Math.round((subtotal + extraCharges - appliedDiscount) * 100) / 100,
+        );
+        const shouldGenerateInvoice =
+          input.generateInvoice !== false && (Boolean(feeStructure) || extraCharges > 0);
+        const initialPaymentAmount = Math.max(0, input.initialPaymentAmount ?? 0);
+
+        if (initialPaymentAmount > 0) {
+          if (!shouldGenerateInvoice || invoiceTotalAmount <= 0) {
+            throw new AppError(
+              400,
+              ERROR_CODES.VALIDATION_ERROR,
+              'Cannot record an initial payment without a positive billable invoice amount.',
+            );
+          }
+          if (initialPaymentAmount > invoiceTotalAmount + 0.001) {
+            throw new AppError(
+              400,
+              ERROR_CODES.VALIDATION_ERROR,
+              `Initial payment (${initialPaymentAmount}) exceeds invoice amount (${invoiceTotalAmount.toFixed(2)}).`,
+            );
+          }
+        }
+
+        const todayIso = formatLocalTodayIso(setting?.timezone);
         const assignSeat = Boolean(input.seatId && input.shiftId);
         if ((input.seatId && !input.shiftId) || (!input.seatId && input.shiftId)) {
           throw new AppError(
@@ -561,6 +778,15 @@ export class StudentsAttendanceService {
             'Select both seat and shift to assign a seat during admission',
           );
         }
+
+        let targetSeat: { id: string; status: string; seatNumber: number } | null = null;
+        let targetShift: {
+          id: string;
+          name: string;
+          startTime: string;
+          endTime: string;
+          workingDays: number[];
+        } | null = null;
 
         if (assignSeat && input.seatId && input.shiftId) {
           const [seat, shift, conflictingBookings, tenantShifts] = await Promise.all([
@@ -577,7 +803,14 @@ export class StudentsAttendanceService {
                 seatId: input.seatId,
                 status: { in: ['BOOKED', 'RESERVED'] },
               },
-              select: { id: true, shiftId: true, status: true, reservedUntil: true },
+              select: {
+                id: true,
+                shiftId: true,
+                status: true,
+                reservedUntil: true,
+                startDate: true,
+                endDate: true,
+              },
             }),
             tx.shift.findMany({
               where: { tenantId },
@@ -597,9 +830,14 @@ export class StudentsAttendanceService {
           if (!shift) {
             throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Selected active shift not found');
           }
+          targetSeat = seat;
+          targetShift = shift;
+
           const shiftById = new Map(tenantShifts.map((s) => [s.id, s]));
           const activeConflict = conflictingBookings.find((b) => {
             if (!isBookingCurrentlyActive(b)) return false;
+            const bEndIso = formatDateOnly(b.endDate);
+            if (bEndIso && bEndIso < startIso) return false;
             if (b.shiftId === shift.id) return true;
             const bs = shiftById.get(b.shiftId);
             return bs ? doShiftsOverlap(shift, bs) : false;
@@ -630,12 +868,12 @@ export class StudentsAttendanceService {
           data: {
             tenantId,
             studentId,
-            feeStructureId: input.feeStructureId ?? null,
+            feeStructureId: feeStructure?.id ?? null,
             admissionNo,
             status: 'ACTIVE',
             startDate,
             endDate,
-            discountAmount: input.discountAmount,
+            discountAmount: appliedDiscount,
             notes: input.notes?.trim() || null,
           },
           include: {
@@ -645,19 +883,96 @@ export class StudentsAttendanceService {
           },
         });
 
-        let booking = null;
+        let booking: any = null;
         if (assignSeat && input.seatId && input.shiftId) {
-          booking = await tx.booking.create({
+          try {
+            booking = await tx.booking.create({
+              data: {
+                tenantId,
+                seatId: input.seatId,
+                shiftId: input.shiftId,
+                studentId,
+                admissionId: admission.id,
+                status: 'BOOKED',
+                startDate,
+                endDate,
+                notes: input.notes?.trim() || null,
+              },
+            });
+          } catch (err) {
+            if (isUniqueViolation(err)) {
+              throw new AppError(
+                409,
+                ERROR_CODES.CONFLICT,
+                `Seat #${targetSeat?.seatNumber ?? ''} is already booked for ${targetShift?.name ?? 'this shift'}.`,
+              );
+            }
+            throw err;
+          }
+        }
+
+        let generatedInvoice: any = null;
+        let initialPayment: any = null;
+        let initialReceipt: any = null;
+
+        if (shouldGenerateInvoice) {
+          const periodEndForInvoice = endIso ?? startIso;
+          const dueDateIso = input.invoiceDueDate ?? startIso;
+          const { invoice } = await generatePeriodInvoiceTx(tx, {
+            tenantId,
+            studentId,
+            admissionId: admission.id,
+            periodStartIso: startIso,
+            periodEndIso: periodEndForInvoice,
+            dueDateIso,
+            subtotal,
+            discountTotal: appliedDiscount,
+            extraCharges,
+            totalAmount: invoiceTotalAmount,
+            planLabel: feeStructure?.name ?? 'Library Admission',
+            itemPrefix: 'Student Admission',
+            notes: input.notes,
+          });
+          generatedInvoice = invoice;
+
+          if (initialPaymentAmount > 0) {
+            const payResult = await recordInvoicePaymentTx(tx, {
+              tenantId,
+              invoice: generatedInvoice,
+              amount: initialPaymentAmount,
+              method: input.initialPaymentMethod ?? 'CASH',
+              referenceNo: input.initialPaymentReferenceNo,
+              notes: input.notes,
+              actor,
+            });
+            initialPayment = payResult.payment;
+            initialReceipt = payResult.receipt;
+            generatedInvoice = payResult.invoice;
+          }
+        }
+
+        if (typeof tx.notification?.create === 'function') {
+          const seatTxt = targetSeat ? ` • Seat #${targetSeat.seatNumber}` : '';
+          const shiftTxt = targetShift ? ` (${targetShift.name})` : '';
+          await tx.notification.create({
             data: {
               tenantId,
-              seatId: input.seatId,
-              shiftId: input.shiftId,
               studentId,
               admissionId: admission.id,
-              status: 'BOOKED',
-              startDate,
-              endDate,
-              notes: input.notes?.trim() || null,
+              invoiceId: generatedInvoice?.id ?? null,
+              category: 'MEMBERSHIP',
+              eventType: 'STUDENT_ADMISSION_CREATED',
+              dedupeKey: `notif:admission:${tenantId}:${admission.id}`,
+              title: `New Admission: ${student.fullName}`,
+              body: `Period: ${startIso}${endIso ? ` to ${endIso}` : ''}${seatTxt}${shiftTxt}.${generatedInvoice ? ` Invoice ${generatedInvoice.invoiceNumber} (${generatedInvoice.status}) generated.` : ''}`,
+              actionPath: '/owner/students',
+              metadata: {
+                studentName: student.fullName,
+                admissionStartDate: startIso,
+                membershipExpiryDate: endIso,
+                invoiceNumber: generatedInvoice?.invoiceNumber ?? null,
+                feeAmount: generatedInvoice?.totalAmount ?? 0,
+              } as Prisma.InputJsonValue,
             },
           });
         }
@@ -675,11 +990,18 @@ export class StudentsAttendanceService {
               studentId,
               admissionNo: admission.admissionNo,
               bookingId: booking?.id ?? null,
+              invoiceId: generatedInvoice?.id ?? null,
+              invoiceNumber: generatedInvoice?.invoiceNumber ?? null,
+              totalAmount: generatedInvoice?.totalAmount ?? 0,
+              idempotencyKey: input.idempotencyKey ?? null,
             },
           },
         });
 
+        const isFutureScheduled = startIso > todayIso;
         return {
+          idempotent: false,
+          isFutureScheduled,
           admission: {
             ...admission,
             discountAmount: Number(admission.discountAmount),
@@ -690,7 +1012,16 @@ export class StudentsAttendanceService {
                 }
               : null,
           },
-          booking,
+          booking: booking
+            ? {
+                ...booking,
+                seat: targetSeat ? { id: targetSeat.id, seatNumber: targetSeat.seatNumber } : null,
+                shift: targetShift ? { id: targetShift.id, name: targetShift.name } : null,
+              }
+            : null,
+          invoice: generatedInvoice,
+          payment: initialPayment,
+          receipt: initialReceipt,
         };
       },
       { client: this.prisma },

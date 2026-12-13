@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PAYMENT_METHODS } from '../constants.js';
 
 export const ADMISSION_STATUSES = ['ACTIVE', 'COMPLETED', 'CANCELLED', 'SUSPENDED'] as const;
 export type AdmissionStatusValue = (typeof ADMISSION_STATUSES)[number];
@@ -56,6 +57,13 @@ export const createAdmissionSchema = z.object({
   startDate: z.string().min(1, 'Start date is required'),
   endDate: z.string().optional(),
   discountAmount: z.coerce.number().min(0).max(10000000).default(0),
+  extraCharges: z.coerce.number().min(0).max(10000000).default(0),
+  generateInvoice: z.boolean().default(true),
+  invoiceDueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD date format').optional(),
+  initialPaymentAmount: z.coerce.number().min(0).max(10000000).default(0),
+  initialPaymentMethod: z.enum(PAYMENT_METHODS).default('CASH'),
+  initialPaymentReferenceNo: z.string().trim().max(120).optional(),
+  idempotencyKey: z.string().trim().min(4).max(120).optional(),
   notes: z.string().trim().max(1000).optional(),
   seatId: z.string().uuid().optional(),
   shiftId: z.string().uuid().optional(),

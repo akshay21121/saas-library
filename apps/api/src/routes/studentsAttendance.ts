@@ -150,7 +150,7 @@ export function createStudentsAttendanceRouter(
         ipAddress: req.ip,
       },
     );
-    res.status(201).json(result);
+    res.status((result as { idempotent?: boolean }).idempotent ? 200 : 201).json(result);
   });
 
   router.patch('/admissions/:admissionId', async (req, res) => {

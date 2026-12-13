@@ -448,14 +448,19 @@ export function StudentsAttendancePage() {
                             {student.mobile}
                             {student.examPreparing ? ` • ${student.examPreparing}` : ''}
                           </p>
-                          {student.activeAdmission && (
+                          {student.activeAdmission ? (
                             <p className="text-xs text-emerald-700">
                               {student.activeAdmission.admissionNo}
                               {student.activeAdmission.feeStructureName
                                 ? ` • ${student.activeAdmission.feeStructureName}`
                                 : ''}
                             </p>
-                          )}
+                          ) : student.scheduledAdmission ? (
+                            <p className="text-xs text-blue-700">
+                              Scheduled ({student.scheduledAdmission.startDate.slice(0, 10)}):{' '}
+                              {student.scheduledAdmission.admissionNo}
+                            </p>
+                          ) : null}
                         </div>
                       </div>
 
@@ -1051,6 +1056,10 @@ export function StudentsAttendancePage() {
           seats={seats}
           shifts={shifts}
           onClose={() => setAdmissionStudent(null)}
+          onViewStudent={(id) => {
+            setAdmissionStudent(null);
+            setProfileStudentId(id);
+          }}
           onSuccess={(msg) => {
             setFeedbackError(null);
             setFeedbackSuccess(msg);

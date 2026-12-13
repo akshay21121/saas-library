@@ -16,6 +16,7 @@ import {
 import { getPrismaClient } from '../../db/prisma.js';
 import { withTenantContext } from '../../db/tenantContext.js';
 import { AppError } from '../../utils/errors.js';
+import { generatePeriodInvoiceTx } from '../billing/invoicePeriodHelper.js';
 import { getZonedDateTimeParts } from '../whatsapp/whatsappScheduler.service.js';
 
 export interface RenewalActor {
@@ -1261,67 +1262,22 @@ export class RenewalService {
         // Optional Invoice generation (never auto-marks >0 balance as paid, never duplicates period invoice)
         let generatedInvoice: any = null;
         if (input.generateInvoice) {
-          const periodTag = `(${newStartDateIso} to ${newEndDateIso})`;
-          const existingStudentInvoices = await tx.invoice.findMany({
-            where: { tenantId, studentId, status: { notIn: ['VOID'] } },
-            select: { id: true, admissionId: true, notes: true },
+          const { invoice } = await generatePeriodInvoiceTx(tx, {
+            tenantId,
+            studentId,
+            admissionId: newAdmission.id,
+            periodStartIso: newStartDateIso,
+            periodEndIso: newEndDateIso,
+            dueDateIso: input.invoiceDueDate ?? newStartDateIso,
+            subtotal: renewalFee,
+            discountTotal: discountAmount,
+            extraCharges,
+            totalAmount,
+            planLabel: resolvedFeeStructure?.name ?? 'Library Membership',
+            itemPrefix: 'Membership Renewal',
+            notes: input.notes,
           });
-          const duplicatePeriodInv = existingStudentInvoices.find(
-            (i) => i.admissionId === newAdmission.id || (i.notes && i.notes.includes(periodTag)),
-          );
-          if (duplicatePeriodInv) {
-            throw new AppError(
-              409,
-              ERROR_CODES.CONFLICT,
-              `An invoice already exists for renewal period ${newStartDateIso} to ${newEndDateIso}.`,
-            );
-          }
-
-          const allInvoices = await tx.invoice.findMany({
-            where: { tenantId },
-            select: { invoiceNumber: true },
-          });
-          const usedInv = new Set(allInvoices.map((i) => i.invoiceNumber));
-          let invSeq = allInvoices.length + 1;
-          let invoiceNumber = `INV-${year}-${String(invSeq).padStart(4, '0')}`;
-          while (usedInv.has(invoiceNumber)) {
-            invSeq += 1;
-            invoiceNumber = `INV-${year}-${String(invSeq).padStart(4, '0')}`;
-          }
-
-          const dueDateIso = input.invoiceDueDate ?? newStartDateIso;
-          const dueDate = new Date(`${dueDateIso}T00:00:00.000Z`);
-
-          generatedInvoice = await tx.invoice.create({
-            data: {
-              tenantId,
-              studentId,
-              admissionId: newAdmission.id,
-              invoiceNumber,
-              dueDate,
-              subtotal: renewalFee,
-              discountTotal: discountAmount,
-              lateFeeTotal: 0,
-              extraCharges,
-              totalAmount,
-              paidAmount: 0,
-              status: totalAmount === 0 ? 'PAID' : 'UNPAID',
-              notes: input.notes?.trim() || `Membership Renewal (${newStartDateIso} to ${newEndDateIso})`,
-            },
-          });
-
-          const planLabel = resolvedFeeStructure?.name ?? 'Library Membership';
-          const itemDesc = `Membership Renewal — ${planLabel} (${newStartDateIso} to ${newEndDateIso})`;
-          await tx.invoiceItem.create({
-            data: {
-              tenantId,
-              invoiceId: generatedInvoice.id,
-              description: itemDesc,
-              quantity: 1,
-              unitPrice: renewalFee,
-              totalPrice: renewalFee,
-            },
-          });
+          generatedInvoice = invoice;
         }
 
         // Persist immutable renewal history record

@@ -28,7 +28,7 @@ export interface StudentActiveBookingDto {
 export interface StudentActiveAdmissionDto {
   id: string;
   admissionNo: string;
-  status: AdmissionStatusValue;
+  status: AdmissionStatusValue | 'SCHEDULED';
   startDate: string;
   endDate: string | null;
   discountAmount: number;
@@ -53,6 +53,7 @@ export interface StudentListItemDto {
   joinedAt: string;
   activeBookings: StudentActiveBookingDto[];
   activeAdmission: StudentActiveAdmissionDto | null;
+  scheduledAdmission?: StudentActiveAdmissionDto | null;
 }
 
 export interface ListStudentsResponseDto {
@@ -414,11 +415,60 @@ export async function uploadStudentPhotoApi(
   });
 }
 
+export interface CreateAdmissionResponseDto {
+  idempotent?: boolean;
+  isFutureScheduled?: boolean;
+  admission: {
+    id: string;
+    admissionNo: string;
+    status: string;
+    startDate: string;
+    endDate: string | null;
+    discountAmount: number;
+    feeStructure: {
+      id: string;
+      name: string;
+      durationType: string;
+      baseAmount: number;
+    } | null;
+  };
+  booking: {
+    id: string;
+    seatId: string;
+    shiftId: string;
+    seat?: { id: string; seatNumber: number } | null;
+    shift?: { id: string; name: string } | null;
+  } | null;
+  invoice: {
+    id: string;
+    invoiceNumber: string;
+    dueDate: string;
+    subtotal: number;
+    discountTotal: number;
+    extraCharges: number;
+    totalAmount: number;
+    paidAmount: number;
+    status: string;
+  } | null;
+  payment: {
+    id: string;
+    amount: number;
+    method: string;
+    referenceNo: string | null;
+    paidAt: string;
+  } | null;
+  receipt: {
+    id: string;
+    receiptNumber: string;
+    issuedAt: string;
+  } | null;
+}
+
 export async function createAdmissionApi(
   studentId: string,
   input: CreateAdmissionInput,
-) {
-  return apiRequest(`/owner/students/${studentId}/admissions`, {
+): Promise<CreateAdmissionResponseDto> {
+  return apiRequest<CreateAdmissionResponseDto>(`/owner/students/${studentId}/admissions`, {
     method: 'POST',
     body: JSON.stringify(input),
   });

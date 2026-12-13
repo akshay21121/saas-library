@@ -126,7 +126,17 @@ describe('Phase 9 Students & Attendance UI', () => {
             },
           ],
           shifts: [{ id: 'sh-1', name: 'Morning', shortLabel: 'M' }],
-          feeStructures: [],
+          feeStructures: [
+            {
+              id: 'fee-monthly-1',
+              name: 'Monthly-M',
+              durationType: 'MONTHLY',
+              durationDays: null,
+              baseAmount: 500,
+              shiftId: 'sh-1',
+              seatId: null,
+            },
+          ],
           seats: [{ id: 'seat-1', seatNumber: 1, label: null }],
         }),
       };
@@ -181,5 +191,147 @@ describe('Phase 9 Students & Attendance UI', () => {
     // Switch to Monthly Summary tab
     fireEvent.click(screen.getByRole('button', { name: /monthly summary/i }));
     expect(await screen.findByText('92%')).toBeInTheDocument();
+  });
+
+  it('automatically generates invoice on student admission and displays Admission Created Successfully with actions', async () => {
+    const stuUuid = '44444444-4444-4444-8444-444444444401';
+    const seatUuid = '66666666-6666-4666-8666-666666666601';
+    const shiftUuid = '77777777-7777-4777-8777-777777777701';
+    const feeUuid = '88888888-8888-4888-8888-888888888801';
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes(`/owner/students/${stuUuid}/admissions`) && init?.method === 'POST') {
+        return {
+          ok: true,
+          json: async () => ({
+            idempotent: false,
+            isFutureScheduled: false,
+            admission: {
+              id: 'adm-created-1',
+              admissionNo: 'ADM-2026-0099',
+              status: 'ACTIVE',
+              startDate: '2026-12-29T00:00:00.000Z',
+              endDate: '2027-01-28T00:00:00.000Z',
+              discountAmount: 0,
+              feeStructure: {
+                id: feeUuid,
+                name: 'Monthly-M',
+                durationType: 'MONTHLY',
+                baseAmount: 500,
+              },
+            },
+            booking: {
+              id: 'bk-created-1',
+              seatId: seatUuid,
+              shiftId: shiftUuid,
+              seat: { id: seatUuid, seatNumber: 1 },
+              shift: { id: shiftUuid, name: 'Morning' },
+            },
+            invoice: {
+              id: 'inv-created-1',
+              invoiceNumber: 'INV-2026-0099',
+              dueDate: '2026-12-29T00:00:00.000Z',
+              subtotal: 500,
+              discountTotal: 0,
+              extraCharges: 0,
+              totalAmount: 500,
+              paidAmount: 200,
+              status: 'PARTIAL',
+            },
+            payment: {
+              id: 'pay-1',
+              amount: 200,
+              method: 'CASH',
+              referenceNo: null,
+              paidAt: '2026-12-29T10:00:00.000Z',
+            },
+            receipt: {
+              id: 'rcp-1',
+              receiptNumber: 'RCP-2026-0099',
+              issuedAt: '2026-12-29T10:00:00.000Z',
+            },
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          students: [
+            {
+              id: stuUuid,
+              tenantId: '22222222-2222-4222-8222-222222222222',
+              fullName: 'Rahul Sharma',
+              mobile: '9876543210',
+              email: null,
+              guardianName: null,
+              guardianMobile: null,
+              address: null,
+              idProofType: null,
+              idProofNumber: null,
+              photoUrl: null,
+              examPreparing: null,
+              isActive: true,
+              joinedAt: new Date().toISOString(),
+              activeBookings: [],
+              activeAdmission: null,
+            },
+          ],
+          shifts: [{ id: shiftUuid, name: 'Morning', shortLabel: 'M' }],
+          feeStructures: [
+            {
+              id: feeUuid,
+              name: 'Monthly-M',
+              durationType: 'MONTHLY',
+              durationDays: null,
+              baseAmount: 500,
+              shiftId: shiftUuid,
+              seatId: null,
+            },
+          ],
+          seats: [{ id: seatUuid, seatNumber: 1, label: null }],
+        }),
+      };
+    });
+
+    vi.stubGlobal('fetch', fetchMock);
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <StudentsAttendancePage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: /Admit Rahul Sharma/i }));
+    expect(
+      await screen.findByText(/An invoice will be generated automatically after successful admission/i),
+    ).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/Membership Start Date/i), {
+      target: { value: '2026-12-29' },
+    });
+    expect(screen.getByLabelText(/Membership End Date/i)).toHaveValue('2027-01-28');
+
+    fireEvent.change(screen.getByLabelText(/Assign Seat/i), {
+      target: { value: seatUuid },
+    });
+    fireEvent.change(screen.getByLabelText(/Initial Payment \(INR\)/i), {
+      target: { value: '200' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Confirm Admission/i }));
+
+    expect(await screen.findByText('Admission Created Successfully')).toBeInTheDocument();
+    expect(screen.getByText('INV-2026-0099')).toBeInTheDocument();
+    expect(screen.getByText('PARTIAL')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /View Invoice/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Download Invoice PDF/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Collect Payment/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /View Student/i })).toBeInTheDocument();
   });
 });

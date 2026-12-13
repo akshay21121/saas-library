@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -80,6 +81,7 @@ export function BillingWhatsappPage() {
   const queryClient = useQueryClient();
   const { user, accessToken } = useAuthStore();
   const isReadOnly = user?.inspection?.readOnly === true;
+  const [searchParams] = useSearchParams();
 
   const [activeTab, setActiveTab] = useState<'invoices' | 'expenses' | 'whatsapp'>(
     'invoices',
@@ -88,7 +90,7 @@ export function BillingWhatsappPage() {
   const [feedbackSuccess, setFeedbackSuccess] = useState<string | null>(null);
 
   // Invoices filters & modals
-  const [invSearch, setInvSearch] = useState('');
+  const [invSearch, setInvSearch] = useState(() => searchParams.get('search') ?? '');
   const [invStatus, setInvStatus] = useState<InvoiceStatusValue | ''>('');
   const [invoiceModalOpen, setInvoiceModalOpen] = useState(false);
   const [invStudentId, setInvStudentId] = useState('');

@@ -173,8 +173,31 @@ export async function voidInvoiceApi(invoiceId: string) {
   });
 }
 
-export async function recordPaymentApi(input: RecordPaymentInput) {
-  return apiRequest('/owner/payments', {
+export interface RecordPaymentResponseDto {
+  payment: {
+    id: string;
+    amount: number;
+    method: string;
+    referenceNo: string | null;
+    paidAt: string;
+  };
+  receipt: {
+    id: string;
+    receiptNumber: string;
+    issuedAt: string;
+  };
+  invoice: {
+    id: string;
+    totalAmount: number;
+    paidAmount: number;
+    status: string;
+  };
+}
+
+export async function recordPaymentApi(
+  input: RecordPaymentInput,
+): Promise<RecordPaymentResponseDto> {
+  return apiRequest<RecordPaymentResponseDto>('/owner/payments', {
     method: 'POST',
     body: JSON.stringify(input),
   });
