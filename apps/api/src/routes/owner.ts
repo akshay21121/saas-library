@@ -26,6 +26,7 @@ import { createSeatBookingRouter } from './seatBooking.js';
 import { createShiftsFeesRouter } from './shiftsFees.js';
 import { createStudentsAttendanceRouter } from './studentsAttendance.js';
 import { createBillingRouter } from './billing.js';
+import { createOwnerBiometricRouter } from './biometric.js';
 import { createBroadcastRouter } from './broadcast.js';
 import { createWebsiteRouter } from './website.js';
 import { EmailService } from '../modules/email/email.service.js';
@@ -180,6 +181,7 @@ export function createOwnerRouter(
       env.NODE_ENV === 'test' ? 0 : 100,
     ),
   );
+  router.use(createOwnerBiometricRouter(env, prisma));
   router.use(createWebsiteRouter(env, fileStorage, prisma, customDnsResolver));
 
   router.get('/subscription-reports', async (req, res) => {

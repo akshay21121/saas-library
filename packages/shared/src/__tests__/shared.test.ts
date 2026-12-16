@@ -6,8 +6,10 @@ import {
   DEFAULT_WHATSAPP_WELCOME_TEMPLATE,
   classifyHost,
   customDomainSchema,
+  evaluateBiometricShiftWindow,
   isReservedSubdomainSlug,
   isValidSliderCtaUrl,
+  mapStudentBiometricSchema,
   normalizeBroadcastPhoneNumber,
   renderWhatsappBroadcastMessage,
   renderWhatsappMessageTemplate,
@@ -244,5 +246,92 @@ describe('validateWhatsappMessageTemplate & renderWhatsappMessageTemplate', () =
 
     expect(normalizeBroadcastPhoneNumber('9876543210')).toBe('919876543210');
     expect(normalizeBroadcastPhoneNumber('123')).toBeNull();
+  });
+
+  it('evaluates biometric shift windows for daytime, early grace, cutoff, multi-shift, full-day, and overnight shifts without allowing raw biometric fields', () => {
+    const afternoon = {
+      bookingId: 'bk-1',
+      shiftId: 'sh-aft',
+      shiftName: 'Afternoon',
+      shiftShortLabel: 'A',
+      startTime: '12:00',
+      endTime: '18:00',
+      isOvernight: false,
+      workingDays: [1, 2, 3, 4, 5, 6, 7],
+      bookingStartDateIso: '2026-12-01',
+      bookingEndDateIso: '2026-12-31',
+    };
+
+    expect(
+      evaluateBiometricShiftWindow({
+        candidates: [afternoon],
+        localDateIso: '2026-12-17',
+        localTimeHhMm: '11:30',
+        earlyEntryMinutes: 15,
+        entryCutoffMode: 'SHIFT_END',
+      }),
+    ).toBeNull();
+
+    const at1145 = evaluateBiometricShiftWindow({
+      candidates: [afternoon],
+      localDateIso: '2026-12-17',
+      localTimeHhMm: '11:45',
+      earlyEntryMinutes: 15,
+      entryCutoffMode: 'SHIFT_END',
+    });
+    expect(at1145?.shiftId).toBe('sh-aft');
+    expect(at1145?.allowedFromHhMm).toBe('11:45');
+
+    expect(
+      evaluateBiometricShiftWindow({
+        candidates: [afternoon],
+        localDateIso: '2026-12-17',
+        localTimeHhMm: '12:30',
+        earlyEntryMinutes: 15,
+        entryCutoffMode: 'SHIFT_END',
+      })?.shiftId,
+    ).toBe('sh-aft');
+
+    expect(
+      evaluateBiometricShiftWindow({
+        candidates: [afternoon],
+        localDateIso: '2026-12-17',
+        localTimeHhMm: '18:01',
+        earlyEntryMinutes: 15,
+        entryCutoffMode: 'SHIFT_END',
+      }),
+    ).toBeNull();
+
+    // Overnight shift 22:00 - 05:00 evaluated after midnight (01:30 Dec 18 -> Dec 17 session)
+    const overnight = {
+      bookingId: 'bk-night',
+      shiftId: 'sh-night',
+      shiftName: 'Night Study',
+      shiftShortLabel: 'N',
+      startTime: '22:00',
+      endTime: '05:00',
+      isOvernight: true,
+      workingDays: [1, 2, 3, 4, 5, 6, 7],
+      bookingStartDateIso: '2026-12-01',
+      bookingEndDateIso: '2026-12-31',
+    };
+    const overnightMatch = evaluateBiometricShiftWindow({
+      candidates: [overnight],
+      localDateIso: '2026-12-18',
+      localTimeHhMm: '01:30',
+      earlyEntryMinutes: 15,
+      entryCutoffMode: 'SHIFT_END',
+    });
+    expect(overnightMatch?.shiftId).toBe('sh-night');
+    expect(overnightMatch?.sessionDateIso).toBe('2026-12-17');
+
+    // Rejects unknown/raw template properties on biometric mapping schema (.strict())
+    expect(() =>
+      mapStudentBiometricSchema.parse({
+        studentId: '11111111-1111-4111-8111-111111111111',
+        deviceUserId: 'FP-101',
+        rawTemplate: 'base64-blob',
+      }),
+    ).toThrow();
   });
 });

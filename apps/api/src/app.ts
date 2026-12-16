@@ -14,6 +14,7 @@ import {
 import type { DnsResolver } from './modules/website/website.service.js';
 import { createAdminRouter } from './routes/admin.js';
 import { createAuthRouter } from './routes/auth.js';
+import { createBiometricGatewayRouter } from './routes/biometricGateway.js';
 import { createHealthRouter } from './routes/health.js';
 import { createOwnerRouter } from './routes/owner.js';
 import { createPublicSiteRouter } from './routes/publicSite.js';
@@ -68,6 +69,7 @@ export function createApp(
     createPublicSiteRouter(env, prisma, fileStorage, emailService, customDnsResolver),
   );
   app.use('/api/v1/webhooks', createWebhooksRouter(env, whatsappService));
+  app.use('/api/v1/biometric', createBiometricGatewayRouter(env, prisma));
   app.use('/api/v1/uploads', createUploadsRouter(env.UPLOAD_DIR));
 
   app.use(notFoundHandler);

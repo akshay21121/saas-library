@@ -41,6 +41,10 @@ export const STRICT_TENANT_TABLES = [
   'whatsapp_logs',
   'whatsapp_broadcasts',
   'whatsapp_broadcast_recipients',
+  'biometric_devices',
+  'student_biometric_identities',
+  'door_access_commands',
+  'access_gate_events',
 ] as const;
 
 export const MIXED_TENANT_TABLES = [
