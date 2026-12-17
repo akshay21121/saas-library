@@ -93,6 +93,7 @@ export function SmartGatePage() {
 
   // Settings state
   const [gateFaceEnabled, setGateFaceEnabled] = useState(false);
+  const [gateFaceAutoAttendanceEnabled, setGateFaceAutoAttendanceEnabled] = useState(false);
   const [threshold, setThreshold] = useState(0.42);
   const [marginGap, setMarginGap] = useState(0.08);
   const [livenessRequired, setLivenessRequired] = useState(true);
@@ -140,6 +141,7 @@ export function SmartGatePage() {
   useEffect(() => {
     if (!data) return;
     setGateFaceEnabled(data.settings.gateFaceEnabled);
+    setGateFaceAutoAttendanceEnabled(Boolean(data.settings.gateFaceAutoAttendanceEnabled));
     setThreshold(data.settings.gateFaceThreshold);
     setMarginGap(data.settings.gateFaceMarginGap);
     setLivenessRequired(data.settings.gateFaceLivenessRequired);
@@ -240,6 +242,7 @@ export function SmartGatePage() {
     mutationFn: () =>
       updateSmartGateSettingsApi({
         gateFaceEnabled,
+        gateFaceAutoAttendanceEnabled,
         gateFaceThreshold: Number(threshold),
         gateFaceMarginGap: Number(marginGap),
         gateFaceLivenessRequired: livenessRequired,
@@ -464,7 +467,9 @@ export function SmartGatePage() {
                 {data?.settings.gateFaceEnabled ? 'Face POC Active' : 'Disabled by Default'}
               </Badge>
               <Badge className="border-white/30 bg-white/15 text-white">
-                Virtual Only (No Physical Lock / Real Attendance Unchanged)
+                {data?.settings.gateFaceAutoAttendanceEnabled
+                  ? 'Virtual Lock • Auto-Attendance Enabled'
+                  : 'Virtual Only (Real Attendance Untouched)'}
               </Badge>
             </div>
             <p className="max-w-3xl text-sm text-white/90">
@@ -1154,7 +1159,7 @@ export function SmartGatePage() {
                         {log.livenessPassed !== null ? ` • live=${log.livenessPassed ? 'OK' : 'FAIL'}` : ''}
                       </td>
                       <td className="whitespace-nowrap py-2 pr-3">
-                        {log.simulatedAttendanceStatus ?? '—'}
+                        {log.attendanceAction ?? log.simulatedAttendanceStatus ?? '—'}
                       </td>
                       <td className="py-2 text-slate-600">{log.reasonMessage}</td>
                     </tr>
@@ -1189,6 +1194,22 @@ export function SmartGatePage() {
                 onChange={(e) => setGateFaceEnabled(e.target.checked)}
               />
               <span>Enable Face-First Smart Gate Virtual POC for this Library</span>
+            </label>
+
+            <label className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50/70 px-3 py-2.5 text-sm font-medium text-amber-950">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={gateFaceAutoAttendanceEnabled}
+                disabled={isReadOnly || !gateFaceEnabled}
+                onChange={(e) => setGateFaceAutoAttendanceEnabled(e.target.checked)}
+              />
+              <span>
+                <strong>Enable Automatic Face Attendance on Live Kiosk (Phase 2A Safe Mode)</strong>
+                <span className="block text-xs font-normal text-amber-900">
+                  Off by default. When enabled, the first live /kiosk check-in marks PRESENT/LATE automatically; valid re-entries grant access without duplicate rows or checkout timestamps. Owner Virtual Testing remains strictly simulated, and physical door commands remain disabled.
+                </span>
+              </span>
             </label>
 
             <label className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-medium">

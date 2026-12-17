@@ -31,6 +31,149 @@ export interface StudentsAttendanceActor {
   ipAddress?: string;
 }
 
+export type ShiftCheckInOutcome = 'MARKED_PRESENT' | 'MARKED_LATE' | 'REENTRY_PRESERVED';
+
+export interface RecordShiftCheckInParams {
+  tenantId: string;
+  studentId: string;
+  shiftId: string | null;
+  date: Date;
+  checkInAt: Date;
+  status: 'PRESENT' | 'LATE';
+  notes?: string | null;
+}
+
+/**
+ * Shared, transaction-safe, concurrency-safe attendance check-in helper reused by
+ * both manual Owner Check-In and Phase 2A opt-in Smart Gate Face Check-In.
+ * - Preserves original checkInAt, PRESENT/LATE status, and existing checkOutAt on re-entry.
+ * - Upgrades ABSENT -> PRESENT/LATE if marked ABSENT earlier in the shift.
+ * - Never writes or overwrites checkOutAt.
+ */
+export async function recordShiftCheckInInTx(
+  tx: Prisma.TransactionClient,
+  params: RecordShiftCheckInParams,
+): Promise<{ attendance: any; created: boolean; outcome: ShiftCheckInOutcome }> {
+  const { tenantId, studentId, shiftId, date, checkInAt, status, notes } = params;
+
+  const existing = await tx.attendance.findFirst({
+    where: { tenantId, studentId, shiftId, date },
+  });
+
+  if (existing) {
+    if (existing.status === 'ABSENT' || !existing.checkInAt) {
+      const nextStatus = existing.status === 'ABSENT' ? status : existing.status;
+      const updated = await tx.attendance.update({
+        where: { id: existing.id },
+        data: {
+          status: nextStatus,
+          checkInAt: existing.checkInAt ?? checkInAt,
+          ...(notes && !existing.notes ? { notes } : {}),
+        },
+      });
+      return {
+        attendance: updated,
+        created: false,
+        outcome:
+          existing.status === 'ABSENT'
+            ? status === 'LATE'
+              ? 'MARKED_LATE'
+              : 'MARKED_PRESENT'
+            : 'REENTRY_PRESERVED',
+      };
+    }
+
+    return {
+      attendance: existing,
+      created: false,
+      outcome: 'REENTRY_PRESERVED',
+    };
+  }
+
+  // Atomic upsert on PostgreSQL unique key prevents P2002 transaction aborts on simultaneous scans
+  if (shiftId && typeof (tx.attendance as any).upsert === 'function') {
+    const upserted = await tx.attendance.upsert({
+      where: {
+        tenantId_studentId_shiftId_date: { tenantId, studentId, shiftId, date },
+      },
+      create: {
+        tenantId,
+        studentId,
+        shiftId,
+        date,
+        status,
+        checkInAt,
+        ...(notes ? { notes } : {}),
+      },
+      update: {},
+    });
+
+    const wonInsert =
+      upserted.checkInAt instanceof Date && upserted.checkInAt.getTime() === checkInAt.getTime();
+    if (wonInsert) {
+      return {
+        attendance: upserted,
+        created: true,
+        outcome: status === 'LATE' ? 'MARKED_LATE' : 'MARKED_PRESENT',
+      };
+    }
+
+    if (upserted.status === 'ABSENT' || !upserted.checkInAt) {
+      const updated = await tx.attendance.update({
+        where: { id: upserted.id },
+        data: {
+          status: upserted.status === 'ABSENT' ? status : upserted.status,
+          checkInAt: upserted.checkInAt ?? checkInAt,
+        },
+      });
+      return {
+        attendance: updated,
+        created: false,
+        outcome: status === 'LATE' ? 'MARKED_LATE' : 'MARKED_PRESENT',
+      };
+    }
+
+    return {
+      attendance: upserted,
+      created: false,
+      outcome: 'REENTRY_PRESERVED',
+    };
+  }
+
+  try {
+    const created = await tx.attendance.create({
+      data: {
+        tenantId,
+        studentId,
+        shiftId,
+        date,
+        status,
+        checkInAt,
+        ...(notes ? { notes } : {}),
+      },
+    });
+    return {
+      attendance: created,
+      created: true,
+      outcome: status === 'LATE' ? 'MARKED_LATE' : 'MARKED_PRESENT',
+    };
+  } catch (err: any) {
+    if (err?.code === 'P2002') {
+      const raceWinner = await tx.attendance.findFirst({
+        where: { tenantId, studentId, shiftId, date },
+      });
+      if (raceWinner) {
+        return {
+          attendance: raceWinner,
+          created: false,
+          outcome: 'REENTRY_PRESERVED',
+        };
+      }
+    }
+    throw err;
+  }
+}
+
 function parseUtcDateOnly(dateStr?: string): { date: Date; iso: string } {
   const iso = (dateStr ?? new Date().toISOString().slice(0, 10)).slice(0, 10);
   const date = new Date(`${iso}T00:00:00.000Z`);
@@ -640,8 +783,8 @@ export class StudentsAttendanceService {
           }),
           typeof tx.librarySetting?.findFirst === 'function'
             ? tx.librarySetting.findFirst({
-                where: { tenantId },
-              })
+              where: { tenantId },
+            })
             : Promise.resolve(null),
         ]);
 
@@ -1031,26 +1174,26 @@ export class StudentsAttendanceService {
         const s = setting as any;
         const autoWelcomeEligible = Boolean(
           this.whatsappService &&
-            s?.whatsappReminderMode === 'AUTOMATIC' &&
-            s?.whatsappEnabled &&
-            s?.whatsappPhoneId &&
-            s?.whatsappWelcomeEnabled !== false &&
-            s?.whatsappWelcomeAutoEnabled === true &&
-            s?.whatsappWelcomeTemplateApproved === true &&
-            s?.whatsappWelcomeTemplateName?.trim() &&
-            student.whatsappOptIn !== false,
+          s?.whatsappReminderMode === 'AUTOMATIC' &&
+          s?.whatsappEnabled &&
+          s?.whatsappPhoneId &&
+          s?.whatsappWelcomeEnabled !== false &&
+          s?.whatsappWelcomeAutoEnabled === true &&
+          s?.whatsappWelcomeTemplateApproved === true &&
+          s?.whatsappWelcomeTemplateName?.trim() &&
+          student.whatsappOptIn !== false,
         );
         const autoReceiptEligible = Boolean(
           this.whatsappService &&
-            initialPayment &&
-            s?.whatsappReminderMode === 'AUTOMATIC' &&
-            s?.whatsappEnabled &&
-            s?.whatsappPhoneId &&
-            s?.whatsappReceiptEnabled !== false &&
-            s?.whatsappReceiptAutoEnabled === true &&
-            s?.whatsappReceiptTemplateApproved === true &&
-            s?.whatsappReceiptTemplateName?.trim() &&
-            student.whatsappOptIn !== false,
+          initialPayment &&
+          s?.whatsappReminderMode === 'AUTOMATIC' &&
+          s?.whatsappEnabled &&
+          s?.whatsappPhoneId &&
+          s?.whatsappReceiptEnabled !== false &&
+          s?.whatsappReceiptAutoEnabled === true &&
+          s?.whatsappReceiptTemplateApproved === true &&
+          s?.whatsappReceiptTemplateName?.trim() &&
+          student.whatsappOptIn !== false,
         );
 
         const isFutureScheduled = startIso > todayIso;
@@ -1065,17 +1208,17 @@ export class StudentsAttendanceService {
               discountAmount: Number(admission.discountAmount),
               feeStructure: admission.feeStructure
                 ? {
-                    ...admission.feeStructure,
-                    baseAmount: Number(admission.feeStructure.baseAmount),
-                  }
+                  ...admission.feeStructure,
+                  baseAmount: Number(admission.feeStructure.baseAmount),
+                }
                 : null,
             },
             booking: booking
               ? {
-                  ...booking,
-                  seat: targetSeat ? { id: targetSeat.id, seatNumber: targetSeat.seatNumber } : null,
-                  shift: targetShift ? { id: targetShift.id, name: targetShift.name } : null,
-                }
+                ...booking,
+                seat: targetSeat ? { id: targetSeat.id, seatNumber: targetSeat.seatNumber } : null,
+                shift: targetShift ? { id: targetShift.id, name: targetShift.name } : null,
+              }
               : null,
             invoice: generatedInvoice,
             payment: initialPayment,
@@ -1415,40 +1558,28 @@ export class StudentsAttendanceService {
           }
         }
 
-        const existing = await tx.attendance.findFirst({
-          where: {
-            tenantId,
-            studentId: input.studentId,
-            shiftId,
-            date,
-          },
-        });
-
         const now = new Date();
         let record;
 
         if (input.action === 'CHECK_IN') {
-          if (existing) {
-            record = await tx.attendance.update({
-              where: { id: existing.id },
-              data: {
-                status: existing.status === 'ABSENT' ? 'PRESENT' : existing.status,
-                checkInAt: existing.checkInAt ?? now,
-              },
-            });
-          } else {
-            record = await tx.attendance.create({
-              data: {
-                tenantId,
-                studentId: input.studentId,
-                shiftId,
-                date,
-                status: 'PRESENT',
-                checkInAt: now,
-              },
-            });
-          }
+          const checkInRes = await recordShiftCheckInInTx(tx, {
+            tenantId,
+            studentId: input.studentId,
+            shiftId,
+            date,
+            checkInAt: now,
+            status: 'PRESENT',
+          });
+          record = checkInRes.attendance;
         } else {
+          const existing = await tx.attendance.findFirst({
+            where: {
+              tenantId,
+              studentId: input.studentId,
+              shiftId,
+              date,
+            },
+          });
           if (!existing || !existing.checkInAt) {
             throw new AppError(
               400,

@@ -420,7 +420,9 @@ export function SmartGateKioskPage() {
                 ) : (
                   <XCircle className="h-7 w-7 text-rose-400" />
                 )}
-                <span>{result.decision}</span>
+                <span>
+                  {result.decision === 'ALLOW' ? 'ACCESS GRANTED' : result.decision}
+                </span>
               </div>
               <div className="flex items-center gap-1.5 text-xs font-semibold">
                 {result.decision === 'ALLOW' ? (
@@ -441,6 +443,26 @@ export function SmartGateKioskPage() {
             {result.matchedShift && (
               <div className="text-xs text-emerald-200">
                 Shift: {result.matchedShift.shiftName} ({result.matchedShift.startTime}–{result.matchedShift.endTime})
+              </div>
+            )}
+            {result.decision === 'ALLOW' && result.attendanceAction === 'MARKED_PRESENT' && (
+              <div className="rounded-lg bg-emerald-500/20 px-2.5 py-1 text-xs font-semibold text-emerald-200">
+                First Entry — Attendance Marked PRESENT
+              </div>
+            )}
+            {result.decision === 'ALLOW' && result.attendanceAction === 'MARKED_LATE' && (
+              <div className="rounded-lg bg-amber-500/20 px-2.5 py-1 text-xs font-semibold text-amber-200">
+                First Entry — Attendance Marked LATE
+              </div>
+            )}
+            {result.decision === 'ALLOW' && result.attendanceAction === 'REENTRY_PRESERVED' && (
+              <div className="rounded-lg bg-sky-500/20 px-2.5 py-1 text-xs font-semibold text-sky-200">
+                Valid Re-Entry — Already Checked In (Original Time Preserved)
+              </div>
+            )}
+            {result.decision === 'ALLOW' && result.attendanceAction === 'COOLDOWN_PRESERVED' && (
+              <div className="rounded-lg bg-blue-500/20 px-2.5 py-1 text-xs font-semibold text-blue-200">
+                Cooldown Scan — Access Granted (Already Checked In)
               </div>
             )}
             <p className="text-xs opacity-90">{result.reasonMessage}</p>

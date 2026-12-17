@@ -477,6 +477,7 @@ model LibrarySetting {
   biometricEntryCutoffMinutes      Int?                 @map("biometric_entry_cutoff_minutes")
   biometricDuplicateCooldownSeconds Int                 @default(60) @map("biometric_duplicate_cooldown_seconds")
   gateFaceEnabled                  Boolean              @default(false) @map("gate_face_enabled")
+  gateFaceAutoAttendanceEnabled    Boolean              @default(false) @map("gate_face_auto_attendance_enabled")
   gateFaceThreshold                Float                @default(0.42) @map("gate_face_threshold")
   gateFaceMarginGap                Float                @default(0.08) @map("gate_face_margin_gap")
   gateFaceLivenessRequired         Boolean              @default(true) @map("gate_face_liveness_required")
@@ -1456,6 +1457,7 @@ model AccessGateEvent {
   livenessPassed            Boolean?  @map("liveness_passed")
   challengeId               String?   @map("challenge_id") @db.Uuid
   simulatedAttendanceStatus String?   @map("simulated_attendance_status") @db.VarChar(40)
+  attendanceAction          String?   @map("attendance_action") @db.VarChar(32)
   idempotencyKey            String?   @unique @map("idempotency_key") @db.VarChar(128)
   createdAt                 DateTime  @default(now()) @map("created_at")
 

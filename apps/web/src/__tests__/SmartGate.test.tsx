@@ -67,6 +67,7 @@ describe('Phase 1 Face-First Smart Gate Access UI & Android Kiosk', () => {
 
   it('manages Smart Gate Owner dashboard tabs: enrollment lifecycle, kiosk pairing codes, logs, and security settings', async () => {
     let gateFaceEnabled = false;
+    let gateFaceAutoAttendanceEnabled = false;
     let faceStatus: 'ACTIVE' | 'REVOKED' = 'ACTIVE';
     const devices: any[] = [];
     const events: any[] = [
@@ -96,6 +97,7 @@ describe('Phase 1 Face-First Smart Gate Access UI & Android Kiosk', () => {
       },
     ];
 
+    let verifyCount = 0;
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -128,6 +130,7 @@ describe('Phase 1 Face-First Smart Gate Access UI & Android Kiosk', () => {
               settings: {
                 timezone: 'Asia/Kolkata',
                 gateFaceEnabled,
+                gateFaceAutoAttendanceEnabled,
                 gateFaceThreshold: 0.42,
                 gateFaceMarginGap: 0.08,
                 gateFaceLivenessRequired: true,
@@ -226,6 +229,7 @@ describe('Phase 1 Face-First Smart Gate Access UI & Android Kiosk', () => {
         if (url.includes('/owner/gate/settings') && method === 'PATCH') {
           const body = JSON.parse(String(init?.body ?? '{}'));
           gateFaceEnabled = body.gateFaceEnabled;
+          gateFaceAutoAttendanceEnabled = Boolean(body.gateFaceAutoAttendanceEnabled);
           return { ok: true, json: async () => ({ settings: body }) };
         }
 
@@ -270,9 +274,14 @@ describe('Phase 1 Face-First Smart Gate Access UI & Android Kiosk', () => {
     expect(screen.getByText(/VIRTUAL_ACCESS_ALLOWED/i)).toBeInTheDocument();
     expect(screen.getByText(/WOULD_MARK_PRESENT/i)).toBeInTheDocument();
 
-    // 4. Security Settings -> toggle Enable Face Gate
+    // 4. Security Settings -> toggle Enable Face Gate + Phase 2A Automatic Face Attendance (off by default)
     fireEvent.click(screen.getByRole('tab', { name: /Security Settings/i }));
+    const autoAttCheckbox = screen.getByLabelText(/Enable Automatic Face Attendance on Live Kiosk/i);
+    expect(autoAttCheckbox).not.toBeChecked();
+    expect(autoAttCheckbox).toBeDisabled();
     fireEvent.click(screen.getByLabelText(/Enable Face-First Smart Gate Virtual POC/i));
+    expect(autoAttCheckbox).not.toBeDisabled();
+    fireEvent.click(autoAttCheckbox);
     fireEvent.click(screen.getByRole('button', { name: /Save Security Settings/i }));
     expect(await screen.findByText(/Smart Gate security & timing settings saved/i)).toBeInTheDocument();
   });
@@ -293,6 +302,7 @@ describe('Phase 1 Face-First Smart Gate Access UI & Android Kiosk', () => {
       };
     });
 
+    let verifyCount = 0;
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
@@ -329,15 +339,23 @@ describe('Phase 1 Face-First Smart Gate Access UI & Android Kiosk', () => {
           };
         }
         if (url.includes('/kiosk/verify-face')) {
+          verifyCount += 1;
+          const isFirst = verifyCount === 1;
           return {
             ok: true,
             json: async () => ({
               decision: 'ALLOW',
-              reasonCode: 'VIRTUAL_ACCESS_ALLOWED',
-              reasonMessage: 'Authorized Afternoon shift virtual gate unlock.',
+              reasonCode: isFirst ? 'ACCESS_ALLOWED' : 'REENTRY_ALLOWED',
+              reasonMessage: isFirst
+                ? 'Access granted for Aarav Afternoon (Afternoon): attendance marked PRESENT.'
+                : 'Access granted (re-entry) for Aarav Afternoon (Afternoon): already checked in; original check-in preserved.',
               isVirtualGateOnly: true,
               simulatedDoorState: 'UNLOCKED_VIRTUAL',
-              simulatedAttendanceStatus: 'WOULD_MARK_PRESENT',
+              simulatedAttendanceStatus: null,
+              attendanceMarked: isFirst,
+              isReentry: !isFirst,
+              attendanceAction: isFirst ? 'MARKED_PRESENT' : 'REENTRY_PRESERVED',
+              attendanceId: 'att-1',
               student: { id: 'stu-1', fullName: 'Aarav Afternoon' },
               matchedShift: {
                 shiftId: 's1',
@@ -375,9 +393,15 @@ describe('Phase 1 Face-First Smart Gate Access UI & Android Kiosk', () => {
     await waitFor(() => expect(scanBtn).not.toBeDisabled());
     fireEvent.click(scanBtn);
 
-    expect(await screen.findByText(/Virtual Gate Opening/i)).toBeInTheDocument();
-    expect(screen.getByText(/Aarav Afternoon/i)).toBeInTheDocument();
-    expect(screen.getByText(/Simulated Attendance: WOULD_MARK_PRESENT \(Real DB Attendance untouched\)/i)).toBeInTheDocument();
+    expect(await screen.findByText('ACCESS GRANTED')).toBeInTheDocument();
+    expect(screen.getByText(/Virtual Gate Opening/i)).toBeInTheDocument();
+    expect(screen.getByText('Aarav Afternoon')).toBeInTheDocument();
+    expect(screen.getByText(/First Entry — Attendance Marked PRESENT/i)).toBeInTheDocument();
+
+    // Valid re-entry shows ACCESS GRANTED + Re-entry badge cleanly
+    await waitFor(() => expect(scanBtn).not.toBeDisabled());
+    fireEvent.click(scanBtn);
+    expect(await screen.findByText(/Valid Re-Entry — Already Checked In/i)).toBeInTheDocument();
 
     // Offline outage fails closed -> disables Scan Face button
     fireEvent(window, new Event('offline'));

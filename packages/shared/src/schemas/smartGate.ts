@@ -27,6 +27,8 @@ export type SmartGateDeviceRole = (typeof SMART_GATE_DEVICE_ROLES)[number];
 
 export const FACE_GATE_REASON_CODES = [
   'VIRTUAL_ACCESS_ALLOWED',
+  'ACCESS_ALLOWED',
+  'REENTRY_ALLOWED',
   'GATE_DISABLED',
   'SCANNER_UNAUTHORIZED',
   'DEVICE_INACTIVE',
@@ -48,6 +50,15 @@ export const FACE_GATE_REASON_CODES = [
 ] as const;
 export type FaceGateReasonCode = (typeof FACE_GATE_REASON_CODES)[number];
 
+export const FACE_ATTENDANCE_ACTIONS = [
+  'MARKED_PRESENT',
+  'MARKED_LATE',
+  'REENTRY_PRESERVED',
+  'COOLDOWN_PRESERVED',
+  'SIMULATED',
+] as const;
+export type FaceAttendanceAction = (typeof FACE_ATTENDANCE_ACTIONS)[number];
+
 const DEVICE_CODE_REGEX = /^[a-zA-Z0-9_-]{2,60}$/;
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_HH_MM_REGEX = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
@@ -55,6 +66,7 @@ const TIME_HH_MM_REGEX = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 export const updateSmartGateSettingsSchema = z
   .object({
     gateFaceEnabled: z.boolean(),
+    gateFaceAutoAttendanceEnabled: z.boolean().default(false),
     gateFaceThreshold: z.coerce.number().min(0.25).max(0.95).default(DEFAULT_FACE_MATCH_THRESHOLD),
     gateFaceMarginGap: z.coerce.number().min(0.02).max(0.4).default(DEFAULT_FACE_MARGIN_GAP),
     gateFaceLivenessRequired: z.boolean().default(true),

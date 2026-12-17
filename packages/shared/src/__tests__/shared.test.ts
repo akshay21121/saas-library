@@ -20,6 +20,7 @@ import {
   ownerVirtualTestVerifyFaceSchema,
   pairKioskDeviceSchema,
   updateScannerStatusSchema,
+  updateSmartGateSettingsSchema,
   renderWhatsappBroadcastMessage,
   renderWhatsappMessageTemplate,
   renderWhatsappReceiptTemplate,
@@ -453,5 +454,13 @@ describe('validateWhatsappMessageTemplate & renderWhatsappMessageTemplate', () =
       }),
     ).toThrow();
     expect(updateScannerStatusSchema.parse({ isActive: false })).toEqual({ isActive: false });
+    const parsedDefaultSettings = updateSmartGateSettingsSchema.parse({ gateFaceEnabled: true });
+    expect(parsedDefaultSettings.gateFaceAutoAttendanceEnabled).toBe(false);
+    expect(
+      updateSmartGateSettingsSchema.parse({
+        gateFaceEnabled: true,
+        gateFaceAutoAttendanceEnabled: true,
+      }).gateFaceAutoAttendanceEnabled,
+    ).toBe(true);
   });
 });

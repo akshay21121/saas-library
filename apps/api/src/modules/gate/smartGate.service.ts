@@ -11,6 +11,7 @@ import {
   type AppRole,
   type CreateScannerDeviceInput,
   type EnrollStudentFaceInput,
+  type FaceAttendanceAction,
   type KioskVerifyFaceInput,
   type ListSmartGateLogsQuery,
   type LivenessChallengeType,
@@ -22,6 +23,7 @@ import type { AppEnv } from '../../config/env.js';
 import { getPrismaClient } from '../../db/prisma.js';
 import { withPlatformContext, withTenantContext } from '../../db/tenantContext.js';
 import { AppError } from '../../utils/errors.js';
+import { recordShiftCheckInInTx } from '../studentsAttendance/studentsAttendance.service.js';
 import { getZonedDateTimeParts } from '../whatsapp/whatsappScheduler.service.js';
 import { authorizeStudentMembershipAndShiftInTx } from './authorizeEntry.js';
 import {
@@ -161,6 +163,7 @@ export class SmartGateService {
             select: {
               timezone: true,
               gateFaceEnabled: true,
+              gateFaceAutoAttendanceEnabled: true,
               gateFaceThreshold: true,
               gateFaceMarginGap: true,
               gateFaceLivenessRequired: true,
@@ -300,6 +303,7 @@ export class SmartGateService {
           settings: {
             timezone: setting?.timezone ?? 'Asia/Kolkata',
             gateFaceEnabled: setting?.gateFaceEnabled ?? false,
+            gateFaceAutoAttendanceEnabled: setting?.gateFaceAutoAttendanceEnabled ?? false,
             gateFaceThreshold: setting?.gateFaceThreshold ?? DEFAULT_FACE_MATCH_THRESHOLD,
             gateFaceMarginGap: setting?.gateFaceMarginGap ?? DEFAULT_FACE_MARGIN_GAP,
             gateFaceLivenessRequired: setting?.gateFaceLivenessRequired ?? true,
@@ -355,6 +359,7 @@ export class SmartGateService {
           where: { id: setting.id },
           data: {
             gateFaceEnabled: input.gateFaceEnabled,
+            gateFaceAutoAttendanceEnabled: input.gateFaceAutoAttendanceEnabled,
             gateFaceThreshold: input.gateFaceThreshold,
             gateFaceMarginGap: input.gateFaceMarginGap,
             gateFaceLivenessRequired: input.gateFaceLivenessRequired,
@@ -380,6 +385,7 @@ export class SmartGateService {
             ipAddress: actor.ipAddress?.slice(0, 64),
             metadata: {
               gateFaceEnabled: updated.gateFaceEnabled,
+              gateFaceAutoAttendanceEnabled: updated.gateFaceAutoAttendanceEnabled,
               gateFaceThreshold: updated.gateFaceThreshold,
               gateFaceMarginGap: updated.gateFaceMarginGap,
               gateFaceLivenessRequired: updated.gateFaceLivenessRequired,
@@ -916,6 +922,7 @@ export class SmartGateService {
             where: { tenantId: kiosk.tenantId },
             select: {
               gateFaceEnabled: true,
+              gateFaceAutoAttendanceEnabled: true,
               gateFaceLivenessRequired: true,
               timezone: true,
             },
@@ -937,6 +944,7 @@ export class SmartGateService {
           tenant: { name: kiosk.tenantName, subdomainSlug: kiosk.subdomainSlug },
           config: {
             gateFaceEnabled: setting?.gateFaceEnabled ?? false,
+            gateFaceAutoAttendanceEnabled: setting?.gateFaceAutoAttendanceEnabled ?? false,
             livenessRequired: setting?.gateFaceLivenessRequired ?? true,
             timezone: setting?.timezone ?? 'Asia/Kolkata',
             enrolledCount,
@@ -1011,6 +1019,7 @@ export class SmartGateService {
             select: {
               timezone: true,
               gateFaceEnabled: true,
+              gateFaceAutoAttendanceEnabled: true,
               gateFaceThreshold: true,
               gateFaceMarginGap: true,
               gateFaceLivenessRequired: true,
@@ -1469,6 +1478,125 @@ export class SmartGateService {
           };
         }
 
+        // Phase 2A: Write real attendance ONLY on live kiosk verification when explicitly enabled
+        // Owner Virtual Gate Testing (`allowTimeSimulation === true`) ALWAYS stays simulated (0 attendance writes)
+        const shouldWriteRealAttendance =
+          allowTimeSimulation !== true && Boolean(setting.gateFaceAutoAttendanceEnabled);
+
+        if (shouldWriteRealAttendance) {
+          const checkInRes = await recordShiftCheckInInTx(tx, {
+            tenantId,
+            studentId: authRes.student.id,
+            shiftId: authRes.matchedShift.shiftId,
+            date: new Date(`${authRes.matchedShift.sessionDateIso}T00:00:00.000Z`),
+            checkInAt: evaluatedAt,
+            status: authRes.matchedShift.statusForAttendance,
+            notes: `[Smart Gate Face] Auto check-in (${authRes.matchedShift.shiftName})`,
+          });
+
+          const isCooldownPreserved =
+            authRes.duplicateCooldown && checkInRes.outcome === 'REENTRY_PRESERVED';
+          const attendanceAction: FaceAttendanceAction = isCooldownPreserved
+            ? 'COOLDOWN_PRESERVED'
+            : checkInRes.outcome;
+
+          const reasonCode = authRes.duplicateCooldown
+            ? 'DUPLICATE_COOLDOWN'
+            : checkInRes.outcome === 'REENTRY_PRESERVED'
+              ? 'REENTRY_ALLOWED'
+              : 'ACCESS_ALLOWED';
+
+          const reasonMessage =
+            attendanceAction === 'MARKED_PRESENT'
+              ? `Access granted for ${authRes.student.fullName} (${authRes.matchedShift.shiftName}): attendance marked PRESENT.`
+              : attendanceAction === 'MARKED_LATE'
+                ? `Access granted for ${authRes.student.fullName} (${authRes.matchedShift.shiftName}): attendance marked LATE.`
+                : attendanceAction === 'COOLDOWN_PRESERVED'
+                  ? `Access granted for ${authRes.student.fullName} (${authRes.matchedShift.shiftName}): already checked in (cooldown scan, original check-in preserved).`
+                  : `Access granted (re-entry) for ${authRes.student.fullName} (${authRes.matchedShift.shiftName}): already checked in; original check-in preserved.`;
+
+          const evt = await tx.accessGateEvent.create({
+            data: {
+              tenantId,
+              deviceId,
+              studentId: authRes.student.id,
+              deviceUserId: 'FACE_1TON',
+              shiftId: authRes.matchedShift.shiftId,
+              bookingId: authRes.matchedShift.bookingId,
+              admissionId: authRes.admissionId,
+              commandId: null, // Physical door unlocking remains disabled in Phase 2A
+              attendanceId: checkInRes.attendance.id,
+              credentialType: 'FACE_1TON',
+              direction: 'ENTRY',
+              decision: 'ALLOW',
+              reasonCode,
+              reasonMessage: reasonMessage.slice(0, 255),
+              evaluatedAt,
+              localDate: localDateIso,
+              localTime: localTimeHhMm,
+              entryConfirmed: true,
+              entryConfirmedAt: evaluatedAt,
+              isSimulated: false,
+              isVirtualGate: true,
+              matchConfidence: Number(matchOutcome.bestScore.toFixed(4)),
+              secondBestConfidence:
+                matchOutcome.secondBestScore !== null
+                  ? Number(matchOutcome.secondBestScore.toFixed(4))
+                  : null,
+              modelVersion,
+              livenessPassed,
+              challengeId,
+              simulatedAttendanceStatus: null,
+              attendanceAction,
+            },
+          });
+
+          await tx.auditLog.create({
+            data: {
+              tenantId,
+              actorId: null,
+              actorRole: null,
+              action:
+                attendanceAction === 'MARKED_PRESENT' || attendanceAction === 'MARKED_LATE'
+                  ? 'SMART_GATE_FACE_ATTENDANCE_MARKED'
+                  : 'SMART_GATE_FACE_REENTRY_ALLOWED',
+              entityType: 'Attendance',
+              entityId: checkInRes.attendance.id,
+              metadata: {
+                studentId: authRes.student.id,
+                shiftId: authRes.matchedShift.shiftId,
+                deviceId,
+                attendanceAction,
+                matchConfidence: Number(matchOutcome.bestScore.toFixed(4)),
+              },
+            },
+          });
+
+          return {
+            decision: 'ALLOW' as const,
+            reasonCode: evt.reasonCode,
+            reasonMessage,
+            duplicateCooldown: authRes.duplicateCooldown,
+            isVirtualGateOnly: true as const,
+            simulatedDoorState: authRes.duplicateCooldown
+              ? ('COOLDOWN_SUPPRESSED' as const)
+              : ('UNLOCKED_VIRTUAL' as const),
+            simulatedAttendanceStatus: null,
+            attendanceMarked:
+              attendanceAction === 'MARKED_PRESENT' || attendanceAction === 'MARKED_LATE',
+            isReentry:
+              attendanceAction === 'REENTRY_PRESERVED' ||
+              attendanceAction === 'COOLDOWN_PRESERVED',
+            attendanceAction,
+            attendanceId: checkInRes.attendance.id,
+            student: authRes.student,
+            matchedShift: authRes.matchedShift,
+            livenessPassed,
+            matchConfidence: Number(matchOutcome.bestScore.toFixed(4)),
+            event: evt,
+          };
+        }
+
         const evt = await tx.accessGateEvent.create({
           data: {
             tenantId,
@@ -1479,7 +1607,7 @@ export class SmartGateService {
             bookingId: authRes.matchedShift.bookingId,
             admissionId: authRes.admissionId,
             commandId: null, // Strictly virtual POC — NO hardware unlock command created
-            attendanceId: null, // Strictly virtual POC — NO Attendance row created/modified
+            attendanceId: null, // Virtual / Owner Simulation — NO Attendance row created/modified
             credentialType: 'FACE_1TON',
             decision: 'ALLOW',
             reasonCode: authRes.duplicateCooldown ? 'DUPLICATE_COOLDOWN' : 'VIRTUAL_ACCESS_ALLOWED',
@@ -1499,6 +1627,7 @@ export class SmartGateService {
             livenessPassed,
             challengeId,
             simulatedAttendanceStatus: authRes.wouldMarkAttendanceStatus,
+            attendanceAction: 'SIMULATED',
           },
         });
 
@@ -1512,6 +1641,10 @@ export class SmartGateService {
             ? ('COOLDOWN_SUPPRESSED' as const)
             : ('UNLOCKED_VIRTUAL' as const),
           simulatedAttendanceStatus: authRes.wouldMarkAttendanceStatus,
+          attendanceMarked: false,
+          isReentry: false,
+          attendanceAction: 'SIMULATED' as const,
+          attendanceId: null,
           student: authRes.student,
           matchedShift: authRes.matchedShift,
           livenessPassed,

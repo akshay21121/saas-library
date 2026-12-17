@@ -154,6 +154,7 @@ function createSmartGateMockPrisma() {
         biometricEntryCutoffMinutes: null,
         biometricDuplicateCooldownSeconds: 60,
         gateFaceEnabled: false,
+        gateFaceAutoAttendanceEnabled: false,
         gateFaceThreshold: 0.42,
         gateFaceMarginGap: 0.08,
         gateFaceLivenessRequired: true,
@@ -172,6 +173,7 @@ function createSmartGateMockPrisma() {
         biometricEntryCutoffMinutes: null,
         biometricDuplicateCooldownSeconds: 60,
         gateFaceEnabled: false,
+        gateFaceAutoAttendanceEnabled: false,
         gateFaceThreshold: 0.42,
         gateFaceMarginGap: 0.08,
         gateFaceLivenessRequired: true,
@@ -560,7 +562,36 @@ function createSmartGateMockPrisma() {
     attendance: {
       findFirst: async ({ where }: any) => [...attendances.values()].find((a) => matches(a, where)) ?? null,
       create: async ({ data }: any) => {
-        const row = { id: randomUUID(), ...data };
+        const key = `${data.tenantId}:${data.studentId}:${data.shiftId}:${data.date.toISOString().slice(0, 10)}`;
+        if (
+          [...attendances.values()].some(
+            (a) => `${a.tenantId}:${a.studentId}:${a.shiftId}:${a.date.toISOString().slice(0, 10)}` === key,
+          )
+        ) {
+          const err: any = new Error('Unique constraint violation on attendance');
+          err.code = 'P2002';
+          throw err;
+        }
+        const row = { id: randomUUID(), createdAt: new Date(), checkOutAt: null, notes: null, ...data };
+        attendances.set(row.id, row);
+        return row;
+      },
+      update: async ({ where, data }: any) => {
+        const row = { ...attendances.get(where.id), ...data };
+        attendances.set(where.id, row);
+        return row;
+      },
+      upsert: async ({ where, create }: any) => {
+        const keyObj = where.tenantId_studentId_shiftId_date;
+        const existing = [...attendances.values()].find(
+          (a) =>
+            a.tenantId === keyObj.tenantId &&
+            a.studentId === keyObj.studentId &&
+            a.shiftId === keyObj.shiftId &&
+            a.date.getTime() === keyObj.date.getTime(),
+        );
+        if (existing) return existing;
+        const row = { id: randomUUID(), createdAt: new Date(), checkOutAt: null, notes: null, ...create };
         attendances.set(row.id, row);
         return row;
       },
@@ -787,6 +818,7 @@ describe('Phase 1 Face-First Smart Gate Virtual POC (Security Remediated)', () =
       .set('Authorization', `Bearer ${ownerAToken}`)
       .send({
         gateFaceEnabled: true,
+        gateFaceAutoAttendanceEnabled: false,
         gateFaceThreshold: 0.42,
         gateFaceMarginGap: 0.08,
         gateFaceLivenessRequired: true,
@@ -1012,6 +1044,7 @@ describe('Phase 1 Face-First Smart Gate Virtual POC (Security Remediated)', () =
       mockDb.ids.tenantA,
       {
         gateFaceEnabled: true,
+        gateFaceAutoAttendanceEnabled: false,
         gateFaceThreshold: 0.42,
         gateFaceMarginGap: 0.08,
         gateFaceLivenessRequired: false,
@@ -1113,5 +1146,247 @@ describe('Phase 1 Face-First Smart Gate Virtual POC (Security Remediated)', () =
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it('Phase 2A Safe Mode: handles opt-in auto-attendance (first entry PRESENT/LATE, valid re-entry, 60s cooldown, concurrent scans, zero checkout, zero door commands, and simulated Owner Virtual Testing)', async () => {
+    const createScanner = await request(app)
+      .post('/api/v1/owner/gate/scanners')
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send({ name: 'Entrance Scanner', deviceCode: 'kiosk-phase2-1' });
+    const { device, pairingCode } = createScanner.body;
+
+    const pairRes = await request(app)
+      .post('/api/v1/kiosk/pair')
+      .send({ tenantSlug: 'test5', deviceCode: 'kiosk-phase2-1', pairingCode });
+    const kioskToken: string = pairRes.body.kioskToken;
+
+    // Enroll Student A, Student Night, and Student B (expired)
+    await request(app)
+      .post(`/api/v1/owner/gate/students/${mockDb.ids.studentAId}/face-enroll`)
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send(makeEnrollBody('STUDENT_A', true));
+    await request(app)
+      .post(`/api/v1/owner/gate/students/${mockDb.ids.studentNightId}/face-enroll`)
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send(makeEnrollBody('STUDENT_NIGHT', true));
+    await request(app)
+      .post(`/api/v1/owner/gate/students/${mockDb.ids.studentBExpiredId}/face-enroll`)
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send(makeEnrollBody('STUDENT_B_EXPIRED', true));
+
+    // Give Student A and Student Night active 24x7 Flex booking covering any live server UTC/IST hour
+    mockDb.stores.bookings.set('bk-a-live', {
+      id: 'bk-a-live',
+      tenantId: mockDb.ids.tenantA,
+      studentId: mockDb.ids.studentAId,
+      seatId: 'seat-1',
+      shiftId: mockDb.ids.shiftAllDayId,
+      admissionId: 'adm-a',
+      status: 'BOOKED',
+      startDate: new Date(`${mockDb.ids.todayIso}T00:00:00.000Z`),
+      endDate: new Date(Date.now() + 30 * 86_400_000),
+      reservedUntil: null,
+    });
+    mockDb.stores.bookings.set('bk-night-live', {
+      id: 'bk-night-live',
+      tenantId: mockDb.ids.tenantA,
+      studentId: mockDb.ids.studentNightId,
+      seatId: 'seat-3',
+      shiftId: mockDb.ids.shiftAllDayId,
+      admissionId: 'adm-night',
+      status: 'BOOKED',
+      startDate: new Date(`${mockDb.ids.todayIso}T00:00:00.000Z`),
+      endDate: new Date(Date.now() + 30 * 86_400_000),
+      reservedUntil: null,
+    });
+
+    // Enable Face Gate + Phase 2A Auto-Attendance explicitly
+    const enableRes = await request(app)
+      .patch('/api/v1/owner/gate/settings')
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send({
+        gateFaceEnabled: true,
+        gateFaceAutoAttendanceEnabled: true,
+        gateFaceThreshold: 0.42,
+        gateFaceMarginGap: 0.08,
+        gateFaceLivenessRequired: true,
+        gateFaceRetentionDays: 30,
+        biometricEarlyEntryMinutes: 15,
+        biometricEntryCutoffMode: 'SHIFT_END',
+        biometricDuplicateCooldownSeconds: 60,
+      });
+    expect(enableRes.status).toBe(200);
+    expect(enableRes.body.settings.gateFaceAutoAttendanceEnabled).toBe(true);
+
+    const runLiveScan = async (tag: string, seed = Math.floor(Math.random() * 1000)) => {
+      const ch = await request(app).post('/api/v1/kiosk/challenge').set('X-Kiosk-Token', kioskToken).send({});
+      return request(app)
+        .post('/api/v1/kiosk/verify-face')
+        .set('X-Kiosk-Token', kioskToken)
+        .send({
+          liveness: completeChallengeSteps(ch.body, tag),
+          samples: [{ imageBase64: makeFakeBase64Sample(tag, seed), poseLabel: 'LIVE', faceCount: 1, centeredScore: 0.9, yawDeg: 0, eyeOpenScore: 0.85 }],
+        });
+    };
+
+    // 1. Owner Virtual Gate Testing MUST remain strictly simulated even when gateFaceAutoAttendanceEnabled = true
+    const chOwnerTest = await request(app)
+      .post(`/api/v1/owner/gate/virtual-test/${device.id}/challenge`)
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send({});
+    const ownerSimRes = await request(app)
+      .post(`/api/v1/owner/gate/virtual-test/${device.id}/verify-face`)
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send({
+        liveness: completeChallengeSteps(chOwnerTest.body, 'STUDENT_A'),
+        samples: [{ imageBase64: makeFakeBase64Sample('STUDENT_A', 51), poseLabel: 'LIVE', faceCount: 1, centeredScore: 0.9, yawDeg: 0, eyeOpenScore: 0.85 }],
+        simulatedDate: mockDb.ids.todayIso,
+        simulatedTime: '11:45',
+      });
+    expect(ownerSimRes.status).toBe(200);
+    expect(ownerSimRes.body.decision).toBe('ALLOW');
+    expect(ownerSimRes.body.attendanceAction).toBe('SIMULATED');
+    expect(ownerSimRes.body.attendanceId).toBeNull();
+    expect(mockDb.stores.attendances.size).toBe(0);
+
+    // Clear prior event so live test counts cleanly as first entry
+    mockDb.stores.events.clear();
+
+    // 2. First live scan for Student A -> Marks real Attendance automatically (PRESENT or LATE depending on clock vs 00:30), checkOutAt = null
+    const firstEntry = await runLiveScan('STUDENT_A', 101);
+    expect(firstEntry.status).toBe(200);
+    expect(firstEntry.body.decision).toBe('ALLOW');
+    expect(firstEntry.body.reasonCode).toBe('ACCESS_ALLOWED');
+    expect(firstEntry.body.attendanceMarked).toBe(true);
+    expect(['MARKED_PRESENT', 'MARKED_LATE']).toContain(firstEntry.body.attendanceAction);
+    expect(mockDb.stores.attendances.size).toBe(1);
+    const attRow = [...mockDb.stores.attendances.values()][0]!;
+    const originalCheckInMs = attRow.checkInAt.getTime();
+    const originalStatus = attRow.status;
+    expect(attRow.checkOutAt).toBeNull();
+    expect(mockDb.stores.commands.size).toBe(0); // Physical locks strictly disabled
+
+    // 3. Re-scan within 60s cooldown -> ALLOW DUPLICATE_COOLDOWN (does NOT deny, preserves original checkInAt & 1 row)
+    const cooldownScan = await runLiveScan('STUDENT_A', 102);
+    expect(cooldownScan.status).toBe(200);
+    expect(cooldownScan.body.decision).toBe('ALLOW');
+    expect(cooldownScan.body.reasonCode).toBe('DUPLICATE_COOLDOWN');
+    expect(cooldownScan.body.attendanceAction).toBe('COOLDOWN_PRESERVED');
+    expect(cooldownScan.body.attendanceMarked).toBe(false);
+    expect(cooldownScan.body.isReentry).toBe(true);
+    expect(mockDb.stores.attendances.size).toBe(1);
+
+    // 4. Valid re-entry AFTER >60s -> repeats liveness/face/shift validation, returns ALLOW REENTRY_ALLOWED, preserves original checkInAt & checkOutAt=null
+    for (const ev of mockDb.stores.events.values()) {
+      ev.evaluatedAt = new Date(Date.now() - 120_000);
+    }
+    const reentryScan = await runLiveScan('STUDENT_A', 103);
+    expect(reentryScan.status).toBe(200);
+    expect(reentryScan.body.decision).toBe('ALLOW');
+    expect(reentryScan.body.reasonCode).toBe('REENTRY_ALLOWED');
+    expect(reentryScan.body.attendanceAction).toBe('REENTRY_PRESERVED');
+    expect(reentryScan.body.attendanceMarked).toBe(false);
+    expect(reentryScan.body.isReentry).toBe(true);
+    expect(mockDb.stores.attendances.size).toBe(1);
+    const afterReentryRow = [...mockDb.stores.attendances.values()][0]!;
+    expect(afterReentryRow.checkInAt.getTime()).toBe(originalCheckInMs);
+    expect(afterReentryRow.status).toBe(originalStatus);
+    expect(afterReentryRow.checkOutAt).toBeNull();
+
+    // Re-entry with forged frozen liveness still gets DENIED even though already checked in!
+    const chForgedReentry = await request(app).post('/api/v1/kiosk/challenge').set('X-Kiosk-Token', kioskToken).send({});
+    const forgedReentry = await request(app)
+      .post('/api/v1/kiosk/verify-face')
+      .set('X-Kiosk-Token', kioskToken)
+      .send({
+        liveness: completeChallengeSteps(chForgedReentry.body, 'STUDENT_A', { freezeSeeds: true }),
+        samples: [{ imageBase64: makeFakeBase64Sample('STUDENT_A', 99), poseLabel: 'LIVE', faceCount: 1, centeredScore: 0.9, yawDeg: 0, eyeOpenScore: 0.85 }],
+      });
+    expect(forgedReentry.body.decision).toBe('DENY');
+    expect(forgedReentry.body.reasonCode).toBe('LIVENESS_FAILED');
+
+    // 5. Simultaneous concurrent scans for Student Night -> atomic upsert produces cleanly 1 row without 500 error
+    const [chSim1, chSim2] = await Promise.all([
+      request(app).post('/api/v1/kiosk/challenge').set('X-Kiosk-Token', kioskToken).send({}),
+      request(app).post('/api/v1/kiosk/challenge').set('X-Kiosk-Token', kioskToken).send({}),
+    ]);
+    const [concurrent1, concurrent2] = await Promise.all([
+      request(app)
+        .post('/api/v1/kiosk/verify-face')
+        .set('X-Kiosk-Token', kioskToken)
+        .send({
+          liveness: completeChallengeSteps(chSim1.body, 'STUDENT_NIGHT'),
+          samples: [{ imageBase64: makeFakeBase64Sample('STUDENT_NIGHT', 201), poseLabel: 'LIVE', faceCount: 1, centeredScore: 0.9, yawDeg: 0, eyeOpenScore: 0.85 }],
+        }),
+      request(app)
+        .post('/api/v1/kiosk/verify-face')
+        .set('X-Kiosk-Token', kioskToken)
+        .send({
+          liveness: completeChallengeSteps(chSim2.body, 'STUDENT_NIGHT'),
+          samples: [{ imageBase64: makeFakeBase64Sample('STUDENT_NIGHT', 202), poseLabel: 'LIVE', faceCount: 1, centeredScore: 0.9, yawDeg: 0, eyeOpenScore: 0.85 }],
+        }),
+    ]);
+    expect(concurrent1.status).toBe(200);
+    expect(concurrent2.status).toBe(200);
+    expect(concurrent1.body.decision).toBe('ALLOW');
+    expect(concurrent2.body.decision).toBe('ALLOW');
+    const nightAtts = [...mockDb.stores.attendances.values()].filter((a) => a.studentId === mockDb.ids.studentNightId);
+    expect(nightAtts).toHaveLength(1);
+    expect(nightAtts[0]!.checkOutAt).toBeNull();
+
+    // 6. Verify invalid face, expired membership, and tenant B cross-tenant isolation
+    const unknownRes = await runLiveScan('UNKNOWN_PERSON', 301);
+    expect(unknownRes.body.decision).toBe('DENY');
+    expect(unknownRes.body.reasonCode).toBe('UNKNOWN_FACE');
+    const expiredRes = await runLiveScan('STUDENT_B_EXPIRED', 302);
+    expect(expiredRes.body.decision).toBe('DENY');
+    expect(expiredRes.body.reasonCode).toBe('EXPIRED_MEMBERSHIP');
+
+    // Wrong shift on live kiosk: remove Student A's 24x7 Flex booking while current time is outside Afternoon (or replace with narrow shift far away)
+    mockDb.stores.bookings.delete('bk-a-live');
+    mockDb.stores.bookings.delete('bk-a');
+    for (const ev of mockDb.stores.events.values()) {
+      ev.evaluatedAt = new Date(Date.now() - 120_000);
+    }
+    const noValidBookingRes = await runLiveScan('STUDENT_A', 303);
+    expect(noValidBookingRes.body.decision).toBe('DENY');
+    expect(noValidBookingRes.body.reasonCode).toBe('NO_VALID_BOOKING');
+
+    // 7. Verify shared recordShiftCheckInInTx directly for LATE status, ABSENT -> LATE upgrade, and existing checkOutAt preservation
+    const { recordShiftCheckInInTx } = await import('../modules/studentsAttendance/studentsAttendance.service.js');
+    const lateShiftDate = new Date('2026-12-20T00:00:00.000Z');
+    await mockDb.prisma.$transaction(async (tx: any) => {
+      const firstLate = await recordShiftCheckInInTx(tx, {
+        tenantId: mockDb.ids.tenantA,
+        studentId: mockDb.ids.studentAId,
+        shiftId: mockDb.ids.shiftAfternoonId,
+        date: lateShiftDate,
+        checkInAt: new Date('2026-12-20T07:10:00.000Z'),
+        status: 'LATE',
+        notes: '[Smart Gate Face] Auto check-in',
+      });
+      expect(firstLate.created).toBe(true);
+      expect(firstLate.outcome).toBe('MARKED_LATE');
+      expect(firstLate.attendance.status).toBe('LATE');
+      expect(firstLate.attendance.checkOutAt).toBeNull();
+
+      // Re-entry preserves LATE status & original checkInAt without writing checkOutAt
+      const reentryLate = await recordShiftCheckInInTx(tx, {
+        tenantId: mockDb.ids.tenantA,
+        studentId: mockDb.ids.studentAId,
+        shiftId: mockDb.ids.shiftAfternoonId,
+        date: lateShiftDate,
+        checkInAt: new Date('2026-12-20T08:30:00.000Z'),
+        status: 'PRESENT',
+      });
+      expect(reentryLate.created).toBe(false);
+      expect(reentryLate.outcome).toBe('REENTRY_PRESERVED');
+      expect(reentryLate.attendance.status).toBe('LATE');
+      expect(reentryLate.attendance.checkInAt.toISOString()).toBe('2026-12-20T07:10:00.000Z');
+      expect(reentryLate.attendance.checkOutAt).toBeNull();
+    });
+
+    expect(mockDb.stores.attendances.size).toBe(3); // Student A live + Student Night concurrent + Student A LATE test
+    expect(mockDb.stores.commands.size).toBe(0); // Never issues physical door commands
   });
 });

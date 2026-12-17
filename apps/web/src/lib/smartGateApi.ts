@@ -1,6 +1,7 @@
 import type {
   CreateScannerDeviceInput,
   EnrollStudentFaceInput,
+  FaceAttendanceAction,
   KioskVerifyFaceInput,
   LivenessChallengeType,
   OwnerVirtualTestVerifyFaceInput,
@@ -12,6 +13,7 @@ import { apiRequest } from './api';
 export interface SmartGateSettingsDto {
   timezone: string;
   gateFaceEnabled: boolean;
+  gateFaceAutoAttendanceEnabled: boolean;
   gateFaceThreshold: number;
   gateFaceMarginGap: number;
   gateFaceLivenessRequired: boolean;
@@ -96,6 +98,7 @@ export interface SmartGateEventDto {
   modelVersion: string | null;
   livenessPassed: boolean | null;
   simulatedAttendanceStatus: string | null;
+  attendanceAction?: FaceAttendanceAction | null;
   createdAt: string;
   student: { id: string; fullName: string; mobile: string } | null;
   device: { id: string; name: string; deviceCode: string; deviceRole: string } | null;
@@ -132,6 +135,10 @@ export interface VirtualFaceVerifyResponseDto {
   isVirtualGateOnly: true;
   simulatedDoorState: 'UNLOCKED_VIRTUAL' | 'LOCKED_VIRTUAL' | 'COOLDOWN_SUPPRESSED';
   simulatedAttendanceStatus: string | null;
+  attendanceMarked?: boolean;
+  isReentry?: boolean;
+  attendanceAction?: FaceAttendanceAction;
+  attendanceId?: string | null;
   student: { id: string; fullName: string } | null;
   matchedShift: {
     shiftId: string;
@@ -278,6 +285,7 @@ export function kioskHeartbeatApi(kioskToken: string) {
     tenant: { name: string; subdomainSlug: string };
     config: {
       gateFaceEnabled: boolean;
+      gateFaceAutoAttendanceEnabled: boolean;
       livenessRequired: boolean;
       timezone: string;
       enrolledCount: number;
