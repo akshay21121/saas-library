@@ -36,6 +36,12 @@ const envSchema = z
     WHATSAPP_ACCESS_TOKEN: z.string().trim().optional(),
     WHATSAPP_APP_SECRET: z.string().trim().optional(),
     WHATSAPP_WEBHOOK_VERIFY_TOKEN: z.string().trim().optional(),
+    SMART_GATE_ENCRYPTION_KEY: z
+      .string()
+      .min(32, 'SMART_GATE_ENCRYPTION_KEY must be at least 32 characters')
+      .optional(),
+    SMART_GATE_PREVIOUS_ENCRYPTION_KEYS: z.string().optional(),
+    SMART_GATE_PAIRING_LIMIT_PER_10M: z.coerce.number().int().min(1).max(200).default(10),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === 'production' && !data.JWT_ACCESS_SECRET) {
@@ -49,6 +55,9 @@ const envSchema = z
 
 export type AppEnv = z.infer<typeof envSchema> & {
   resolvedJwtSecret: string;
+  resolvedSmartGateEncryptionKey: string;
+  smartGateUsingDedicatedKey: boolean;
+  smartGatePreviousEncryptionKeys: string[];
   resolvedSmtpPassword: string | undefined;
 };
 
@@ -58,11 +67,20 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     const details = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
     throw new Error(`Invalid API environment configuration: ${details}`);
   }
+  const resolvedJwtSecret =
+    parsed.data.JWT_ACCESS_SECRET ??
+    'dev-only-insecure-secret-change-in-production-librarypilot';
+  const prevKeys = (parsed.data.SMART_GATE_PREVIOUS_ENCRYPTION_KEYS ?? '')
+    .split(',')
+    .map((k) => k.trim())
+    .filter((k) => k.length >= 16);
+
   return {
     ...parsed.data,
-    resolvedJwtSecret:
-      parsed.data.JWT_ACCESS_SECRET ??
-      'dev-only-insecure-secret-change-in-production-librarypilot',
+    resolvedJwtSecret,
+    resolvedSmartGateEncryptionKey: parsed.data.SMART_GATE_ENCRYPTION_KEY ?? resolvedJwtSecret,
+    smartGateUsingDedicatedKey: Boolean(parsed.data.SMART_GATE_ENCRYPTION_KEY),
+    smartGatePreviousEncryptionKeys: prevKeys,
     resolvedSmtpPassword: parsed.data.SMTP_PASSWORD ?? parsed.data.SMTP_PASS,
   };
 }

@@ -43,6 +43,8 @@ export const STRICT_TENANT_TABLES = [
   'whatsapp_broadcast_recipients',
   'biometric_devices',
   'student_biometric_identities',
+  'student_face_profiles',
+  'gate_liveness_challenges',
   'door_access_commands',
   'access_gate_events',
 ] as const;

@@ -45,7 +45,7 @@ import {
 import { useTenantTheme } from '@/lib/tenantTheme';
 import { useAuthStore } from '@/store/authStore';
 
-export function BiometricGatePage() {
+export function BiometricGatePage({ embeddedLegacy = false }: { embeddedLegacy?: boolean }) {
   const qc = useQueryClient();
   const theme = useTenantTheme();
   const { user } = useAuthStore();
@@ -252,37 +252,39 @@ export function BiometricGatePage() {
   return (
     <div className="space-y-6">
       {/* Header Banner (Orange + Blue theme) */}
-      <div
-        className="rounded-2xl p-6 text-white shadow-sm"
-        style={{ background: theme.gradient }}
-      >
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <Fingerprint className="h-6 w-6" />
-              <h2 className="text-xl font-bold tracking-tight sm:text-2xl">
-                Biometric Fingerprint Gate (Software POC)
-              </h2>
-              <Badge className="border-white/30 bg-white/15 text-white">
-                {enabled ? 'Enabled' : 'Disabled by Default'}
-              </Badge>
+      {!embeddedLegacy && (
+        <div
+          className="rounded-2xl p-6 text-white shadow-sm"
+          style={{ background: theme.gradient }}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Fingerprint className="h-6 w-6" />
+                <h2 className="text-xl font-bold tracking-tight sm:text-2xl">
+                  Biometric Fingerprint Gate (Software POC)
+                </h2>
+                <Badge className="border-white/30 bg-white/15 text-white">
+                  {enabled ? 'Enabled' : 'Disabled by Default'}
+                </Badge>
+              </div>
+              <p className="max-w-3xl text-sm text-white/90">
+                Shift-aware virtual door access control & attendance POC. Stores only opaque device user IDs (zero raw fingerprint images/templates).
+              </p>
             </div>
-            <p className="max-w-3xl text-sm text-white/90">
-              Shift-aware virtual door access control & attendance POC. Stores only opaque device user IDs (zero raw fingerprint images/templates).
-            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => refreshWorkspace()}
+              className="border-white/30 bg-white/10 text-white hover:bg-white/20"
+            >
+              <RefreshCw className="mr-1.5 h-4 w-4" />
+              Refresh
+            </Button>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => refreshWorkspace()}
-            className="border-white/30 bg-white/10 text-white hover:bg-white/20"
-          >
-            <RefreshCw className="mr-1.5 h-4 w-4" />
-            Refresh
-          </Button>
         </div>
-      </div>
+      )}
 
       {/* Physical Hardware Safety Notice */}
       <div

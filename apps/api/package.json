@@ -14,7 +14,8 @@
     "prisma:migrate": "prisma migrate deploy",
     "prisma:seed": "tsx prisma/seed.ts",
     "repair:seats": "tsx src/scripts/repairSeats.ts",
-    "clean:students": "tsx src/scripts/cleanStudentData.ts"
+    "clean:students": "tsx src/scripts/cleanStudentData.ts",
+    "download:face-models": "tsx src/scripts/downloadFaceModels.ts"
   },
   "dependencies": {
     "@librarypilot/shared": "workspace:*",
@@ -29,6 +30,8 @@
     "jose": "^6.0.8",
     "multer": "^1.4.5-lts.2",
     "nodemailer": "^6.10.0",
+    "onnxruntime-web": "^1.31.1",
+    "sharp": "^0.35.6",
     "zod": "^3.24.2"
   },
   "devDependencies": {

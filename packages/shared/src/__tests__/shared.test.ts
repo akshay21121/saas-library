@@ -5,12 +5,21 @@ import {
   DEFAULT_WHATSAPP_RECEIPT_TEMPLATE,
   DEFAULT_WHATSAPP_WELCOME_TEMPLATE,
   classifyHost,
+  computeAverageCentroid,
+  cosineSimilarity,
   customDomainSchema,
+  enrollStudentFaceSchema,
   evaluateBiometricShiftWindow,
   isReservedSubdomainSlug,
   isValidSliderCtaUrl,
+  kioskVerifyFaceSchema,
+  l2NormalizeEmbedding,
   mapStudentBiometricSchema,
+  matchFaceEmbedding1ToN,
   normalizeBroadcastPhoneNumber,
+  ownerVirtualTestVerifyFaceSchema,
+  pairKioskDeviceSchema,
+  updateScannerStatusSchema,
   renderWhatsappBroadcastMessage,
   renderWhatsappMessageTemplate,
   renderWhatsappReceiptTemplate,
@@ -333,5 +342,116 @@ describe('validateWhatsappMessageTemplate & renderWhatsappMessageTemplate', () =
         rawTemplate: 'base64-blob',
       }),
     ).toThrow();
+  });
+
+  it('computes L2-normalized face centroids and enforces threshold + margin gap in 1:N matching', () => {
+    const v1 = [1, 0, 0, 0];
+    const v2 = [0.95, 0.05, 0, 0];
+    const centroid = computeAverageCentroid([v1, v2]);
+    expect(cosineSimilarity(centroid, l2NormalizeEmbedding(v1))).toBeGreaterThan(0.99);
+
+    const enrolled = [
+      { studentId: 'stu-a', embedding: l2NormalizeEmbedding([1, 0, 0, 0]) },
+      { studentId: 'stu-b', embedding: l2NormalizeEmbedding([0, 1, 0, 0]) },
+    ];
+
+    const matched = matchFaceEmbedding1ToN({
+      probeEmbedding: [0.96, 0.1, 0, 0],
+      enrolledProfiles: enrolled,
+      threshold: 0.42,
+      marginGap: 0.08,
+    });
+    expect(matched.status).toBe('MATCHED');
+    if (matched.status === 'MATCHED') {
+      expect(matched.studentId).toBe('stu-a');
+    }
+
+    const unknown = matchFaceEmbedding1ToN({
+      probeEmbedding: [0, 0, 1, 0],
+      enrolledProfiles: enrolled,
+      threshold: 0.42,
+      marginGap: 0.08,
+    });
+    expect(unknown.status).toBe('UNKNOWN_FACE');
+
+    const ambiguous = matchFaceEmbedding1ToN({
+      probeEmbedding: [0.72, 0.69, 0, 0],
+      enrolledProfiles: enrolled,
+      threshold: 0.42,
+      marginGap: 0.08,
+    });
+    expect(ambiguous.status).toBe('AMBIGUOUS_MATCH');
+
+    expect(
+      matchFaceEmbedding1ToN({
+        probeEmbedding: [1, 0, 0, 0],
+        enrolledProfiles: [],
+        threshold: 0.42,
+        marginGap: 0.08,
+      }).status,
+    ).toBe('UNKNOWN_FACE');
+  });
+
+  it('requires explicit consent, >=3 samples, and strict fields on Smart Gate schemas', () => {
+    const sample = {
+      imageBase64: `data:image/jpeg;base64,${'A'.repeat(90)}`,
+      poseLabel: 'CENTER' as const,
+      faceCount: 1,
+      centeredScore: 0.9,
+      yawDeg: 0,
+      eyeOpenScore: 0.8,
+    };
+    expect(() =>
+      enrollStudentFaceSchema.parse({
+        consentAccepted: false,
+        samples: [sample, sample, sample],
+      }),
+    ).toThrow();
+    expect(() =>
+      enrollStudentFaceSchema.parse({
+        consentAccepted: true,
+        samples: [sample, sample],
+      }),
+    ).toThrow();
+    expect(() =>
+      pairKioskDeviceSchema.parse({
+        deviceCode: 'kiosk-front-1',
+        pairingCode: 'ABC12345',
+        unexpectedField: true,
+      }),
+    ).toThrow();
+
+    // Kiosk live schema must reject simulatedDate/simulatedTime & require >=2 frame images in liveness
+    const liveBody = {
+      liveness: {
+        challengeId: '11111111-1111-4111-8111-111111111111',
+        challengeNonce: 'nonce-12345678',
+        completedSteps: [
+          { action: 'BLINK' as const, imageBase64: sample.imageBase64, capturedAtMs: 1000 },
+          { action: 'TURN_LEFT' as const, imageBase64: sample.imageBase64, capturedAtMs: 1400 },
+        ],
+      },
+      samples: [sample],
+    };
+    expect(() => kioskVerifyFaceSchema.parse(liveBody)).not.toThrow();
+    expect(() =>
+      kioskVerifyFaceSchema.parse({ ...liveBody, simulatedDate: '2026-12-17', simulatedTime: '11:45' }),
+    ).toThrow();
+    expect(() =>
+      ownerVirtualTestVerifyFaceSchema.parse({ ...liveBody, simulatedDate: '2026-12-17', simulatedTime: '11:45' }),
+    ).not.toThrow();
+    expect(() =>
+      kioskVerifyFaceSchema.parse({
+        liveness: {
+          challengeId: '11111111-1111-4111-8111-111111111111',
+          challengeNonce: 'nonce-12345678',
+          completedSteps: [
+            { action: 'BLINK', observedDelta: 0.5, capturedAtMs: 1000 },
+          ],
+        },
+        samples: [sample],
+      }),
+    ).toThrow();
+    expect(updateScannerStatusSchema.parse({ isActive: false })).toEqual({ isActive: false });
   });
 });

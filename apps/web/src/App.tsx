@@ -10,6 +10,7 @@ import { LoginPage } from '@/pages/LoginPage';
 import { OwnerShellPage } from '@/pages/OwnerShellPage';
 import { ResetPasswordPage } from '@/pages/ResetPasswordPage';
 import { SuperAdminLoginPage } from '@/pages/SuperAdminLoginPage';
+import { SmartGateKioskPage } from '@/pages/kiosk/SmartGateKioskPage';
 import { SaasMarketingSitePage } from '@/pages/public/SaasMarketingSitePage';
 import { TenantPublicWebsitePage } from '@/pages/public/TenantPublicWebsitePage';
 
@@ -27,6 +28,7 @@ export function App() {
       <Route path="/site" element={<TenantPublicWebsitePage />} />
       <Route path="/site/:slug" element={<TenantPublicWebsitePage />} />
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/kiosk" element={<SmartGateKioskPage />} />
       <Route path="/activate" element={<ActivateAccountPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />

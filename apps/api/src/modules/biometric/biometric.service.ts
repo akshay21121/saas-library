@@ -2,14 +2,12 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, 
 import type { Prisma, PrismaClient } from '@prisma/client';
 import {
   ERROR_CODES,
-  evaluateBiometricShiftWindow,
   type AppRole,
   type ConfirmBiometricEntryInput,
   type CreateBiometricDeviceInput,
   type GatewayBiometricScanInput,
   type ListBiometricLogsQuery,
   type MapStudentBiometricInput,
-  type ShiftWindowCandidate,
   type UpdateBiometricDeviceInput,
   type UpdateBiometricSettingsInput,
   type VirtualBiometricScanInput,
@@ -18,6 +16,10 @@ import type { AppEnv } from '../../config/env.js';
 import { getPrismaClient } from '../../db/prisma.js';
 import { withPlatformContext, withTenantContext } from '../../db/tenantContext.js';
 import { AppError } from '../../utils/errors.js';
+import {
+  authorizeStudentMembershipAndShiftInTx,
+  isBookingCurrentlyActive,
+} from '../gate/authorizeEntry.js';
 import { getZonedDateTimeParts } from '../whatsapp/whatsappScheduler.service.js';
 
 export interface BiometricActor {
@@ -64,25 +66,6 @@ function decryptSecret(payload: string, appSecret: string): string {
     decipher.update(Buffer.from(dataHex, 'hex')),
     decipher.final(),
   ]).toString('utf8');
-}
-
-function isBookingCurrentlyActive(booking: {
-  status: string;
-  reservedUntil: Date | null;
-}): boolean {
-  if (booking.status === 'BOOKED') return true;
-  if (booking.status === 'RESERVED') {
-    if (!booking.reservedUntil) return true;
-    return booking.reservedUntil > new Date();
-  }
-  return false;
-}
-
-function formatDateOnly(value: Date | string | null | undefined): string | null {
-  if (!value) return null;
-  const d = typeof value === 'string' ? new Date(value) : value;
-  if (Number.isNaN(d.getTime())) return null;
-  return d.toISOString().slice(0, 10);
 }
 
 function parseUtcDateOnly(isoDate: string): Date {
@@ -612,6 +595,13 @@ export class BiometricAccessService {
     if (!found) {
       throw new AppError(401, ERROR_CODES.UNAUTHORIZED, 'Invalid biometric gateway API key');
     }
+    if (found.deviceRole === 'KIOSK_SCANNER') {
+      throw new AppError(
+        403,
+        ERROR_CODES.FORBIDDEN,
+        'Kiosk scanner credentials cannot authenticate against biometric gateway endpoints.',
+      );
+    }
     if (found.tenant.status === 'SUSPENDED') {
       throw new AppError(403, ERROR_CODES.TENANT_SUSPENDED, 'Library tenant is suspended');
     }
@@ -813,170 +803,61 @@ export class BiometricAccessService {
           });
         }
 
-        const student = identity.student;
-        if (!student || !student.isActive) {
-          return recordDenial({
-            reasonCode: 'STUDENT_INACTIVE',
-            reasonMessage: `Student "${student?.fullName ?? deviceUserId}" is marked inactive.`,
-            studentId: student?.id ?? null,
-            studentName: student?.fullName ?? null,
-          });
-        }
-
-        const [admissions, bookings, shifts, renewals] = await Promise.all([
-          tx.admission.findMany({
-            where: { tenantId, studentId: student.id },
-            orderBy: { createdAt: 'desc' },
-          }),
-          tx.booking.findMany({
-            where: {
-              tenantId,
-              studentId: student.id,
-              status: { in: ['BOOKED', 'RESERVED'] },
-            },
-          }),
-          tx.shift.findMany({
-            where: { tenantId, isActive: true },
-          }),
-          typeof (tx as any).membershipRenewal?.findMany === 'function'
-            ? (tx as any).membershipRenewal.findMany({
-                where: { tenantId, studentId: student.id },
-              })
-            : Promise.resolve([]),
-        ]);
-
-        const nonCancelledAdmissions = admissions.filter(
-          (a) => a.status !== 'CANCELLED' && a.status !== 'SUSPENDED',
-        );
-
-        const resolveAdmEnd = (adm: (typeof admissions)[number]): string | null => {
-          const fromAdm = formatDateOnly(adm.endDate);
-          if (fromAdm) return fromAdm;
-          const bMatch =
-            bookings.find((b) => b.admissionId === adm.id && b.endDate) ??
-            bookings.find((b) => isBookingCurrentlyActive(b) && b.endDate);
-          if (bMatch?.endDate) return formatDateOnly(bMatch.endDate);
-          const ren = (renewals as Array<{ newAdmissionId: string; newEndDate: Date }>).find(
-            (r) => r.newAdmissionId === adm.id,
-          );
-          return ren ? formatDateOnly(ren.newEndDate) : null;
-        };
-
-        const coveringAdmission = nonCancelledAdmissions.find((adm) => {
-          if (adm.status !== 'ACTIVE') return false;
-          const startIso = formatDateOnly(adm.startDate);
-          const endIso = resolveAdmEnd(adm);
-          return Boolean(startIso && startIso <= localDateIso && (endIso === null || endIso >= localDateIso));
-        });
-
-        if (!coveringAdmission) {
-          const hasExpired = nonCancelledAdmissions.some((adm) => {
-            const endIso = resolveAdmEnd(adm);
-            return Boolean(endIso && endIso < localDateIso);
-          });
-          return recordDenial({
-            reasonCode: hasExpired ? 'EXPIRED_MEMBERSHIP' : 'NO_ACTIVE_MEMBERSHIP',
-            reasonMessage: hasExpired
-              ? `Membership for ${student.fullName} has expired as of ${localDateIso}. Door remains locked.`
-              : `No active membership covers ${localDateIso} for ${student.fullName}.`,
-            studentId: student.id,
-            studentName: student.fullName,
-          });
-        }
-
-        const shiftMap = new Map(shifts.map((s) => [s.id, s]));
-        const candidates: ShiftWindowCandidate[] = [];
-        for (const b of bookings) {
-          if (!isBookingCurrentlyActive(b)) continue;
-          const shift = shiftMap.get(b.shiftId);
-          if (!shift) continue;
-          candidates.push({
-            bookingId: b.id,
-            shiftId: shift.id,
-            shiftName: shift.name,
-            shiftShortLabel: shift.shortLabel,
-            startTime: shift.startTime,
-            endTime: shift.endTime,
-            isOvernight: shift.isOvernight,
-            workingDays: shift.workingDays,
-            bookingStartDateIso: formatDateOnly(b.startDate) ?? localDateIso,
-            bookingEndDateIso: formatDateOnly(b.endDate),
-          });
-        }
-
-        if (candidates.length === 0) {
-          return recordDenial({
-            reasonCode: 'NO_VALID_BOOKING',
-            reasonMessage: `${student.fullName} has an active membership but no valid active seat booking.`,
-            studentId: student.id,
-            admissionId: coveringAdmission.id,
-            studentName: student.fullName,
-          });
-        }
-
-        const earlyMinutes = setting.biometricEarlyEntryMinutes ?? 15;
-        const cutoffMode =
-          (setting.biometricEntryCutoffMode as 'SHIFT_END' | 'MINUTES_AFTER_START') ?? 'SHIFT_END';
-        const matched = evaluateBiometricShiftWindow({
-          candidates,
+        const authRes = await authorizeStudentMembershipAndShiftInTx(tx, {
+          tenantId,
+          studentId: identity.studentId,
           localDateIso,
           localTimeHhMm,
-          earlyEntryMinutes: earlyMinutes,
-          entryCutoffMode: cutoffMode,
+          evaluatedAt,
+          earlyEntryMinutes: setting.biometricEarlyEntryMinutes ?? 15,
+          entryCutoffMode:
+            (setting.biometricEntryCutoffMode as 'SHIFT_END' | 'MINUTES_AFTER_START') ??
+            'SHIFT_END',
           entryCutoffMinutes: setting.biometricEntryCutoffMinutes,
+          duplicateCooldownSeconds: setting.biometricDuplicateCooldownSeconds ?? 60,
         });
 
-        if (!matched) {
-          const summaryList = candidates
-            .map((c) => `${c.shiftName} (${c.startTime}–${c.endTime})`)
-            .join(', ');
+        if (!authRes) {
           return recordDenial({
-            reasonCode: 'OUTSIDE_SHIFT_WINDOW',
-            reasonMessage: `Entry at ${localTimeHhMm} is outside allowed window (early grace: ${earlyMinutes} min) for ${summaryList}.`,
-            studentId: student.id,
-            admissionId: coveringAdmission.id,
-            studentName: student.fullName,
+            reasonCode: 'UNKNOWN_USER',
+            reasonMessage: `No student found for device user "${deviceUserId}".`,
           });
         }
 
-        // Duplicate scan & repeated unlock guard within configured cooldownSeconds
-        const cooldownSeconds = setting.biometricDuplicateCooldownSeconds ?? 60;
-        const recentAllow = await tx.accessGateEvent.findFirst({
-          where: {
-            tenantId,
-            studentId: student.id,
-            shiftId: matched.shiftId,
-            decision: 'ALLOW',
-            localDate: localDateIso,
-          },
-          orderBy: { evaluatedAt: 'desc' },
-        });
+        if (authRes.decision === 'DENY') {
+          return recordDenial({
+            reasonCode: authRes.reasonCode,
+            reasonMessage: authRes.reasonMessage,
+            studentId: authRes.student.id,
+            admissionId: authRes.admissionId,
+            studentName: authRes.student.fullName,
+          });
+        }
 
-        if (
-          recentAllow &&
-          Math.abs(evaluatedAt.getTime() - recentAllow.evaluatedAt.getTime()) < cooldownSeconds * 1000
-        ) {
-          const dupMsg = `Repeated scan within ${cooldownSeconds}s cooldown for ${matched.shiftName}; repeated door unlock suppressed and attendance preserved.`;
+        const matched = authRes.matchedShift;
+
+        if (authRes.duplicateCooldown) {
           const event = await tx.accessGateEvent.create({
             data: {
               tenantId,
               deviceId: device.id,
-              studentId: student.id,
+              studentId: authRes.student.id,
               deviceUserId,
               shiftId: matched.shiftId,
               bookingId: matched.bookingId,
-              admissionId: coveringAdmission.id,
-              commandId: recentAllow.commandId,
-              attendanceId: recentAllow.attendanceId,
+              admissionId: authRes.admissionId,
+              commandId: authRes.recentAllowEvent?.commandId ?? null,
+              attendanceId: authRes.recentAllowEvent?.attendanceId ?? null,
+              credentialType: 'FINGERPRINT_ID',
               direction: 'ENTRY',
               decision: 'ALLOW',
               reasonCode: 'DUPLICATE_COOLDOWN',
-              reasonMessage: dupMsg.slice(0, 255),
+              reasonMessage: authRes.reasonMessage.slice(0, 255),
               evaluatedAt,
               localDate: localDateIso,
               localTime: localTimeHhMm,
-              entryConfirmed: recentAllow.entryConfirmed,
-              entryConfirmedAt: recentAllow.entryConfirmedAt,
+              entryConfirmed: authRes.recentAllowEvent?.entryConfirmed ?? false,
+              entryConfirmedAt: authRes.recentAllowEvent?.entryConfirmedAt ?? null,
               isSimulated,
               idempotencyKey: params.scanIdempotencyKey ?? null,
             },
@@ -985,13 +866,13 @@ export class BiometricAccessService {
           return {
             decision: 'ALLOW' as const,
             reasonCode: 'DUPLICATE_COOLDOWN',
-            reasonMessage: dupMsg,
+            reasonMessage: authRes.reasonMessage,
             idempotentReplay: false,
             duplicateCooldown: true,
             event,
             doorCommand: null,
             matchedShift: matched,
-            student: { id: student.id, fullName: student.fullName },
+            student: authRes.student,
           };
         }
 
@@ -999,7 +880,7 @@ export class BiometricAccessService {
           data: {
             tenantId,
             deviceId: device.id,
-            studentId: student.id,
+            studentId: authRes.student.id,
             shiftId: matched.shiftId,
             bookingId: matched.bookingId,
             sessionDate: parseUtcDateOnly(matched.sessionDateIso),
@@ -1011,17 +892,18 @@ export class BiometricAccessService {
           },
         });
 
-        const allowMsg = `Authorized entry for ${student.fullName} (${matched.shiftName}: allowed ${matched.allowedFromHhMm}–${matched.allowedUntilHhMm}). Door unlock issued; awaiting entry confirmation.`;
+        const allowMsg = `Authorized entry for ${authRes.student.fullName} (${matched.shiftName}: allowed ${matched.allowedFromHhMm}–${matched.allowedUntilHhMm}). Door unlock issued; awaiting entry confirmation.`;
         const event = await tx.accessGateEvent.create({
           data: {
             tenantId,
             deviceId: device.id,
-            studentId: student.id,
+            studentId: authRes.student.id,
             deviceUserId,
             shiftId: matched.shiftId,
             bookingId: matched.bookingId,
-            admissionId: coveringAdmission.id,
+            admissionId: authRes.admissionId,
             commandId: command.id,
+            credentialType: 'FINGERPRINT_ID',
             direction: 'ENTRY',
             decision: 'ALLOW',
             reasonCode: 'AUTHORIZED',
@@ -1044,7 +926,7 @@ export class BiometricAccessService {
           event,
           doorCommand: command,
           matchedShift: matched,
-          student: { id: student.id, fullName: student.fullName },
+          student: authRes.student,
         };
       },
       { client: this.prisma },

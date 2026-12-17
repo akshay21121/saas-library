@@ -61,6 +61,45 @@ describe('Biometric Fingerprint Gate POC Owner Panel UI', () => {
           return { ok: true, json: async () => ({ notifications: [], unreadCount: 0, subscriptionAlert: null }) };
         }
 
+        if (url.includes('/owner/gate/workspace')) {
+          return {
+            ok: true,
+            json: async () => ({
+              settings: {
+                timezone: 'Asia/Kolkata',
+                gateFaceEnabled: false,
+                gateFaceThreshold: 0.42,
+                gateFaceMarginGap: 0.08,
+                gateFaceLivenessRequired: true,
+                gateFaceRetentionDays: 30,
+                biometricAccessEnabled: enabled,
+                biometricEarlyEntryMinutes: 15,
+                biometricEntryCutoffMode: 'SHIFT_END',
+                biometricEntryCutoffMinutes: null,
+                biometricDuplicateCooldownSeconds: 60,
+              },
+              engineStatus: {
+                available: true,
+                modelVersion: 'sface_2021dec_onnx_v1',
+                preprocessVersion: 'aligned_rgb_112x112_u8_nchw_v1',
+                modelPath: '/models/face_recognition_sface_2021dec_int8.onnx',
+              },
+              metrics: {
+                totalEnrolledStudents: 0,
+                activeScanners: 0,
+                onlineScanners: 0,
+                recentFaceAttempts: 0,
+                faceAllowedCount: 0,
+                faceDeniedCount: 0,
+                studentsWithoutFaceEnrollment: 0,
+              },
+              devices: [],
+              students: [],
+              logs: [],
+            }),
+          };
+        }
+
         if (url.includes('/owner/biometric/workspace')) {
           return {
             ok: true,
@@ -191,12 +230,15 @@ describe('Biometric Fingerprint Gate POC Owner Panel UI', () => {
       </QueryClientProvider>,
     );
 
-    // Navigate via Biometric Gate sidebar link
-    const bioLink = await screen.findByRole('link', { name: 'Biometric Gate' });
-    expect(bioLink).toHaveAttribute('href', '/owner/biometric');
-    fireEvent.click(bioLink);
+    // Navigate via Smart Gate Access sidebar link -> Legacy Fingerprint POC tab
+    const gateLink = await screen.findByRole('link', { name: 'Smart Gate Access' });
+    expect(gateLink).toHaveAttribute('href', '/owner/gate');
+    fireEvent.click(gateLink);
 
-    expect(await screen.findByText(/Biometric Fingerprint Gate \(Software POC\)/i)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /Smart Gate Access/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /Legacy Fingerprint POC/i }));
+
+    expect(await screen.findByText(/Access Timing Settings/i)).toBeInTheDocument();
 
     // Register virtual device
     fireEvent.change(screen.getByLabelText(/Device Name/i), { target: { value: 'Main Gate POC' } });

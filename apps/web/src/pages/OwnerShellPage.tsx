@@ -5,7 +5,6 @@ import {
   BarChart3,
   Building2,
   Clock,
-  Fingerprint,
   Globe,
   Grid2x2,
   LayoutDashboard,
@@ -14,6 +13,7 @@ import {
   Menu,
   Palette,
   Receipt,
+  ScanFace,
   Users,
   X,
 } from 'lucide-react';
@@ -33,7 +33,7 @@ import { OwnerOverviewPage } from './owner/OwnerOverviewPage';
 import { SeatManagementPage } from './owner/SeatManagementPage';
 import { ShiftsFeesPage } from './owner/ShiftsFeesPage';
 import { StudentsAttendancePage } from './owner/StudentsAttendancePage';
-import { BiometricGatePage } from './owner/BiometricGatePage';
+import { SmartGatePage } from './owner/SmartGatePage';
 import { BillingWhatsappPage } from './owner/BillingWhatsappPage';
 import { WhatsappBroadcastPage } from './owner/WhatsappBroadcastPage';
 import { WebsiteDomainsPage } from './owner/WebsiteDomainsPage';
@@ -93,7 +93,7 @@ export function OwnerShellPage() {
     { to: '/owner/seats', end: false, label: 'Seats & Bookings', icon: Armchair },
     { to: '/owner/shifts-fees', end: false, label: 'Shifts & Fees', icon: Clock },
     { to: '/owner/students', end: false, label: 'Students & Attendance', icon: Users },
-    { to: '/owner/biometric', end: false, label: 'Biometric Gate', icon: Fingerprint },
+    { to: '/owner/gate', end: false, label: 'Smart Gate Access', icon: ScanFace },
     { to: '/owner/billing', end: false, label: 'Invoices & WhatsApp', icon: Receipt },
     { to: '/owner/broadcast', end: false, label: 'WhatsApp Broadcast', icon: Megaphone },
     { to: '/owner/website', end: false, label: 'Website & Domains', icon: Globe },
@@ -256,7 +256,8 @@ export function OwnerShellPage() {
               <Route path="seats" element={<SeatManagementPage />} />
               <Route path="shifts-fees" element={<ShiftsFeesPage />} />
               <Route path="students" element={<StudentsAttendancePage />} />
-              <Route path="biometric" element={<BiometricGatePage />} />
+              <Route path="gate" element={<SmartGatePage />} />
+              <Route path="biometric" element={<SmartGatePage />} />
               <Route path="billing" element={<BillingWhatsappPage />} />
               <Route path="broadcast" element={<WhatsappBroadcastPage />} />
               <Route path="website" element={<WebsiteDomainsPage />} />
