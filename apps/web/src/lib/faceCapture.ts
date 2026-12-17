@@ -10,6 +10,7 @@ export interface AnalyzedVideoFaceFrame {
   isBlurry: boolean;
   guidance: string;
   alignedCropBase64?: string;
+  wideContextBase64?: string;
 }
 
 export interface FaceLandmarkerController {
@@ -126,6 +127,58 @@ function extractAlignedFaceCrop112(
 }
 
 /**
+ * Captures unwarped 2.7x expanded face context JPEG (`160x160`) matching
+ * Silent-Face-Anti-Spoofing MiniFASNetV2 (`2.7_80x80`) scale & bezel context.
+ */
+function extractWideContextCrop160(
+  video: HTMLVideoElement,
+  bounds: { minX: number; maxX: number; minY: number; maxY: number },
+): string | undefined {
+  const vw = video.videoWidth || 640;
+  const vh = video.videoHeight || 480;
+  const boxW = Math.max(16, (bounds.maxX - bounds.minX) * vw);
+  const boxH = Math.max(16, (bounds.maxY - bounds.minY) * vh);
+  const effScale = Math.min((vh - 1) / boxH, (vw - 1) / boxW, 2.7);
+  const newW = boxW * effScale;
+  const newH = boxH * effScale;
+  const cx = ((bounds.minX + bounds.maxX) / 2) * vw;
+  const cy = ((bounds.minY + bounds.maxY) / 2) * vh;
+
+  let x1 = cx - newW / 2;
+  let y1 = cy - newH / 2;
+  let x2 = cx + newW / 2;
+  let y2 = cy + newH / 2;
+  if (x1 < 0) {
+    x2 -= x1;
+    x1 = 0;
+  }
+  if (y1 < 0) {
+    y2 -= y1;
+    y1 = 0;
+  }
+  if (x2 > vw - 1) {
+    x1 -= x2 - vw + 1;
+    x2 = vw - 1;
+  }
+  if (y2 > vh - 1) {
+    y1 -= y2 - vh + 1;
+    y2 = vh - 1;
+  }
+  const sx = Math.max(0, Math.floor(x1));
+  const sy = Math.max(0, Math.floor(y1));
+  const sw = Math.max(32, Math.min(vw - sx, Math.floor(x2) - sx + 1));
+  const sh = Math.max(32, Math.min(vh - sy, Math.floor(y2) - sy + 1));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 160;
+  canvas.height = 160;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return undefined;
+  ctx.drawImage(video, sx, sy, sw, sh, 0, 0, 160, 160);
+  return canvas.toDataURL('image/jpeg', 0.88);
+}
+
+/**
  * Loads MediaPipe FaceLandmarker cleanly in browser contexts using locally-hosted
  * WASM runtime (`/mediapipe/wasm`) and Apache-2.0 `face_landmarker.task` (`/models/face_landmarker.task`).
  */
@@ -223,6 +276,7 @@ export async function createMediaPipeFaceLandmarker(): Promise<FaceLandmarkerCon
       }
 
       const crop = extractAlignedFaceCrop112(video, bounds, lm);
+      const wideContextBase64 = extractWideContextCrop160(video, bounds);
       if (crop.brightness < 28) {
         return {
           ok: false,
@@ -258,6 +312,7 @@ export async function createMediaPipeFaceLandmarker(): Promise<FaceLandmarkerCon
         isBlurry: false,
         guidance: 'Capture ready.',
         alignedCropBase64: crop.imageBase64,
+        ...(wideContextBase64 ? { wideContextBase64 } : {}),
       };
     },
     dispose() {
@@ -268,6 +323,7 @@ export async function createMediaPipeFaceLandmarker(): Promise<FaceLandmarkerCon
 
 export function buildFaceSamplePayload(params: {
   imageBase64: string;
+  wideContextBase64?: string;
   poseLabel: FaceCaptureSampleInput['poseLabel'];
   centeredScore?: number;
   yawDeg?: number;
@@ -275,6 +331,7 @@ export function buildFaceSamplePayload(params: {
 }): FaceCaptureSampleInput {
   return {
     imageBase64: params.imageBase64,
+    ...(params.wideContextBase64 ? { wideContextBase64: params.wideContextBase64 } : {}),
     poseLabel: params.poseLabel,
     faceCount: 1,
     centeredScore: params.centeredScore ?? 0.9,
@@ -286,6 +343,7 @@ export function buildFaceSamplePayload(params: {
 export interface CapturedLivenessStep {
   action: LivenessChallengeType;
   imageBase64: string;
+  wideContextBase64?: string;
   observedDelta: number;
   capturedAtMs: number;
 }
@@ -309,18 +367,23 @@ export async function executeLivenessChallenge(params: {
     onPrompt?.(action);
     let achieved = 0;
     let stepCrop: string | undefined;
+    let stepWideCrop: string | undefined;
     const deadline = Date.now() + 5500;
 
     while (Date.now() < deadline) {
       const f = landmarker.analyzeFrame(video, true);
       onPrompt?.(action, f.guidance);
       if (f.faceCount === 1 && f.alignedCropBase64) {
-        if (!stepCrop) stepCrop = f.alignedCropBase64;
+        if (!stepCrop) {
+          stepCrop = f.alignedCropBase64;
+          stepWideCrop = f.wideContextBase64;
+        }
         if (action === 'BLINK') {
           const blinkAmt = 1 - f.eyeOpenScore;
           if (blinkAmt > achieved) {
             achieved = blinkAmt;
             stepCrop = f.alignedCropBase64;
+            stepWideCrop = f.wideContextBase64;
           }
           if (achieved >= 0.28) break;
         } else if (action === 'TURN_LEFT') {
@@ -328,6 +391,7 @@ export async function executeLivenessChallenge(params: {
           if (delta > achieved) {
             achieved = delta;
             stepCrop = f.alignedCropBase64;
+            stepWideCrop = f.wideContextBase64;
           }
           if (achieved >= 10) break;
         } else if (action === 'TURN_RIGHT') {
@@ -335,6 +399,7 @@ export async function executeLivenessChallenge(params: {
           if (delta > achieved) {
             achieved = delta;
             stepCrop = f.alignedCropBase64;
+            stepWideCrop = f.wideContextBase64;
           }
           if (achieved >= 10) break;
         }
@@ -348,6 +413,7 @@ export async function executeLivenessChallenge(params: {
         throw new Error(fallback.guidance || 'Could not capture clear liveness frame.');
       }
       stepCrop = fallback.alignedCropBase64;
+      stepWideCrop = fallback.wideContextBase64;
     }
 
     // Ensure minimum monotonic separation for server timing guard
@@ -361,6 +427,7 @@ export async function executeLivenessChallenge(params: {
     completedSteps.push({
       action,
       imageBase64: stepCrop,
+      ...(stepWideCrop ? { wideContextBase64: stepWideCrop } : {}),
       observedDelta: Number(achieved.toFixed(2)),
       capturedAtMs: nowTs,
     });

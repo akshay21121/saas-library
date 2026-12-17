@@ -8,6 +8,30 @@ export const DEFAULT_FACE_MATCH_THRESHOLD = 0.42;
 export const DEFAULT_FACE_MARGIN_GAP = 0.08;
 export const FACE_CONSENT_TEXT_VERSION = 'v1.0-biometric-poc-2026';
 
+export const MINIFASNET_V2_MODEL_VERSION = 'minifasnet_v2_2.7_80x80_onnx_v1';
+export const MINIFASNET_V2_PREPROCESS_VERSION = 'bgr_2.7x_80x80_u8_nchw_v1';
+export const MINIFASNET_V2_MODEL_URL =
+  'https://github.com/yakhyo/face-anti-spoofing/releases/download/weights/MiniFASNetV2.onnx';
+export const MINIFASNET_V2_MODEL_SHA256 =
+  'b32929adc2d9c34b9486f8c4c7bc97c1b69bc0ea9befefc380e4faae4e463907';
+
+export const YUNET_MODEL_VERSION = 'yunet_2023mar_640x640_onnx_v1';
+export const YUNET_MODEL_URL =
+  'https://huggingface.co/opencv/face_detection_yunet/resolve/3cc26e7f1014a5ee5d74a42acee58bafc9d0a310/face_detection_yunet_2023mar.onnx';
+export const YUNET_MODEL_SHA256 =
+  '8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4';
+
+export const GATE_FACE_PAD_MODES = ['OFF', 'LOG_ONLY', 'ENFORCE'] as const;
+export type GateFacePadMode = (typeof GATE_FACE_PAD_MODES)[number];
+
+export const PAD_DECISIONS = ['PASS', 'SPOOF', 'UNCERTAIN', 'ERROR', 'SKIPPED'] as const;
+export type PadDecision = (typeof PAD_DECISIONS)[number];
+
+export const DEFAULT_FACE_PAD_THRESHOLD = 0.7;
+export const DEFAULT_FACE_PAD_UNCERTAIN_MARGIN = 0.15;
+export const DEFAULT_WIDE_TIGHT_BINDING_MIN = 0.55;
+export const PAD_INFERENCE_TIMEOUT_MS = 8000;
+
 export const SFACE_INT8_MODEL_URL =
   'https://huggingface.co/opencv/face_recognition_sface/resolve/c140188d35b7d0050f2dcfdfb8fe3e98d516744f/face_recognition_sface_2021dec_int8.onnx';
 export const SFACE_INT8_MODEL_SHA256 =
@@ -47,6 +71,11 @@ export const FACE_GATE_REASON_CODES = [
   'OUTSIDE_SHIFT_WINDOW',
   'DUPLICATE_COOLDOWN',
   'RATE_LIMITED',
+  'PAD_SPOOF_DETECTED',
+  'PAD_UNCERTAIN',
+  'PAD_CROP_MISMATCH',
+  'PAD_UNAVAILABLE',
+  'PAD_TIMEOUT',
 ] as const;
 export type FaceGateReasonCode = (typeof FACE_GATE_REASON_CODES)[number];
 
@@ -70,6 +99,8 @@ export const updateSmartGateSettingsSchema = z
     gateFaceThreshold: z.coerce.number().min(0.25).max(0.95).default(DEFAULT_FACE_MATCH_THRESHOLD),
     gateFaceMarginGap: z.coerce.number().min(0.02).max(0.4).default(DEFAULT_FACE_MARGIN_GAP),
     gateFaceLivenessRequired: z.boolean().default(true),
+    gateFacePadMode: z.enum(GATE_FACE_PAD_MODES).default('OFF'),
+    gateFacePadThreshold: z.coerce.number().min(0.4).max(0.98).default(DEFAULT_FACE_PAD_THRESHOLD),
     gateFaceRetentionDays: z.coerce.number().int().min(1).max(365).default(30),
     biometricEarlyEntryMinutes: z.coerce.number().int().min(0).max(120).default(15),
     biometricEntryCutoffMode: z.enum(BIOMETRIC_ENTRY_CUTOFF_MODES).default('SHIFT_END'),
@@ -122,6 +153,12 @@ export const faceCaptureSampleSchema = z
       .trim()
       .min(64, 'Captured image payload is too small')
       .max(250_000, 'Aligned face image must be under 180 KB'),
+    wideContextBase64: z
+      .string()
+      .trim()
+      .min(64, 'Wide context image payload is too small')
+      .max(350_000, 'Wide context face image must be under 250 KB')
+      .optional(),
     poseLabel: z.enum(['CENTER', 'LEFT', 'RIGHT', 'BLINK', 'LIVE']).default('CENTER'),
     faceCount: z.coerce.number().int().min(1).max(1, 'Exactly one centered face is required per sample'),
     centeredScore: z.coerce.number().min(0.4).max(1).default(0.85),
@@ -152,6 +189,12 @@ export const livenessChallengeStepSchema = z
       .trim()
       .min(64, 'Challenge frame image payload is required')
       .max(250_000, 'Challenge frame image must be under 180 KB'),
+    wideContextBase64: z
+      .string()
+      .trim()
+      .min(64, 'Challenge wide context image payload is too small')
+      .max(350_000, 'Challenge wide context image must be under 250 KB')
+      .optional(),
     observedDelta: z.coerce.number().min(0).max(180).optional(),
     capturedAtMs: z.coerce.number().int().positive(),
   })

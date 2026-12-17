@@ -5,15 +5,17 @@ import { ERROR_CODES, kioskVerifyFaceSchema, pairKioskDeviceSchema } from '@libr
 import type { AppEnv } from '../config/env.js';
 import { getPrismaClient } from '../db/prisma.js';
 import type { FaceEmbeddingEngine } from '../modules/gate/faceEngine.service.js';
+import type { FacePadEngine } from '../modules/gate/padEngine.service.js';
 import { SmartGateService } from '../modules/gate/smartGate.service.js';
 
 export function createKioskRouter(
   env: AppEnv,
   prisma: PrismaClient = getPrismaClient(),
   customFaceEngine?: FaceEmbeddingEngine,
+  customPadEngine?: FacePadEngine,
 ): Router {
   const router = Router();
-  const service = new SmartGateService(env, prisma, customFaceEngine);
+  const service = new SmartGateService(env, prisma, customFaceEngine, customPadEngine);
 
   // Strict brute-force limiter specifically protecting 6-character kiosk pairing endpoint
   const pairLimiter = rateLimit({

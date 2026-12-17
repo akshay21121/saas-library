@@ -2,9 +2,11 @@ import type {
   CreateScannerDeviceInput,
   EnrollStudentFaceInput,
   FaceAttendanceAction,
+  GateFacePadMode,
   KioskVerifyFaceInput,
   LivenessChallengeType,
   OwnerVirtualTestVerifyFaceInput,
+  PadDecision,
   PairKioskDeviceInput,
   UpdateSmartGateSettingsInput,
 } from '@librarypilot/shared';
@@ -17,6 +19,8 @@ export interface SmartGateSettingsDto {
   gateFaceThreshold: number;
   gateFaceMarginGap: number;
   gateFaceLivenessRequired: boolean;
+  gateFacePadMode: GateFacePadMode;
+  gateFacePadThreshold: number;
   gateFaceRetentionDays: number;
   biometricAccessEnabled: boolean;
   biometricEarlyEntryMinutes: number;
@@ -99,6 +103,12 @@ export interface SmartGateEventDto {
   livenessPassed: boolean | null;
   simulatedAttendanceStatus: string | null;
   attendanceAction?: FaceAttendanceAction | null;
+  padMode?: GateFacePadMode | null;
+  padDecision?: PadDecision | null;
+  padScore?: number | null;
+  padModelVersion?: string | null;
+  padLatencyMs?: number | null;
+  padReasonCode?: string | null;
   createdAt: string;
   student: { id: string; fullName: string; mobile: string } | null;
   device: { id: string; name: string; deviceCode: string; deviceRole: string } | null;
@@ -110,6 +120,15 @@ export interface SmartGateWorkspaceDto {
     modelVersion: string;
     preprocessVersion: string;
     modelPath: string;
+    reason?: string;
+  };
+  padEngineStatus?: {
+    available: boolean;
+    padModelVersion: string;
+    padPreprocessVersion: string;
+    yunetModelVersion: string;
+    padModelPath: string;
+    yunetModelPath: string;
     reason?: string;
   };
   settings: SmartGateSettingsDto;
@@ -152,6 +171,10 @@ export interface VirtualFaceVerifyResponseDto {
   } | null;
   livenessPassed: boolean;
   matchConfidence: number | null;
+  padMode?: GateFacePadMode;
+  padDecision?: PadDecision;
+  padScore?: number | null;
+  padReasonCode?: string | null;
   event: SmartGateEventDto;
 }
 
@@ -287,9 +310,12 @@ export function kioskHeartbeatApi(kioskToken: string) {
       gateFaceEnabled: boolean;
       gateFaceAutoAttendanceEnabled: boolean;
       livenessRequired: boolean;
+      gateFacePadMode?: GateFacePadMode;
+      gateFacePadThreshold?: number;
       timezone: string;
       enrolledCount: number;
       engineAvailable: boolean;
+      padAvailable?: boolean;
     };
   }>('/kiosk/heartbeat', kioskToken, { method: 'POST', body: '{}' });
 }

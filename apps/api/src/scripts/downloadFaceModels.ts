@@ -5,8 +5,12 @@ import { pathToFileURL } from 'node:url';
 import {
   MEDIAPIPE_FACE_LANDMARKER_SHA256,
   MEDIAPIPE_FACE_LANDMARKER_URL,
+  MINIFASNET_V2_MODEL_SHA256,
+  MINIFASNET_V2_MODEL_URL,
   SFACE_INT8_MODEL_SHA256,
   SFACE_INT8_MODEL_URL,
+  YUNET_MODEL_SHA256,
+  YUNET_MODEL_URL,
 } from '@librarypilot/shared';
 
 export interface VerifiedModelAsset {
@@ -34,6 +38,20 @@ export const VERIFIED_MODEL_ASSETS: readonly VerifiedModelAsset[] = [
     destRelativeToRepo: path.join('apps', 'web', 'public', 'models', 'face_landmarker.task'),
     minBytes: 1_000_000,
     expectedSha256: MEDIAPIPE_FACE_LANDMARKER_SHA256,
+  },
+  {
+    name: 'Silent-Face-Anti-Spoofing MiniFASNetV2 2.7x 80x80 ONNX (Apache-2.0)',
+    url: MINIFASNET_V2_MODEL_URL,
+    destRelativeToRepo: path.join('apps', 'api', 'models', 'MiniFASNetV2.onnx'),
+    minBytes: 1_500_000,
+    expectedSha256: MINIFASNET_V2_MODEL_SHA256,
+  },
+  {
+    name: 'OpenCV Zoo YuNet Face & 5-Landmark Detector ONNX (MIT)',
+    url: YUNET_MODEL_URL,
+    destRelativeToRepo: path.join('apps', 'api', 'models', 'face_detection_yunet_2023mar.onnx'),
+    minBytes: 200_000,
+    expectedSha256: YUNET_MODEL_SHA256,
   },
 ] as const;
 

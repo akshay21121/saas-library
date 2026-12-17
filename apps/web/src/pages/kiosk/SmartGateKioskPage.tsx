@@ -237,10 +237,19 @@ export function SmartGateKioskPage() {
         },
       });
 
-      setLivenessPrompt('Hold steady — verifying identity...');
-      await new Promise<void>((r) => window.setTimeout(r, 140));
-
-      const finalFrame = landmarkerRef.current.analyzeFrame(videoRef.current, true);
+      setLivenessPrompt('Look straight & hold steady — verifying identity & anti-spoofing...');
+      let finalFrame = landmarkerRef.current.analyzeFrame(videoRef.current, true);
+      const neutralDeadline = Date.now() + 900;
+      while (
+        Date.now() < neutralDeadline &&
+        (!finalFrame.ok ||
+          !finalFrame.alignedCropBase64 ||
+          Math.abs(finalFrame.yawDeg) > 14 ||
+          finalFrame.eyeOpenScore < 0.45)
+      ) {
+        await new Promise<void>((r) => window.setTimeout(r, 140));
+        finalFrame = landmarkerRef.current.analyzeFrame(videoRef.current, true);
+      }
       if (!finalFrame.ok || !finalFrame.alignedCropBase64) {
         setStatusText(finalFrame.guidance);
         setLivenessPrompt(null);
@@ -257,6 +266,7 @@ export function SmartGateKioskPage() {
         samples: [
           buildFaceSamplePayload({
             imageBase64: finalFrame.alignedCropBase64,
+            wideContextBase64: finalFrame.wideContextBase64,
             poseLabel: 'LIVE',
             centeredScore: finalFrame.centeredScore,
             yawDeg: finalFrame.yawDeg,

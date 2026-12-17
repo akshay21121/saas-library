@@ -39,9 +39,10 @@ export interface FaceEmbeddingEngine {
   }>;
   validateSampleQuality(imageBase64: string): Promise<ValidatedFaceImage>;
   extractEmbedding(imageBase64: string): Promise<ExtractedFaceEmbedding>;
+  extractEmbeddingFromRgb112?(rgb112: Uint8Array): Promise<ExtractedFaceEmbedding>;
 }
 
-function decodeBase64Image(imageBase64: string): Buffer {
+export function decodeBase64Image(imageBase64: string): Buffer {
   const cleaned = imageBase64.replace(/^data:image\/[a-zA-Z+]+;base64,/, '').trim();
   const buf = Buffer.from(cleaned, 'base64');
   if (buf.length < 32) {
@@ -320,7 +321,13 @@ export class OnnxSfaceFaceEngine implements FaceEmbeddingEngine {
 
   async extractEmbedding(imageBase64: string): Promise<ExtractedFaceEmbedding> {
     const validated = await this.validateSampleQuality(imageBase64);
+    return this.extractEmbeddingFromRgb112(validated.rgb112, validated.qualityScore);
+  }
 
+  async extractEmbeddingFromRgb112(
+    rgb112: Uint8Array,
+    qualityScore = 0.85,
+  ): Promise<ExtractedFaceEmbedding> {
     // Serialize ONNX inference calls so bounded server RAM is never exceeded
     let release!: () => void;
     const prev = this.inferenceQueue;
@@ -337,9 +344,9 @@ export class OnnxSfaceFaceEngine implements FaceEmbeddingEngine {
       const area = 112 * 112;
       const tensorData = new Float32Array(3 * area);
       for (let i = 0; i < area; i += 1) {
-        tensorData[i] = validated.rgb112[i * 3] ?? 0;
-        tensorData[area + i] = validated.rgb112[i * 3 + 1] ?? 0;
-        tensorData[2 * area + i] = validated.rgb112[i * 3 + 2] ?? 0;
+        tensorData[i] = rgb112[i * 3] ?? 0;
+        tensorData[area + i] = rgb112[i * 3 + 1] ?? 0;
+        tensorData[2 * area + i] = rgb112[i * 3 + 2] ?? 0;
       }
 
       const inputName = session.inputNames[0] ?? 'data';
@@ -364,7 +371,7 @@ export class OnnxSfaceFaceEngine implements FaceEmbeddingEngine {
 
         return {
           embedding: l2NormalizeEmbedding(rawOut),
-          qualityScore: validated.qualityScore,
+          qualityScore,
           modelVersion: SFACE_MODEL_VERSION,
           preprocessVersion: SFACE_PREPROCESS_VERSION,
         };

@@ -9,6 +9,7 @@ import { createApp } from '../app.js';
 import { loadEnv } from '../config/env.js';
 import { signAccessToken } from '../modules/auth/tokens.js';
 import { OnnxSfaceFaceEngine, type FaceEmbeddingEngine } from '../modules/gate/faceEngine.service.js';
+import type { FacePadEngine, PadEvaluationResult } from '../modules/gate/padEngine.service.js';
 import { SmartGateService } from '../modules/gate/smartGate.service.js';
 import { computeBufferSha256, ensureVerifiedModelAsset } from '../scripts/downloadFaceModels.js';
 import { AppError } from '../utils/errors.js';
@@ -158,6 +159,8 @@ function createSmartGateMockPrisma() {
         gateFaceThreshold: 0.42,
         gateFaceMarginGap: 0.08,
         gateFaceLivenessRequired: true,
+        gateFacePadMode: 'OFF',
+        gateFacePadThreshold: 0.7,
         gateFaceRetentionDays: 30,
       },
     ],
@@ -177,6 +180,8 @@ function createSmartGateMockPrisma() {
         gateFaceThreshold: 0.42,
         gateFaceMarginGap: 0.08,
         gateFaceLivenessRequired: true,
+        gateFacePadMode: 'OFF',
+        gateFacePadThreshold: 0.7,
         gateFaceRetentionDays: 30,
       },
     ],
@@ -638,6 +643,8 @@ function createSmartGateMockPrisma() {
     },
     stores: {
       devices,
+      libraries: undefined,
+      auditLogs,
       faceProfiles,
       challenges,
       events,
@@ -822,6 +829,8 @@ describe('Phase 1 Face-First Smart Gate Virtual POC (Security Remediated)', () =
         gateFaceThreshold: 0.42,
         gateFaceMarginGap: 0.08,
         gateFaceLivenessRequired: true,
+        gateFacePadMode: 'OFF',
+        gateFacePadThreshold: 0.7,
         gateFaceRetentionDays: 30,
         biometricEarlyEntryMinutes: 15,
         biometricEntryCutoffMode: 'SHIFT_END',
@@ -1048,6 +1057,8 @@ describe('Phase 1 Face-First Smart Gate Virtual POC (Security Remediated)', () =
         gateFaceThreshold: 0.42,
         gateFaceMarginGap: 0.08,
         gateFaceLivenessRequired: false,
+        gateFacePadMode: 'OFF',
+        gateFacePadThreshold: 0.7,
         gateFaceRetentionDays: 30,
         biometricEarlyEntryMinutes: 15,
         biometricEntryCutoffMode: 'SHIFT_END',
@@ -1210,6 +1221,8 @@ describe('Phase 1 Face-First Smart Gate Virtual POC (Security Remediated)', () =
         gateFaceThreshold: 0.42,
         gateFaceMarginGap: 0.08,
         gateFaceLivenessRequired: true,
+        gateFacePadMode: 'OFF',
+        gateFacePadThreshold: 0.7,
         gateFaceRetentionDays: 30,
         biometricEarlyEntryMinutes: 15,
         biometricEntryCutoffMode: 'SHIFT_END',
@@ -1388,5 +1401,362 @@ describe('Phase 1 Face-First Smart Gate Virtual POC (Security Remediated)', () =
 
     expect(mockDb.stores.attendances.size).toBe(3); // Student A live + Student Night concurrent + Student A LATE test
     expect(mockDb.stores.commands.size).toBe(0); // Never issues physical door commands
+  });
+});
+
+describe('Phase 2B Advanced Face Anti-Spoofing (PAD) Integration, Fail-Closed & Tenant Isolation', () => {
+  const env = loadEnv({
+    NODE_ENV: 'test',
+    JWT_ACCESS_SECRET: 'test-jwt-secret-key-at-least-32-chars-long',
+    SMART_GATE_ENCRYPTION_KEY: 'dedicated-biometric-template-key-at-least-32',
+  });
+
+  function createConfigurableMockPadEngine() {
+    let available = true;
+    const tagDecisions = new Map<string, Partial<PadEvaluationResult>>();
+
+    const engine: FacePadEngine & {
+      setAvailable: (v: boolean) => void;
+      setNextByTag: (tag: string, override: Partial<PadEvaluationResult>) => void;
+    } = {
+      setAvailable: (v) => {
+        available = v;
+      },
+      setNextByTag: (tag, override) => {
+        tagDecisions.set(tag, override);
+      },
+      getStatus: async () => ({
+        available,
+        padModelVersion: 'minifasnet_v2_2.7_80x80_onnx_v1',
+        padPreprocessVersion: 'bgr_2.7x_80x80_u8_nchw_v1',
+        yunetModelVersion: 'yunet_2023mar_640x640_onnx_v1',
+        padModelPath: '/mock/models/MiniFASNetV2.onnx',
+        yunetModelPath: '/mock/models/face_detection_yunet_2023mar.onnx',
+        ...(available ? {} : { reason: 'Mocked missing/corrupt PAD weights' }),
+      }),
+      evaluateVerificationEvidence: async (params) => {
+        if (!available) {
+          return {
+            decision: 'ERROR',
+            reasonCode: 'PAD_UNAVAILABLE',
+            reasonMessage: 'Mocked missing/corrupt PAD weights',
+            padScore: null,
+            printScore: null,
+            replayScore: null,
+            margin: null,
+            crossCropSimilarity: null,
+            challengeVerified: false,
+            challengeDetails: [],
+            modelVersion: 'minifasnet_v2_2.7_80x80_onnx_v1',
+            preprocessVersion: 'bgr_2.7x_80x80_u8_nchw_v1',
+            yunetModelVersion: 'yunet_2023mar_640x640_onnx_v1',
+            latencyMs: 3,
+            limitationNotes: [],
+          };
+        }
+        const { tag } = decodeTagFromBase64(params.wideContextBase64 ?? params.tightProbeBase64);
+        const override = tagDecisions.get(tag);
+        if (!params.wideContextBase64) {
+          return {
+            decision: 'ERROR',
+            reasonCode: 'PAD_CROP_MISMATCH',
+            reasonMessage: 'Wide-context 2.7x anti-spoofing frame is required.',
+            padScore: null,
+            printScore: null,
+            replayScore: null,
+            margin: null,
+            crossCropSimilarity: null,
+            challengeVerified: false,
+            challengeDetails: [],
+            modelVersion: 'minifasnet_v2_2.7_80x80_onnx_v1',
+            preprocessVersion: 'bgr_2.7x_80x80_u8_nchw_v1',
+            yunetModelVersion: 'yunet_2023mar_640x80_onnx_v1',
+            latencyMs: 2,
+            limitationNotes: [],
+          };
+        }
+        return {
+          decision: 'PASS',
+          reasonCode: null,
+          reasonMessage: 'PAD passed.',
+          padScore: 0.96,
+          printScore: 0.02,
+          replayScore: 0.02,
+          margin: 0.94,
+          crossCropSimilarity: 0.89,
+          challengeVerified: true,
+          challengeDetails: [],
+          modelVersion: 'minifasnet_v2_2.7_80x80_onnx_v1',
+          preprocessVersion: 'bgr_2.7x_80x80_u8_nchw_v1',
+          yunetModelVersion: 'yunet_2023mar_640x640_onnx_v1',
+          latencyMs: 12,
+          limitationNotes: [],
+          ...override,
+        };
+      },
+    };
+    return engine;
+  }
+
+  it('defaults PAD to OFF, supports LOG_ONLY shadow auditing, and enforces fail-closed PAD without breaking first entry, re-entry, concurrency, or tenant isolation', async () => {
+    const mockDb = createSmartGateMockPrisma();
+    const faceEngine = createFakeFaceEngine();
+    const padEngine = createConfigurableMockPadEngine();
+    const app = createApp(env, mockDb.prisma, undefined, undefined, undefined, undefined, faceEngine, padEngine);
+
+    const ownerAToken = await signAccessToken(
+      { sub: mockDb.ids.ownerAId, sid: mockDb.ids.sessionAId, role: 'LIBRARY_OWNER', tenantId: mockDb.ids.tenantA },
+      env,
+    );
+    const ownerBToken = await signAccessToken(
+      { sub: mockDb.ids.ownerBId, sid: mockDb.ids.sessionBId, role: 'LIBRARY_OWNER', tenantId: mockDb.ids.tenantB },
+      env,
+    );
+
+    // 1. Verify PAD defaults strictly to OFF for existing tenants
+    const wsDefault = await request(app)
+      .get('/api/v1/owner/gate/workspace')
+      .set('Authorization', `Bearer ${ownerAToken}`);
+    expect(wsDefault.status).toBe(200);
+    expect(wsDefault.body.settings.gateFacePadMode).toBe('OFF');
+    expect(wsDefault.body.settings.gateFacePadThreshold).toBe(0.7);
+    expect(wsDefault.body.padEngineStatus.available).toBe(true);
+
+    // Enroll Student A & Student Night + add 24x7 Flex live bookings
+    await request(app)
+      .post(`/api/v1/owner/gate/students/${mockDb.ids.studentAId}/face-enroll`)
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send(makeEnrollBody('STUDENT_A'));
+    await request(app)
+      .post(`/api/v1/owner/gate/students/${mockDb.ids.studentNightId}/face-enroll`)
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send(makeEnrollBody('STUDENT_NIGHT'));
+
+    mockDb.stores.bookings.set('bk-a-flex-2b', {
+      id: 'bk-a-flex-2b',
+      tenantId: mockDb.ids.tenantA,
+      studentId: mockDb.ids.studentAId,
+      seatId: 'seat-1',
+      shiftId: 'aaaaaaaa-3333-4333-8333-000000000004',
+      admissionId: 'adm-a',
+      status: 'BOOKED',
+      startDate: new Date(Date.now() - 86_400_000),
+      endDate: new Date(Date.now() + 30 * 86_400_000),
+      reservedUntil: null,
+    });
+    mockDb.stores.bookings.set('bk-n-flex-2b', {
+      id: 'bk-n-flex-2b',
+      tenantId: mockDb.ids.tenantA,
+      studentId: mockDb.ids.studentNightId,
+      seatId: 'seat-2',
+      shiftId: 'aaaaaaaa-3333-4333-8333-000000000004',
+      admissionId: 'adm-night',
+      status: 'BOOKED',
+      startDate: new Date(Date.now() - 86_400_000),
+      endDate: new Date(Date.now() + 30 * 86_400_000),
+      reservedUntil: null,
+    });
+
+    // Pair kiosk scanner
+    const devRes = await request(app)
+      .post('/api/v1/owner/gate/scanners')
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send({ name: 'Entrance 2B', deviceCode: 'KIOSK-2B-1' });
+    const pairRes = await request(app)
+      .post('/api/v1/kiosk/pair')
+      .send({ tenantSlug: 'test5', deviceCode: 'KIOSK-2B-1', pairingCode: devRes.body.pairingCode });
+    const kioskToken = pairRes.body.kioskToken as string;
+
+    const patchSettings = async (gateFacePadMode: 'OFF' | 'LOG_ONLY' | 'ENFORCE', gateFaceAutoAttendanceEnabled = true) =>
+      request(app)
+        .patch('/api/v1/owner/gate/settings')
+        .set('Authorization', `Bearer ${ownerAToken}`)
+        .send({
+          gateFaceEnabled: true,
+          gateFaceAutoAttendanceEnabled,
+          gateFaceThreshold: 0.42,
+          gateFaceMarginGap: 0.08,
+          gateFaceLivenessRequired: true,
+          gateFacePadMode,
+          gateFacePadThreshold: 0.7,
+          gateFaceRetentionDays: 30,
+          biometricEarlyEntryMinutes: 15,
+          biometricEntryCutoffMode: 'SHIFT_END',
+          biometricDuplicateCooldownSeconds: 60,
+        });
+
+    const scanWithWide = async (tightTag: string, wideTag?: string, seed = 400) => {
+      const ch = await request(app).post('/api/v1/kiosk/challenge').set('X-Kiosk-Token', kioskToken).send({});
+      return request(app)
+        .post('/api/v1/kiosk/verify-face')
+        .set('X-Kiosk-Token', kioskToken)
+        .send({
+          liveness: completeChallengeSteps(ch.body, tightTag),
+          samples: [
+            {
+              imageBase64: makeFakeBase64Sample(tightTag, seed),
+              ...(wideTag ? { wideContextBase64: makeFakeBase64Sample(wideTag, seed) } : {}),
+              poseLabel: 'LIVE',
+              faceCount: 1,
+              centeredScore: 0.91,
+              yawDeg: 0,
+              eyeOpenScore: 0.88,
+            },
+          ],
+        });
+    };
+
+    // 2. LOG_ONLY mode: records spoof result in event + AuditLog WITHOUT changing attendance decisions
+    await patchSettings('LOG_ONLY', true);
+    padEngine.setNextByTag('PHOTO_SPOOF', {
+      decision: 'SPOOF',
+      reasonCode: 'PAD_SPOOF_DETECTED',
+      reasonMessage: 'Simulated phone screen spoof',
+      padScore: 0.03,
+      replayScore: 0.96,
+      printScore: 0.01,
+      margin: -0.93,
+      latencyMs: 14,
+    });
+    const logOnlyRes = await scanWithWide('STUDENT_A', 'PHOTO_SPOOF', 401);
+    expect(logOnlyRes.status).toBe(200);
+    expect(logOnlyRes.body.decision).toBe('ALLOW'); // LOG_ONLY never blocks
+    expect(logOnlyRes.body.padMode).toBe('LOG_ONLY');
+    expect(logOnlyRes.body.padDecision).toBe('SPOOF');
+    expect(logOnlyRes.body.padScore).toBe(0.03);
+    expect(mockDb.stores.attendances.size).toBe(1);
+    const padAudits1 = mockDb.stores.auditLogs.filter((a) => a.action === 'SMART_GATE_PAD_EVALUATED');
+    expect(padAudits1.length).toBeGreaterThanOrEqual(1);
+    expect(padAudits1[padAudits1.length - 1]!.metadata.padMode).toBe('LOG_ONLY');
+    expect(padAudits1[padAudits1.length - 1]!.metadata.padScore).toBe(0.03);
+
+    // Clear attendances to verify clean ENFORCE fail-closed behavior from scratch
+    mockDb.stores.attendances.clear();
+    mockDb.stores.events.clear();
+
+    // 3. ENFORCE mode fail-closed checks (spoof, uncertain, timeout, missing weights, missing wide crop, forged challenge)
+    await patchSettings('ENFORCE', true);
+
+    // Spoof rejected before attendance
+    const spoofDeny = await scanWithWide('STUDENT_A', 'PHOTO_SPOOF', 402);
+    expect(spoofDeny.body.decision).toBe('DENY');
+    expect(spoofDeny.body.reasonCode).toBe('PAD_SPOOF_DETECTED');
+    expect(mockDb.stores.attendances.size).toBe(0);
+
+    // Uncertain score rejected before attendance
+    padEngine.setNextByTag('UNCERTAIN_FACE', {
+      decision: 'UNCERTAIN',
+      reasonCode: 'PAD_UNCERTAIN',
+      reasonMessage: 'Uncertain PAD score',
+      padScore: 0.58,
+      margin: 0.16,
+    });
+    const uncertainDeny = await scanWithWide('STUDENT_A', 'UNCERTAIN_FACE', 403);
+    expect(uncertainDeny.body.decision).toBe('DENY');
+    expect(uncertainDeny.body.reasonCode).toBe('PAD_UNCERTAIN');
+    expect(mockDb.stores.attendances.size).toBe(0);
+
+    // Inference timeout rejected fail-closed
+    padEngine.setNextByTag('TIMEOUT_FACE', {
+      decision: 'ERROR',
+      reasonCode: 'PAD_TIMEOUT',
+      reasonMessage: 'PAD ONNX evaluation timed out after 3000ms.',
+      padScore: null,
+      margin: null,
+    });
+    const timeoutDeny = await scanWithWide('STUDENT_A', 'TIMEOUT_FACE', 404);
+    expect(timeoutDeny.body.decision).toBe('DENY');
+    expect(timeoutDeny.body.reasonCode).toBe('PAD_TIMEOUT');
+    expect(mockDb.stores.attendances.size).toBe(0);
+
+    // Missing wide crop fails closed
+    const missingWideDeny = await scanWithWide('STUDENT_A', undefined, 405);
+    expect(missingWideDeny.body.decision).toBe('DENY');
+    expect(missingWideDeny.body.reasonCode).toBe('PAD_CROP_MISMATCH');
+    expect(mockDb.stores.attendances.size).toBe(0);
+
+    // Missing/corrupt weights fails closed
+    padEngine.setAvailable(false);
+    const missingWeightsDeny = await scanWithWide('STUDENT_A', 'STUDENT_A', 406);
+    expect(missingWeightsDeny.body.decision).toBe('DENY');
+    expect(missingWeightsDeny.body.reasonCode).toBe('PAD_UNAVAILABLE');
+    expect(mockDb.stores.attendances.size).toBe(0);
+    padEngine.setAvailable(true);
+
+    // 4. ENFORCE mode genuine Student A: first entry -> cooldown -> valid re-entry -> spoofed re-entry blocked!
+    const enforceFirst = await scanWithWide('STUDENT_A', 'STUDENT_A', 410);
+    expect(enforceFirst.body.decision).toBe('ALLOW');
+    expect(enforceFirst.body.reasonCode).toBe('ACCESS_ALLOWED');
+    expect(enforceFirst.body.attendanceMarked).toBe(true);
+    expect(enforceFirst.body.padDecision).toBe('PASS');
+    expect(mockDb.stores.attendances.size).toBe(1);
+    const firstRow = [...mockDb.stores.attendances.values()][0]!;
+    const origTs = firstRow.checkInAt.getTime();
+
+    // Cooldown (<60s)
+    const enforceCooldown = await scanWithWide('STUDENT_A', 'STUDENT_A', 411);
+    expect(enforceCooldown.body.decision).toBe('ALLOW');
+    expect(enforceCooldown.body.reasonCode).toBe('DUPLICATE_COOLDOWN');
+    expect(enforceCooldown.body.attendanceAction).toBe('COOLDOWN_PRESERVED');
+    expect(mockDb.stores.attendances.size).toBe(1);
+
+    // Re-entry (>60s)
+    for (const ev of mockDb.stores.events.values()) {
+      ev.evaluatedAt = new Date(Date.now() - 120_000);
+    }
+    const enforceReentry = await scanWithWide('STUDENT_A', 'STUDENT_A', 412);
+    expect(enforceReentry.body.decision).toBe('ALLOW');
+    expect(enforceReentry.body.reasonCode).toBe('REENTRY_ALLOWED');
+    expect(enforceReentry.body.attendanceAction).toBe('REENTRY_PRESERVED');
+    const rowAfterReentry = [...mockDb.stores.attendances.values()][0]!;
+    expect(rowAfterReentry.checkInAt.getTime()).toBe(origTs);
+    expect(rowAfterReentry.checkOutAt).toBeNull();
+
+    // Spoofed re-entry attempt MUST STILL DENY and leave original attendance untouched
+    const spoofReentry = await scanWithWide('STUDENT_A', 'PHOTO_SPOOF', 413);
+    expect(spoofReentry.body.decision).toBe('DENY');
+    expect(spoofReentry.body.reasonCode).toBe('PAD_SPOOF_DETECTED');
+    expect(mockDb.stores.attendances.size).toBe(1);
+    expect([...mockDb.stores.attendances.values()][0]!.checkInAt.getTime()).toBe(origTs);
+
+    // Concurrent scans in ENFORCE mode for Student Night -> 1 clean attendance row
+    const [conc1, conc2] = await Promise.all([
+      scanWithWide('STUDENT_NIGHT', 'STUDENT_NIGHT', 420),
+      scanWithWide('STUDENT_NIGHT', 'STUDENT_NIGHT', 421),
+    ]);
+    expect(conc1.body.decision).toBe('ALLOW');
+    expect(conc2.body.decision).toBe('ALLOW');
+    expect(
+      [...mockDb.stores.attendances.values()].filter((a) => a.studentId === mockDb.ids.studentNightId),
+    ).toHaveLength(1);
+
+    // Expired & reused challenges denied before PAD/attendance in ENFORCE mode
+    const chReuse = await request(app).post('/api/v1/kiosk/challenge').set('X-Kiosk-Token', kioskToken).send({});
+    const payloadReuse = {
+      liveness: completeChallengeSteps(chReuse.body, 'STUDENT_A'),
+      samples: [
+        {
+          imageBase64: makeFakeBase64Sample('STUDENT_A', 430),
+          wideContextBase64: makeFakeBase64Sample('STUDENT_A', 430),
+          poseLabel: 'LIVE',
+          faceCount: 1,
+          centeredScore: 0.9,
+          yawDeg: 0,
+          eyeOpenScore: 0.85,
+        },
+      ],
+    };
+    await request(app).post('/api/v1/kiosk/verify-face').set('X-Kiosk-Token', kioskToken).send(payloadReuse);
+    const replayDeny = await request(app).post('/api/v1/kiosk/verify-face').set('X-Kiosk-Token', kioskToken).send(payloadReuse);
+    expect(replayDeny.body.decision).toBe('DENY');
+    expect(replayDeny.body.reasonCode).toBe('CHALLENGE_REPLAYED');
+
+    // Tenant B isolation: Tenant B's PAD mode remains OFF & Tenant B cannot see Tenant A's PAD logs
+    const wsB = await request(app)
+      .get('/api/v1/owner/gate/workspace')
+      .set('Authorization', `Bearer ${ownerBToken}`);
+    expect(wsB.status).toBe(200);
+    expect(wsB.body.settings.gateFacePadMode).toBe('OFF');
+    expect(wsB.body.logs).toHaveLength(0);
   });
 });

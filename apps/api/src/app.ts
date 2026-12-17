@@ -18,6 +18,7 @@ import { createBiometricGatewayRouter } from './routes/biometricGateway.js';
 import { createHealthRouter } from './routes/health.js';
 import { createKioskRouter } from './routes/kiosk.js';
 import type { FaceEmbeddingEngine } from './modules/gate/faceEngine.service.js';
+import type { FacePadEngine } from './modules/gate/padEngine.service.js';
 import { createOwnerRouter } from './routes/owner.js';
 import { createPublicSiteRouter } from './routes/publicSite.js';
 import { createWebhooksRouter } from './routes/webhooks.js';
@@ -35,6 +36,7 @@ export function createApp(
   customWhatsappTransport?: WhatsappTransport,
   customDnsResolver?: DnsResolver,
   customFaceEngine?: FaceEmbeddingEngine,
+  customPadEngine?: FacePadEngine,
 ): Express {
   const env = customEnv ?? loadEnv();
   const prisma = customPrisma ?? getPrismaClient();
@@ -73,6 +75,7 @@ export function createApp(
       emailService,
       customDnsResolver,
       customFaceEngine,
+      customPadEngine,
     ),
   );
   app.use(
@@ -81,7 +84,7 @@ export function createApp(
   );
   app.use('/api/v1/webhooks', createWebhooksRouter(env, whatsappService));
   app.use('/api/v1/biometric', createBiometricGatewayRouter(env, prisma));
-  app.use('/api/v1/kiosk', createKioskRouter(env, prisma, customFaceEngine));
+  app.use('/api/v1/kiosk', createKioskRouter(env, prisma, customFaceEngine, customPadEngine));
   app.use('/api/v1/uploads', createUploadsRouter(env.UPLOAD_DIR));
 
   app.use(notFoundHandler);

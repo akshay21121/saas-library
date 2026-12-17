@@ -5,6 +5,7 @@ import {
   cosineSimilarity,
   DEFAULT_FACE_MARGIN_GAP,
   DEFAULT_FACE_MATCH_THRESHOLD,
+  DEFAULT_FACE_PAD_THRESHOLD,
   ERROR_CODES,
   LIVENESS_CHALLENGE_TYPES,
   matchFaceEmbedding1ToN,
@@ -12,10 +13,12 @@ import {
   type CreateScannerDeviceInput,
   type EnrollStudentFaceInput,
   type FaceAttendanceAction,
+  type GateFacePadMode,
   type KioskVerifyFaceInput,
   type ListSmartGateLogsQuery,
   type LivenessChallengeType,
   type OwnerVirtualTestVerifyFaceInput,
+  type PadDecision,
   type PairKioskDeviceInput,
   type UpdateSmartGateSettingsInput,
 } from '@librarypilot/shared';
@@ -31,6 +34,11 @@ import {
   OnnxSfaceFaceEngine,
   type FaceEmbeddingEngine,
 } from './faceEngine.service.js';
+import {
+  OnnxMiniFasNetPadEngine,
+  type FacePadEngine,
+  type PadEvaluationResult,
+} from './padEngine.service.js';
 
 export interface SmartGateActor {
   userId: string;
@@ -149,10 +157,14 @@ export class SmartGateService {
     private readonly env: AppEnv,
     private readonly prisma: PrismaClient = getPrismaClient(),
     private readonly faceEngine: FaceEmbeddingEngine = new OnnxSfaceFaceEngine(),
+    private readonly padEngine: FacePadEngine = new OnnxMiniFasNetPadEngine(),
   ) {}
 
   async getWorkspace(tenantId: string, readOnly: boolean) {
-    const engineStatus = await this.faceEngine.getStatus();
+    const [engineStatus, padEngineStatus] = await Promise.all([
+      this.faceEngine.getStatus(),
+      this.padEngine.getStatus(),
+    ]);
 
     return withTenantContext(
       tenantId,
@@ -167,6 +179,8 @@ export class SmartGateService {
               gateFaceThreshold: true,
               gateFaceMarginGap: true,
               gateFaceLivenessRequired: true,
+              gateFacePadMode: true,
+              gateFacePadThreshold: true,
               gateFaceRetentionDays: true,
               biometricAccessEnabled: true,
               biometricEarlyEntryMinutes: true,
@@ -300,6 +314,7 @@ export class SmartGateService {
 
         return {
           engineStatus,
+          padEngineStatus,
           settings: {
             timezone: setting?.timezone ?? 'Asia/Kolkata',
             gateFaceEnabled: setting?.gateFaceEnabled ?? false,
@@ -307,6 +322,8 @@ export class SmartGateService {
             gateFaceThreshold: setting?.gateFaceThreshold ?? DEFAULT_FACE_MATCH_THRESHOLD,
             gateFaceMarginGap: setting?.gateFaceMarginGap ?? DEFAULT_FACE_MARGIN_GAP,
             gateFaceLivenessRequired: setting?.gateFaceLivenessRequired ?? true,
+            gateFacePadMode: (setting?.gateFacePadMode as GateFacePadMode) ?? 'OFF',
+            gateFacePadThreshold: setting?.gateFacePadThreshold ?? DEFAULT_FACE_PAD_THRESHOLD,
             gateFaceRetentionDays: setting?.gateFaceRetentionDays ?? 30,
             biometricAccessEnabled: setting?.biometricAccessEnabled ?? false,
             biometricEarlyEntryMinutes: setting?.biometricEarlyEntryMinutes ?? 15,
@@ -363,6 +380,8 @@ export class SmartGateService {
             gateFaceThreshold: input.gateFaceThreshold,
             gateFaceMarginGap: input.gateFaceMarginGap,
             gateFaceLivenessRequired: input.gateFaceLivenessRequired,
+            gateFacePadMode: input.gateFacePadMode,
+            gateFacePadThreshold: input.gateFacePadThreshold,
             gateFaceRetentionDays: input.gateFaceRetentionDays,
             biometricEarlyEntryMinutes: input.biometricEarlyEntryMinutes,
             biometricEntryCutoffMode: input.biometricEntryCutoffMode,
@@ -389,6 +408,8 @@ export class SmartGateService {
               gateFaceThreshold: updated.gateFaceThreshold,
               gateFaceMarginGap: updated.gateFaceMarginGap,
               gateFaceLivenessRequired: updated.gateFaceLivenessRequired,
+              gateFacePadMode: updated.gateFacePadMode,
+              gateFacePadThreshold: updated.gateFacePadThreshold,
               biometricEarlyEntryMinutes: updated.biometricEarlyEntryMinutes,
             } as Prisma.InputJsonValue,
           },
@@ -924,6 +945,8 @@ export class SmartGateService {
               gateFaceEnabled: true,
               gateFaceAutoAttendanceEnabled: true,
               gateFaceLivenessRequired: true,
+              gateFacePadMode: true,
+              gateFacePadThreshold: true,
               timezone: true,
             },
           }),
@@ -937,7 +960,10 @@ export class SmartGateService {
           }),
         ]);
 
-        const engineStatus = await this.faceEngine.getStatus();
+        const [engineStatus, padStatus] = await Promise.all([
+          this.faceEngine.getStatus(),
+          this.padEngine.getStatus(),
+        ]);
 
         return {
           device: updatedDevice,
@@ -946,9 +972,12 @@ export class SmartGateService {
             gateFaceEnabled: setting?.gateFaceEnabled ?? false,
             gateFaceAutoAttendanceEnabled: setting?.gateFaceAutoAttendanceEnabled ?? false,
             livenessRequired: setting?.gateFaceLivenessRequired ?? true,
+            gateFacePadMode: (setting?.gateFacePadMode as GateFacePadMode) ?? 'OFF',
+            gateFacePadThreshold: setting?.gateFacePadThreshold ?? DEFAULT_FACE_PAD_THRESHOLD,
             timezone: setting?.timezone ?? 'Asia/Kolkata',
             enrolledCount,
             engineAvailable: engineStatus.available,
+            padAvailable: padStatus.available,
           },
         };
       },
@@ -1023,6 +1052,8 @@ export class SmartGateService {
               gateFaceThreshold: true,
               gateFaceMarginGap: true,
               gateFaceLivenessRequired: true,
+              gateFacePadMode: true,
+              gateFacePadThreshold: true,
               biometricEarlyEntryMinutes: true,
               biometricEntryCutoffMode: true,
               biometricEntryCutoffMinutes: true,
@@ -1049,6 +1080,8 @@ export class SmartGateService {
     );
 
     const setting = settingsAndRateCheck.setting;
+    const padMode: GateFacePadMode = (setting?.gateFacePadMode as GateFacePadMode) ?? 'OFF';
+    let padEval: PadEvaluationResult | null = null;
     const zoned = getZonedDateTimeParts(nowReal, setting?.timezone ?? 'Asia/Kolkata');
     const localDateIso =
       (allowTimeSimulation ? ownerInput?.simulatedDate : undefined) ??
@@ -1059,6 +1092,37 @@ export class SmartGateService {
     const evaluatedAt = isTimeOverride
       ? new Date(`${localDateIso}T${localTimeHhMm}:00.000Z`)
       : nowReal;
+
+    const writePadAuditInTx = async (tx: Prisma.TransactionClient, eventId: string) => {
+      if (!padEval || padMode === 'OFF') return;
+      await tx.auditLog.create({
+        data: {
+          tenantId,
+          actorId: null,
+          actorRole: null,
+          action: 'SMART_GATE_PAD_EVALUATED',
+          entityType: 'AccessGateEvent',
+          entityId: eventId,
+          metadata: {
+            deviceId,
+            padMode,
+            padDecision: padEval.decision,
+            padScore: padEval.padScore,
+            printScore: padEval.printScore,
+            replayScore: padEval.replayScore,
+            margin: padEval.margin,
+            crossCropSimilarity: padEval.crossCropSimilarity,
+            challengeVerified: padEval.challengeVerified,
+            challengeDetails: padEval.challengeDetails,
+            modelVersion: padEval.modelVersion,
+            yunetModelVersion: padEval.yunetModelVersion,
+            latencyMs: padEval.latencyMs,
+            reasonCode: padEval.reasonCode,
+            limitationNotes: padEval.limitationNotes,
+          } as unknown as Prisma.InputJsonValue,
+        },
+      });
+    };
 
     const persistVirtualDenial = async (opts: {
       reasonCode: string;
@@ -1072,6 +1136,7 @@ export class SmartGateService {
       livenessPassed?: boolean | null;
       challengeId?: string | null;
     }) => {
+      const currentPadDecision: PadDecision = padEval?.decision ?? (padMode === 'OFF' ? 'SKIPPED' : 'ERROR');
       return withTenantContext(
         tenantId,
         async (tx) => {
@@ -1101,8 +1166,15 @@ export class SmartGateService {
               livenessPassed: opts.livenessPassed ?? null,
               challengeId: opts.challengeId ?? null,
               simulatedAttendanceStatus: null,
+              padMode,
+              padDecision: currentPadDecision,
+              padScore: padEval?.padScore ?? null,
+              padModelVersion: padEval?.modelVersion ?? null,
+              padLatencyMs: padEval?.latencyMs ?? null,
+              padReasonCode: padEval?.reasonCode ?? null,
             },
           });
+          await writePadAuditInTx(tx, evt.id);
           return {
             decision: 'DENY' as const,
             reasonCode: opts.reasonCode,
@@ -1116,6 +1188,10 @@ export class SmartGateService {
             matchedShift: null,
             livenessPassed: opts.livenessPassed ?? false,
             matchConfidence: opts.matchConfidence ?? null,
+            padMode,
+            padDecision: currentPadDecision,
+            padScore: padEval?.padScore ?? null,
+            padReasonCode: padEval?.reasonCode ?? null,
             event: evt,
           };
         },
@@ -1333,6 +1409,40 @@ export class SmartGateService {
       }
     }
 
+    // 2B. Phase 2B Passive Anti-Spoofing (PAD) + Cross-Crop Binding + Independent Challenge Evidence
+    if (padMode === 'LOG_ONLY' || padMode === 'ENFORCE') {
+      padEval = await this.padEngine.evaluateVerificationEvidence({
+        wideContextBase64: input.samples[0]?.wideContextBase64,
+        tightProbeBase64: input.samples[0]!.imageBase64,
+        tightProbeEmbedding: probeVectors[0]!.embedding,
+        faceEngine: this.faceEngine,
+        challengeSteps:
+          setting.gateFaceLivenessRequired && input.liveness
+            ? input.liveness.completedSteps.map((s) => ({
+                action: s.action,
+                imageBase64: s.imageBase64,
+                wideContextBase64: s.wideContextBase64,
+              }))
+            : undefined,
+        padThreshold: setting.gateFacePadThreshold ?? DEFAULT_FACE_PAD_THRESHOLD,
+        verifyChallengeEvidence: Boolean(setting.gateFaceLivenessRequired && input.liveness),
+      });
+
+      if (padMode === 'ENFORCE' && padEval.decision !== 'PASS') {
+        const failReason = padEval.reasonCode ?? 'PAD_UNAVAILABLE';
+        if (failReason === 'LIVENESS_FAILED') {
+          livenessPassed = false;
+        }
+        return persistVirtualDenial({
+          reasonCode: failReason,
+          reasonMessage: padEval.reasonMessage,
+          modelVersion,
+          livenessPassed,
+          challengeId,
+        });
+      }
+    }
+
     // 3. Tenant-scoped 1:N matching (encrypted embeddings decrypted ONLY in memory inside tenant scope)
     const activeProfiles = await withTenantContext(
       tenantId,
@@ -1417,8 +1527,15 @@ export class SmartGateService {
               modelVersion,
               livenessPassed,
               challengeId,
+              padMode,
+              padDecision: padEval?.decision ?? 'SKIPPED',
+              padScore: padEval?.padScore ?? null,
+              padModelVersion: padEval?.modelVersion ?? null,
+              padLatencyMs: padEval?.latencyMs ?? null,
+              padReasonCode: padEval?.reasonCode ?? null,
             },
           });
+          await writePadAuditInTx(tx, evt.id);
           return {
             decision: 'DENY' as const,
             reasonCode: 'UNKNOWN_FACE',
@@ -1430,6 +1547,10 @@ export class SmartGateService {
             matchedShift: null,
             livenessPassed,
             matchConfidence: Number(matchOutcome.bestScore.toFixed(4)),
+            padMode,
+            padDecision: padEval?.decision ?? 'SKIPPED',
+            padScore: padEval?.padScore ?? null,
+            padReasonCode: padEval?.reasonCode ?? null,
             event: evt,
           };
         }
@@ -1461,8 +1582,15 @@ export class SmartGateService {
               livenessPassed,
               challengeId,
               simulatedAttendanceStatus: null,
+              padMode,
+              padDecision: padEval?.decision ?? 'SKIPPED',
+              padScore: padEval?.padScore ?? null,
+              padModelVersion: padEval?.modelVersion ?? null,
+              padLatencyMs: padEval?.latencyMs ?? null,
+              padReasonCode: padEval?.reasonCode ?? null,
             },
           });
+          await writePadAuditInTx(tx, evt.id);
           return {
             decision: 'DENY' as const,
             reasonCode: authRes.reasonCode,
@@ -1474,6 +1602,10 @@ export class SmartGateService {
             matchedShift: null,
             livenessPassed,
             matchConfidence: Number(matchOutcome.bestScore.toFixed(4)),
+            padMode,
+            padDecision: padEval?.decision ?? 'SKIPPED',
+            padScore: padEval?.padScore ?? null,
+            padReasonCode: padEval?.reasonCode ?? null,
             event: evt,
           };
         }
@@ -1548,8 +1680,15 @@ export class SmartGateService {
               challengeId,
               simulatedAttendanceStatus: null,
               attendanceAction,
+              padMode,
+              padDecision: padEval?.decision ?? 'SKIPPED',
+              padScore: padEval?.padScore ?? null,
+              padModelVersion: padEval?.modelVersion ?? null,
+              padLatencyMs: padEval?.latencyMs ?? null,
+              padReasonCode: padEval?.reasonCode ?? null,
             },
           });
+          await writePadAuditInTx(tx, evt.id);
 
           await tx.auditLog.create({
             data: {
@@ -1593,6 +1732,10 @@ export class SmartGateService {
             matchedShift: authRes.matchedShift,
             livenessPassed,
             matchConfidence: Number(matchOutcome.bestScore.toFixed(4)),
+            padMode,
+            padDecision: padEval?.decision ?? 'SKIPPED',
+            padScore: padEval?.padScore ?? null,
+            padReasonCode: padEval?.reasonCode ?? null,
             event: evt,
           };
         }
@@ -1628,8 +1771,15 @@ export class SmartGateService {
             challengeId,
             simulatedAttendanceStatus: authRes.wouldMarkAttendanceStatus,
             attendanceAction: 'SIMULATED',
+            padMode,
+            padDecision: padEval?.decision ?? 'SKIPPED',
+            padScore: padEval?.padScore ?? null,
+            padModelVersion: padEval?.modelVersion ?? null,
+            padLatencyMs: padEval?.latencyMs ?? null,
+            padReasonCode: padEval?.reasonCode ?? null,
           },
         });
+        await writePadAuditInTx(tx, evt.id);
 
         return {
           decision: 'ALLOW' as const,
@@ -1649,6 +1799,10 @@ export class SmartGateService {
           matchedShift: authRes.matchedShift,
           livenessPassed,
           matchConfidence: Number(matchOutcome.bestScore.toFixed(4)),
+          padMode,
+          padDecision: padEval?.decision ?? 'SKIPPED',
+          padScore: padEval?.padScore ?? null,
+          padReasonCode: padEval?.reasonCode ?? null,
           event: evt,
         };
       },

@@ -481,6 +481,8 @@ model LibrarySetting {
   gateFaceThreshold                Float                @default(0.42) @map("gate_face_threshold")
   gateFaceMarginGap                Float                @default(0.08) @map("gate_face_margin_gap")
   gateFaceLivenessRequired         Boolean              @default(true) @map("gate_face_liveness_required")
+  gateFacePadMode                  String               @default("OFF") @map("gate_face_pad_mode") @db.VarChar(20)
+  gateFacePadThreshold             Float                @default(0.70) @map("gate_face_pad_threshold")
   gateFaceRetentionDays            Int                  @default(30) @map("gate_face_retention_days")
   createdAt             DateTime             @default(now()) @map("created_at")
   updatedAt           DateTime @updatedAt @map("updated_at")
@@ -1458,6 +1460,12 @@ model AccessGateEvent {
   challengeId               String?   @map("challenge_id") @db.Uuid
   simulatedAttendanceStatus String?   @map("simulated_attendance_status") @db.VarChar(40)
   attendanceAction          String?   @map("attendance_action") @db.VarChar(32)
+  padMode                   String?   @map("pad_mode") @db.VarChar(20)
+  padDecision               String?   @map("pad_decision") @db.VarChar(24)
+  padScore                  Float?    @map("pad_score")
+  padModelVersion           String?   @map("pad_model_version") @db.VarChar(64)
+  padLatencyMs              Int?      @map("pad_latency_ms")
+  padReasonCode             String?   @map("pad_reason_code") @db.VarChar(50)
   idempotencyKey            String?   @unique @map("idempotency_key") @db.VarChar(128)
   createdAt                 DateTime  @default(now()) @map("created_at")
 

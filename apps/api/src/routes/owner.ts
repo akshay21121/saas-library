@@ -29,6 +29,7 @@ import { createBillingRouter } from './billing.js';
 import { createOwnerBiometricRouter } from './biometric.js';
 import { createOwnerSmartGateRouter } from './smartGate.js';
 import type { FaceEmbeddingEngine } from '../modules/gate/faceEngine.service.js';
+import type { FacePadEngine } from '../modules/gate/padEngine.service.js';
 import { createBroadcastRouter } from './broadcast.js';
 import { createWebsiteRouter } from './website.js';
 import { EmailService } from '../modules/email/email.service.js';
@@ -51,6 +52,7 @@ export function createOwnerRouter(
   emailService: EmailService = new EmailService(env, prisma),
   customDnsResolver?: DnsResolver,
   customFaceEngine?: FaceEmbeddingEngine,
+  customPadEngine?: FacePadEngine,
 ): Router {
   const router = Router();
   const requireAuth = createRequireAuth(env, prisma);
@@ -185,7 +187,7 @@ export function createOwnerRouter(
     ),
   );
   router.use(createOwnerBiometricRouter(env, prisma));
-  router.use(createOwnerSmartGateRouter(env, prisma, customFaceEngine));
+  router.use(createOwnerSmartGateRouter(env, prisma, customFaceEngine, customPadEngine));
   router.use(createWebsiteRouter(env, fileStorage, prisma, customDnsResolver));
 
   router.get('/subscription-reports', async (req, res) => {

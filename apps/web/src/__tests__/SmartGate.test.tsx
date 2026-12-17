@@ -21,8 +21,9 @@ vi.mock('../lib/faceCapture', () => ({
       capturedAtMs: Date.now() + idx * 300,
     })),
   ),
-  buildFaceSamplePayload: vi.fn((p: any) => ({
+    buildFaceSamplePayload: vi.fn((p: any) => ({
     imageBase64: p.imageBase64,
+    ...(p.wideContextBase64 ? { wideContextBase64: p.wideContextBase64 } : {}),
     poseLabel: p.poseLabel,
     faceCount: 1,
     centeredScore: p.centeredScore ?? 0.9,
@@ -281,6 +282,7 @@ describe('Phase 1 Face-First Smart Gate Access UI & Android Kiosk', () => {
     expect(autoAttCheckbox).toBeDisabled();
     fireEvent.click(screen.getByLabelText(/Enable Face-First Smart Gate Virtual POC/i));
     expect(autoAttCheckbox).not.toBeDisabled();
+    expect(screen.getByLabelText(/Passive Anti-Spoofing/i)).toHaveValue('OFF');
     fireEvent.click(autoAttCheckbox);
     fireEvent.click(screen.getByRole('button', { name: /Save Security Settings/i }));
     expect(await screen.findByText(/Smart Gate security & timing settings saved/i)).toBeInTheDocument();
@@ -299,6 +301,7 @@ describe('Phase 1 Face-First Smart Gate Access UI & Android Kiosk', () => {
         eyeOpenScore: callIdx === 2 ? 0.12 : 0.85,
         guidance: 'Centered',
         alignedCropBase64: `data:image/jpeg;base64,${'K'.repeat(96)}`,
+        wideContextBase64: `data:image/jpeg;base64,${'W'.repeat(96)}`,
       };
     });
 

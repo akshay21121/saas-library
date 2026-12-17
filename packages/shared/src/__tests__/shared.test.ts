@@ -456,11 +456,19 @@ describe('validateWhatsappMessageTemplate & renderWhatsappMessageTemplate', () =
     expect(updateScannerStatusSchema.parse({ isActive: false })).toEqual({ isActive: false });
     const parsedDefaultSettings = updateSmartGateSettingsSchema.parse({ gateFaceEnabled: true });
     expect(parsedDefaultSettings.gateFaceAutoAttendanceEnabled).toBe(false);
+    expect(parsedDefaultSettings.gateFacePadMode).toBe('OFF');
+    expect(parsedDefaultSettings.gateFacePadThreshold).toBe(0.7);
     expect(
       updateSmartGateSettingsSchema.parse({
         gateFaceEnabled: true,
         gateFaceAutoAttendanceEnabled: true,
-      }).gateFaceAutoAttendanceEnabled,
-    ).toBe(true);
+        gateFacePadMode: 'ENFORCE',
+        gateFacePadThreshold: 0.78,
+      }),
+    ).toMatchObject({
+      gateFaceAutoAttendanceEnabled: true,
+      gateFacePadMode: 'ENFORCE',
+      gateFacePadThreshold: 0.78,
+    });
   });
 });

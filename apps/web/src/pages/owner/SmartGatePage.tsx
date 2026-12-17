@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  DEFAULT_FACE_PAD_THRESHOLD,
   FACE_CONSENT_TEXT_VERSION,
   type BiometricEntryCutoffMode,
   type FaceCaptureSampleInput,
+  type GateFacePadMode,
 } from '@librarypilot/shared';
 import {
   AlertTriangle,
@@ -97,6 +99,8 @@ export function SmartGatePage() {
   const [threshold, setThreshold] = useState(0.42);
   const [marginGap, setMarginGap] = useState(0.08);
   const [livenessRequired, setLivenessRequired] = useState(true);
+  const [gateFacePadMode, setGateFacePadMode] = useState<GateFacePadMode>('OFF');
+  const [gateFacePadThreshold, setGateFacePadThreshold] = useState(DEFAULT_FACE_PAD_THRESHOLD);
   const [retentionDays, setRetentionDays] = useState(30);
   const [earlyMinutes, setEarlyMinutes] = useState(15);
   const [cutoffMode, setCutoffMode] = useState<BiometricEntryCutoffMode>('SHIFT_END');
@@ -145,6 +149,8 @@ export function SmartGatePage() {
     setThreshold(data.settings.gateFaceThreshold);
     setMarginGap(data.settings.gateFaceMarginGap);
     setLivenessRequired(data.settings.gateFaceLivenessRequired);
+    setGateFacePadMode(data.settings.gateFacePadMode ?? 'OFF');
+    setGateFacePadThreshold(data.settings.gateFacePadThreshold ?? DEFAULT_FACE_PAD_THRESHOLD);
     setRetentionDays(data.settings.gateFaceRetentionDays);
     setEarlyMinutes(data.settings.biometricEarlyEntryMinutes);
     setCutoffMode(data.settings.biometricEntryCutoffMode);
@@ -246,6 +252,8 @@ export function SmartGatePage() {
         gateFaceThreshold: Number(threshold),
         gateFaceMarginGap: Number(marginGap),
         gateFaceLivenessRequired: livenessRequired,
+        gateFacePadMode,
+        gateFacePadThreshold: Number(gateFacePadThreshold),
         gateFaceRetentionDays: Number(retentionDays),
         biometricEarlyEntryMinutes: Number(earlyMinutes),
         biometricEntryCutoffMode: cutoffMode,
@@ -415,6 +423,7 @@ export function SmartGatePage() {
         samples: [
           buildFaceSamplePayload({
             imageBase64: analyzed.alignedCropBase64,
+            wideContextBase64: analyzed.wideContextBase64,
             poseLabel: 'LIVE',
             centeredScore: analyzed.centeredScore,
             yawDeg: analyzed.yawDeg,
@@ -1157,6 +1166,9 @@ export function SmartGatePage() {
                       <td className="whitespace-nowrap py-2 pr-3">
                         {log.matchConfidence !== null ? `sim=${log.matchConfidence.toFixed(2)}` : '—'}
                         {log.livenessPassed !== null ? ` • live=${log.livenessPassed ? 'OK' : 'FAIL'}` : ''}
+                        {log.padDecision && log.padDecision !== 'SKIPPED'
+                          ? ` • PAD=${log.padDecision}${log.padScore !== null && log.padScore !== undefined ? `(${log.padScore.toFixed(2)})` : ''}`
+                          : ''}
                       </td>
                       <td className="whitespace-nowrap py-2 pr-3">
                         {log.attendanceAction ?? log.simulatedAttendanceStatus ?? '—'}
@@ -1221,6 +1233,44 @@ export function SmartGatePage() {
               />
               <span>Require Server-Issued Randomized Liveness Challenge</span>
             </label>
+
+            <div className="grid gap-4 rounded-xl border border-slate-200 bg-slate-50/60 p-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label htmlFor="sg-pad-mode">Passive Anti-Spoofing (MiniFASNetV2 PAD Mode)</Label>
+                <select
+                  id="sg-pad-mode"
+                  disabled={isReadOnly}
+                  value={gateFacePadMode}
+                  onChange={(e) => setGateFacePadMode(e.target.value as GateFacePadMode)}
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-2xs"
+                >
+                  <option value="OFF">OFF — Phase 2A baseline (default)</option>
+                  <option value="LOG_ONLY">LOG_ONLY — Evaluate & log PAD without blocking</option>
+                  <option value="ENFORCE">ENFORCE — Fail closed on spoof / uncertain PAD</option>
+                </select>
+                <p className="text-[11px] text-slate-500">
+                  {data?.padEngineStatus?.available
+                    ? `PAD Engine Ready (${data.padEngineStatus.padModelVersion})`
+                    : data?.padEngineStatus?.reason ?? 'PAD ONNX weights not verified yet.'}
+                </p>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="sg-pad-thresh">PAD Live Score Threshold (default 0.70)</Label>
+                <Input
+                  id="sg-pad-thresh"
+                  type="number"
+                  step="0.02"
+                  min={0.4}
+                  max={0.98}
+                  disabled={isReadOnly || gateFacePadMode === 'OFF'}
+                  value={gateFacePadThreshold}
+                  onChange={(e) => setGateFacePadThreshold(Number(e.target.value))}
+                />
+                <p className="text-[11px] text-slate-500">
+                  Use LOG_ONLY first on your entrance Android camera to calibrate before switching to ENFORCE.
+                </p>
+              </div>
+            </div>
 
             <div className="grid gap-4 sm:grid-cols-3">
               <div className="space-y-1">

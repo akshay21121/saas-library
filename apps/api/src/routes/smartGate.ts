@@ -11,15 +11,17 @@ import type { AppEnv } from '../config/env.js';
 import { getPrismaClient } from '../db/prisma.js';
 import { resolveEffectiveTenant } from '../middleware/auth.js';
 import type { FaceEmbeddingEngine } from '../modules/gate/faceEngine.service.js';
+import type { FacePadEngine } from '../modules/gate/padEngine.service.js';
 import { SmartGateService } from '../modules/gate/smartGate.service.js';
 
 export function createOwnerSmartGateRouter(
   env: AppEnv,
   prisma: PrismaClient = getPrismaClient(),
   customFaceEngine?: FaceEmbeddingEngine,
+  customPadEngine?: FacePadEngine,
 ): Router {
   const router = Router();
-  const service = new SmartGateService(env, prisma, customFaceEngine);
+  const service = new SmartGateService(env, prisma, customFaceEngine, customPadEngine);
 
   router.get('/gate/workspace', async (req, res) => {
     const { tenantId, readOnly } = resolveEffectiveTenant(req);
