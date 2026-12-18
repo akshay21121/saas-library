@@ -31,6 +31,8 @@ export const DEFAULT_FACE_PAD_THRESHOLD = 0.7;
 export const DEFAULT_FACE_PAD_UNCERTAIN_MARGIN = 0.15;
 export const DEFAULT_WIDE_TIGHT_BINDING_MIN = 0.55;
 export const PAD_INFERENCE_TIMEOUT_MS = 8000;
+export const KIOSK_OWNER_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+export const KIOSK_PIN_REGEX = /^\d{8}$/;
 
 export const SFACE_INT8_MODEL_URL =
   'https://huggingface.co/opencv/face_recognition_sface/resolve/c140188d35b7d0050f2dcfdfb8fe3e98d516744f/face_recognition_sface_2021dec_int8.onnx';
@@ -232,6 +234,51 @@ export const listSmartGateLogsQuerySchema = z.object({
   credentialType: z.enum(['ALL', 'FACE_1TON', 'FINGERPRINT_ID']).default('ALL'),
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
+
+export const kioskOwnerPinSchema = z
+  .string()
+  .trim()
+  .regex(KIOSK_PIN_REGEX, 'Kiosk Owner PIN must be exactly 8 digits')
+  .refine((pin) => new Set(pin).size > 1, 'PIN cannot consist of 8 identical digits');
+
+export const updateOwnerKioskPinSchema = z
+  .object({
+    pin: kioskOwnerPinSchema,
+  })
+  .strict();
+
+export const kioskVerifyPinSchema = z
+  .object({
+    pin: z.string().trim().regex(KIOSK_PIN_REGEX, 'Enter the 8-digit Kiosk Owner PIN'),
+  })
+  .strict();
+
+export const kioskOwnerLoginSchema = z
+  .object({
+    email: z.string().trim().email('Valid email address required').max(255),
+    password: z.string().min(1, 'Password is required').max(128),
+    pinGrantToken: z.string().trim().min(16).max(2048).optional(),
+  })
+  .strict();
+
+export const kioskOwnerVerifyOtpSchema = z
+  .object({
+    challengeToken: z.string().trim().min(16).max(512),
+    otp: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit verification code'),
+    pinGrantToken: z.string().trim().min(16).max(2048).optional(),
+  })
+  .strict();
+
+export const kioskOwnerResendOtpSchema = z
+  .object({
+    challengeToken: z.string().trim().min(16).max(512),
+  })
+  .strict();
+
+export type UpdateOwnerKioskPinInput = z.infer<typeof updateOwnerKioskPinSchema>;
+export type KioskVerifyPinInput = z.infer<typeof kioskVerifyPinSchema>;
+export type KioskOwnerLoginInput = z.infer<typeof kioskOwnerLoginSchema>;
+export type KioskOwnerVerifyOtpInput = z.infer<typeof kioskOwnerVerifyOtpSchema>;
 
 export type UpdateSmartGateSettingsInput = z.infer<typeof updateSmartGateSettingsSchema>;
 export type CreateScannerDeviceInput = z.infer<typeof createScannerDeviceSchema>;

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MasterDesk Smart Gate</string>
+    <string name="mode_a_owner_button">Owner Access</string>
+    <string name="mode_b_title">Owner Management Mode</string>
+    <string name="mode_b_lock_return">Lock &amp; Return to Scanner</string>
+    <string name="mode_b_settings">Kiosk Settings</string>
+    <string name="offline_banner">Offline — Fail-closed gate locked until network restores</string>
+    <string name="camera_permission_title">Camera Permission Required</string>
+    <string name="camera_permission_body">MasterDesk Smart Gate needs entrance camera access for Student Face Attendance (Mode A) and Owner Face Registration (Mode B).</string>
+    <string name="grant_camera">Enable Camera</string>
+    <string name="open_app_settings">Open App Settings</string>
+</resources>

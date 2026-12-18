@@ -182,6 +182,8 @@ export class SmartGateService {
               gateFacePadMode: true,
               gateFacePadThreshold: true,
               gateFaceRetentionDays: true,
+              gateKioskPinHash: true,
+              gateKioskPinUpdatedAt: true,
               biometricAccessEnabled: true,
               biometricEarlyEntryMinutes: true,
               biometricEntryCutoffMode: true,
@@ -325,6 +327,8 @@ export class SmartGateService {
             gateFacePadMode: (setting?.gateFacePadMode as GateFacePadMode) ?? 'OFF',
             gateFacePadThreshold: setting?.gateFacePadThreshold ?? DEFAULT_FACE_PAD_THRESHOLD,
             gateFaceRetentionDays: setting?.gateFaceRetentionDays ?? 30,
+            gateKioskPinConfigured: Boolean((setting as { gateKioskPinHash?: string | null } | null)?.gateKioskPinHash),
+            gateKioskPinUpdatedAt: (setting as { gateKioskPinUpdatedAt?: Date | null } | null)?.gateKioskPinUpdatedAt ?? null,
             biometricAccessEnabled: setting?.biometricAccessEnabled ?? false,
             biometricEarlyEntryMinutes: setting?.biometricEarlyEntryMinutes ?? 15,
             biometricEntryCutoffMode:

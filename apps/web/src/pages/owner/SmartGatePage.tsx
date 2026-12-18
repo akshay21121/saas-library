@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   DEFAULT_FACE_PAD_THRESHOLD,
   FACE_CONSENT_TEXT_VERSION,
+  KIOSK_PIN_REGEX,
   type BiometricEntryCutoffMode,
   type FaceCaptureSampleInput,
   type GateFacePadMode,
@@ -29,6 +30,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -55,6 +57,7 @@ import {
   ownerVerifyFaceVirtualApi,
   revokeStudentFaceApi,
   rotateScannerPairingCodeApi,
+  updateOwnerKioskPinApi,
   updateScannerStatusApi,
   updateSmartGateSettingsApi,
   type VirtualFaceVerifyResponseDto,
@@ -82,9 +85,22 @@ export function SmartGatePage() {
   const qc = useQueryClient();
   const theme = useTenantTheme();
   const { user } = useAuthStore();
+  const [searchParams] = useSearchParams();
   const isReadOnly = user?.inspection?.readOnly === true;
 
-  const [activeTab, setActiveTab] = useState<SmartGateTab>('overview');
+  const initialTabParam = searchParams.get('tab') as SmartGateTab | null;
+  const validTabs: SmartGateTab[] = [
+    'overview',
+    'enrollment',
+    'scanners',
+    'virtual-test',
+    'logs',
+    'settings',
+    'legacy',
+  ];
+  const [activeTab, setActiveTab] = useState<SmartGateTab>(
+    initialTabParam && validTabs.includes(initialTabParam) ? initialTabParam : 'overview',
+  );
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const wsQuery = useQuery({
@@ -106,12 +122,15 @@ export function SmartGatePage() {
   const [cutoffMode, setCutoffMode] = useState<BiometricEntryCutoffMode>('SHIFT_END');
   const [cutoffMinutes, setCutoffMinutes] = useState(30);
   const [cooldownSeconds, setCooldownSeconds] = useState(60);
+  const [kioskPinInput, setKioskPinInput] = useState('');
+  const [kioskPinConfirmInput, setKioskPinConfirmInput] = useState('');
 
   // Enrollment state
   const [enrollStudentId, setEnrollStudentId] = useState('');
   const [consentAccepted, setConsentAccepted] = useState(false);
   const [capturedSamples, setCapturedSamples] = useState<FaceCaptureSampleInput[]>([]);
   const [cameraActive, setCameraActive] = useState(false);
+  const [enrollmentFacingMode, setEnrollmentFacingMode] = useState<'user' | 'environment'>('user');
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [cameraGuidance, setCameraGuidance] = useState('Open camera to begin guided multi-angle capture.');
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -186,15 +205,16 @@ export function SmartGatePage() {
     await qc.invalidateQueries({ queryKey: ['owner-smart-gate-workspace'] });
   };
 
-  const startEnrollmentCamera = async () => {
+  const startEnrollmentCamera = async (overrideFacing?: 'user' | 'environment') => {
     setCameraError(null);
+    const facing = overrideFacing ?? enrollmentFacingMode;
     if (!navigator.mediaDevices?.getUserMedia) {
       setCameraError('Browser camera access requires HTTPS and a supported mobile/desktop browser.');
       return;
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+        video: { facingMode: facing, width: { ideal: 640 }, height: { ideal: 480 } },
         audio: false,
       });
       streamRef.current = stream;
@@ -287,6 +307,21 @@ export function SmartGatePage() {
     },
     onError: (err: any) =>
       setFeedback({ type: 'err', text: err?.message ?? 'Face enrollment failed.' }),
+  });
+
+  const saveKioskPinMutation = useMutation({
+    mutationFn: (pin: string) => updateOwnerKioskPinApi(pin),
+    onSuccess: async () => {
+      setKioskPinInput('');
+      setKioskPinConfirmInput('');
+      setFeedback({
+        type: 'ok',
+        text: '8-digit Kiosk Owner PIN saved securely (server-hashed, never cached on device).',
+      });
+      await refreshWorkspace();
+    },
+    onError: (err: any) =>
+      setFeedback({ type: 'err', text: err?.message ?? 'Failed to save 8-digit Kiosk PIN.' }),
   });
 
   const revokeMutation = useMutation({
@@ -761,15 +796,28 @@ export function SmartGatePage() {
 
               <div className="flex flex-wrap gap-2">
                 {!cameraActive ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={isReadOnly}
-                    onClick={startEnrollmentCamera}
-                  >
-                    <Camera className="mr-1.5 h-4 w-4" />
-                    Start Camera
-                  </Button>
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={isReadOnly}
+                      onClick={() => startEnrollmentCamera()}
+                    >
+                      <Camera className="mr-1.5 h-4 w-4" />
+                      Start Camera
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={isReadOnly}
+                      onClick={() =>
+                        setEnrollmentFacingMode((prev) => (prev === 'user' ? 'environment' : 'user'))
+                      }
+                    >
+                      <RefreshCw className="mr-1.5 h-4 w-4" />
+                      {enrollmentFacingMode === 'user' ? 'Front Camera' : 'Rear Camera'}
+                    </Button>
+                  </>
                 ) : (
                   <>
                     <Button
@@ -780,6 +828,19 @@ export function SmartGatePage() {
                       className="text-white"
                     >
                       Capture Pose ({capturedSamples.length}/3)
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        const next = enrollmentFacingMode === 'user' ? 'environment' : 'user';
+                        setEnrollmentFacingMode(next);
+                        stopAllCameras();
+                        void startEnrollmentCamera(next);
+                      }}
+                    >
+                      <RefreshCw className="mr-1.5 h-4 w-4" />
+                      Switch to {enrollmentFacingMode === 'user' ? 'Rear' : 'Front'}
                     </Button>
                     <Button type="button" variant="outline" onClick={stopAllCameras}>
                       <VideoOff className="mr-1.5 h-4 w-4" />
@@ -1190,6 +1251,7 @@ export function SmartGatePage() {
 
       {/* 6. SECURITY SETTINGS */}
       {activeTab === 'settings' && (
+        <div className="space-y-4">
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Face Recognition Security & Shift Timing Settings</CardTitle>
@@ -1381,6 +1443,82 @@ export function SmartGatePage() {
             </div>
           </CardContent>
         </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <KeyRound className="h-4 w-4 text-orange-500" />
+              Kiosk Owner Access PIN (8-Digit Server-Enforced)
+            </CardTitle>
+            <CardDescription>
+              Used on paired entrance Android scanners (/kiosk) when switching into Scoped Owner Face Enrollment (/kiosk/enroll). Validated strictly on the backend with rate-limiting and 5-attempt lockout.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm">
+              <span>
+                Status:{' '}
+                <strong>
+                  {data?.settings?.gateKioskPinConfigured ? 'Configured' : 'Not Configured'}
+                </strong>
+              </span>
+              {data?.settings?.gateKioskPinUpdatedAt && (
+                <span className="text-xs text-slate-500">
+                  Last updated {new Date(data.settings.gateKioskPinUpdatedAt).toLocaleString()}
+                </span>
+              )}
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label htmlFor="sg-kiosk-pin">New 8-Digit Numeric PIN</Label>
+                <Input
+                  id="sg-kiosk-pin"
+                  type="password"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={8}
+                  disabled={isReadOnly}
+                  placeholder="8 digits (e.g. 24681357)"
+                  value={kioskPinInput}
+                  onChange={(e) => setKioskPinInput(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="sg-kiosk-pin-confirm">Confirm 8-Digit PIN</Label>
+                <Input
+                  id="sg-kiosk-pin-confirm"
+                  type="password"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={8}
+                  disabled={isReadOnly}
+                  placeholder="Re-enter 8 digits"
+                  value={kioskPinConfirmInput}
+                  onChange={(e) =>
+                    setKioskPinConfirmInput(e.target.value.replace(/\D/g, '').slice(0, 8))
+                  }
+                />
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                disabled={
+                  isReadOnly ||
+                  saveKioskPinMutation.isPending ||
+                  !KIOSK_PIN_REGEX.test(kioskPinInput) ||
+                  kioskPinInput !== kioskPinConfirmInput
+                }
+                onClick={() => saveKioskPinMutation.mutate(kioskPinInput)}
+                style={{ backgroundColor: theme.primary }}
+                className="text-white"
+              >
+                {saveKioskPinMutation.isPending ? 'Saving Kiosk PIN...' : 'Update Kiosk Owner PIN'}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+        </div>
       )}
 
       {/* 7. LEGACY FINGERPRINT POC */}

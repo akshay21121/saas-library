@@ -267,8 +267,11 @@ model AuthSession {
   refreshTokenHash String    @map("refresh_token_hash") @db.VarChar(128)
   userAgent        String?   @map("user_agent") @db.VarChar(512)
   ipAddress        String?   @map("ip_address") @db.VarChar(64)
-  expiresAt        DateTime  @map("expires_at")
-  revokedAt        DateTime? @map("revoked_at")
+  expiresAt         DateTime  @map("expires_at")
+  absoluteExpiresAt DateTime? @map("absolute_expires_at")
+  sessionScope      String    @default("PORTAL") @map("session_scope") @db.VarChar(30)
+  kioskDeviceId     String?   @map("kiosk_device_id") @db.Uuid
+  revokedAt         DateTime? @map("revoked_at")
   replacedById     String?   @map("replaced_by_id") @db.Uuid
   createdAt        DateTime  @default(now()) @map("created_at")
 
@@ -484,6 +487,10 @@ model LibrarySetting {
   gateFacePadMode                  String               @default("OFF") @map("gate_face_pad_mode") @db.VarChar(20)
   gateFacePadThreshold             Float                @default(0.70) @map("gate_face_pad_threshold")
   gateFaceRetentionDays            Int                  @default(30) @map("gate_face_retention_days")
+  gateKioskPinHash                 String?              @map("gate_kiosk_pin_hash") @db.Text
+  gateKioskPinUpdatedAt            DateTime?            @map("gate_kiosk_pin_updated_at")
+  gateKioskPinFailedAttempts       Int                  @default(0) @map("gate_kiosk_pin_failed_attempts")
+  gateKioskPinLockedUntil          DateTime?            @map("gate_kiosk_pin_locked_until")
   createdAt             DateTime             @default(now()) @map("created_at")
   updatedAt           DateTime @updatedAt @map("updated_at")
 

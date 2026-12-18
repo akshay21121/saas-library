@@ -84,7 +84,7 @@ export function createApp(
   );
   app.use('/api/v1/webhooks', createWebhooksRouter(env, whatsappService));
   app.use('/api/v1/biometric', createBiometricGatewayRouter(env, prisma));
-  app.use('/api/v1/kiosk', createKioskRouter(env, prisma, customFaceEngine, customPadEngine));
+  app.use('/api/v1/kiosk', createKioskRouter(env, prisma, customFaceEngine, customPadEngine, emailService));
   app.use('/api/v1/uploads', createUploadsRouter(env.UPLOAD_DIR));
 
   app.use(notFoundHandler);

@@ -14,6 +14,8 @@ export interface RequestAuthContext {
   sessionId: string;
   inspectingTenantId?: string;
   readOnly: boolean;
+  sessionScope?: 'PORTAL' | 'KIOSK_ENROLLMENT';
+  kioskDeviceId?: string;
 }
 
 declare global {
@@ -55,10 +57,20 @@ export function createRequireAuth(
         include: { user: { include: { tenant: true } } },
       });
 
+      if (claims.sessionScope === 'KIOSK_ENROLLMENT') {
+        throw new AppError(
+          403,
+          ERROR_CODES.FORBIDDEN,
+          'Kiosk enrollment sessions are restricted to Smart Gate enrollment APIs.',
+        );
+      }
+
       if (
         !session ||
         session.revokedAt !== null ||
         session.expiresAt <= new Date() ||
+        (session.absoluteExpiresAt && session.absoluteExpiresAt <= new Date()) ||
+        (session as { sessionScope?: string }).sessionScope === 'KIOSK_ENROLLMENT' ||
         session.userId !== claims.sub ||
         !session.user.isActive
       ) {

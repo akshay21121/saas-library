@@ -29,6 +29,13 @@ export function LoginPage() {
   const [workspaceSlug, setWorkspaceSlug] = useState('');
 
   const slugParam = searchParams.get('slug')?.trim().toLowerCase() || '';
+  const rawNext = searchParams.get('next')?.trim() || '';
+  const safeNextPath =
+    rawNext.startsWith('/owner') &&
+    !rawNext.startsWith('//') &&
+    !/^https?:/i.test(rawNext)
+      ? rawNext
+      : null;
   const hostInfo = getClientHostClassification();
   const isTenantHost =
     hostInfo.kind === 'TENANT_SUBDOMAIN' || hostInfo.kind === 'CUSTOM_DOMAIN';
@@ -47,7 +54,16 @@ export function LoginPage() {
   });
 
   if (user) {
-    return <Navigate to={user.role === 'SUPREME_ADMIN' ? '/admin' : '/owner'} replace />;
+    return (
+      <Navigate
+        to={
+          user.role === 'SUPREME_ADMIN'
+            ? '/admin'
+            : safeNextPath || '/owner'
+        }
+        replace
+      />
+    );
   }
 
   if (isMainSaasPortalFinder) {
@@ -165,7 +181,9 @@ export function LoginPage() {
 
   const handleOtpVerified = (auth: AuthResponsePayload) => {
     setAuth(auth.accessToken, auth.user);
-    navigate('/owner', { replace: true });
+    navigate(auth.user.role === 'SUPREME_ADMIN' ? '/admin' : safeNextPath || '/owner', {
+      replace: true,
+    });
   };
 
   return (

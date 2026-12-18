@@ -50,7 +50,7 @@ function estimateCenteredScore(landmarks: Array<{ x: number; y: number }>): {
   const cy = (minY + maxY) / 2;
   const widthRatio = maxX - minX;
   const offsetDist = Math.hypot(cx - 0.5, cy - 0.5);
-  const sizePenalty = widthRatio < 0.18 ? 0.35 : widthRatio > 0.78 ? 0.2 : 0;
+  const sizePenalty = widthRatio < 0.14 ? 0.3 : widthRatio > 0.84 ? 0.18 : 0;
   const centeredScore = Math.max(0, Math.min(1, 1 - offsetDist * 1.4 - sizePenalty));
   return { centeredScore, minX, maxX, minY, maxY };
 }
@@ -185,19 +185,81 @@ function extractWideContextCrop160(
 export async function createMediaPipeFaceLandmarker(): Promise<FaceLandmarkerController> {
   const vision = await import('@mediapipe/tasks-vision');
   const fileset = await vision.FilesetResolver.forVisionTasks('/mediapipe/wasm');
-  const landmarker = await vision.FaceLandmarker.createFromOptions(fileset, {
-    baseOptions: {
-      modelAssetPath: '/models/face_landmarker.task',
-      delegate: 'GPU',
-    },
-    outputFaceBlendshapes: true,
-    runningMode: 'VIDEO',
-    numFaces: 3,
-  });
+
+  const createWithDelegate = async (delegate: 'GPU' | 'CPU') =>
+    vision.FaceLandmarker.createFromOptions(fileset, {
+      baseOptions: {
+        modelAssetPath: '/models/face_landmarker.task',
+        delegate,
+      },
+      outputFaceBlendshapes: true,
+      runningMode: 'VIDEO',
+      numFaces: 3,
+      minFaceDetectionConfidence: 0.45,
+      minFacePresenceConfidence: 0.45,
+      minTrackingConfidence: 0.45,
+    });
+
+  let activeDelegate: 'GPU' | 'CPU' = 'GPU';
+  let landmarker: Awaited<ReturnType<typeof createWithDelegate>>;
+  try {
+    landmarker = await createWithDelegate('GPU');
+  } catch {
+    activeDelegate = 'CPU';
+    landmarker = await createWithDelegate('CPU');
+  }
+
+  let disposed = false;
+  let cpuSwapStarted = false;
+  let lastTimestampMs = 0;
+  let consecutiveZeroFrames = 0;
+  let useCanvasFallback = false;
+  let fallbackCanvas: HTMLCanvasElement | null = null;
+
+  const nextTimestampMs = () => {
+    const now = Math.round(performance.now());
+    lastTimestampMs = Math.max(lastTimestampMs + 1, now);
+    return lastTimestampMs;
+  };
+
+  const renderVideoToCanvas = (video: HTMLVideoElement): HTMLCanvasElement | null => {
+    if (typeof document === 'undefined') return null;
+    if (!fallbackCanvas) {
+      fallbackCanvas = document.createElement('canvas');
+    }
+    const vw = video.videoWidth || 640;
+    const vh = video.videoHeight || 480;
+    if (fallbackCanvas.width !== vw) fallbackCanvas.width = vw;
+    if (fallbackCanvas.height !== vh) fallbackCanvas.height = vh;
+    const ctx = fallbackCanvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(video, 0, 0, vw, vh);
+    return fallbackCanvas;
+  };
+
+  const triggerCpuFallbackAsync = () => {
+    if (disposed || activeDelegate === 'CPU' || cpuSwapStarted) return;
+    cpuSwapStarted = true;
+    void createWithDelegate('CPU')
+      .then((cpuLandmarker) => {
+        if (disposed) {
+          cpuLandmarker.close();
+          return;
+        }
+        const prev = landmarker;
+        landmarker = cpuLandmarker;
+        activeDelegate = 'CPU';
+        consecutiveZeroFrames = 0;
+        prev.close();
+      })
+      .catch(() => {
+        // Keep current delegate if CPU runtime failed to initialize
+      });
+  };
 
   return {
     analyzeFrame(video: HTMLVideoElement, captureCrop = false): AnalyzedVideoFaceFrame {
-      if (video.readyState < 2 || video.videoWidth === 0) {
+      if (disposed || video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) {
         return {
           ok: false,
           faceCount: 0,
@@ -210,9 +272,41 @@ export async function createMediaPipeFaceLandmarker(): Promise<FaceLandmarkerCon
         };
       }
 
-      const result = landmarker.detectForVideo(video, performance.now());
-      const faces = result.faceLandmarks ?? [];
+      let result: ReturnType<typeof landmarker.detectForVideo> | null = null;
+      if (!useCanvasFallback) {
+        try {
+          result = landmarker.detectForVideo(video, nextTimestampMs());
+        } catch {
+          useCanvasFallback = true;
+          result = null;
+        }
+      }
+
+      // Android WebView GPU texture uploads from HTMLVideoElement often yield 0 landmarks or throw;
+      // transparently rasterize through an offscreen 2D canvas and retry when needed.
+      if (!result || (result.faceLandmarks?.length ?? 0) === 0) {
+        const canvasFrame = renderVideoToCanvas(video);
+        if (canvasFrame) {
+          try {
+            const canvasResult = landmarker.detectForVideo(canvasFrame, nextTimestampMs());
+            if ((canvasResult.faceLandmarks?.length ?? 0) > 0) {
+              useCanvasFallback = true;
+              result = canvasResult;
+            } else if (!result) {
+              result = canvasResult;
+            }
+          } catch {
+            triggerCpuFallbackAsync();
+          }
+        }
+      }
+
+      const faces = result?.faceLandmarks ?? [];
       if (faces.length === 0) {
+        consecutiveZeroFrames += 1;
+        if (activeDelegate === 'GPU' && consecutiveZeroFrames >= 4) {
+          triggerCpuFallbackAsync();
+        }
         return {
           ok: false,
           faceCount: 0,
@@ -224,6 +318,7 @@ export async function createMediaPipeFaceLandmarker(): Promise<FaceLandmarkerCon
           guidance: 'No face detected. Position face inside the frame.',
         };
       }
+      consecutiveZeroFrames = 0;
 
       if (faces.length > 1) {
         return {
@@ -243,7 +338,7 @@ export async function createMediaPipeFaceLandmarker(): Promise<FaceLandmarkerCon
       const yawDeg = estimateYawDegreesFromLandmarks(lm);
 
       let eyeBlinkScore = 0;
-      const categories = result.faceBlendshapes?.[0]?.categories ?? [];
+      const categories = result?.faceBlendshapes?.[0]?.categories ?? [];
       const blinkL = categories.find((c) => c.categoryName === 'eyeBlinkLeft')?.score ?? 0;
       const blinkR = categories.find((c) => c.categoryName === 'eyeBlinkRight')?.score ?? 0;
       eyeBlinkScore = (blinkL + blinkR) / 2;
@@ -316,6 +411,8 @@ export async function createMediaPipeFaceLandmarker(): Promise<FaceLandmarkerCon
       };
     },
     dispose() {
+      disposed = true;
+      fallbackCanvas = null;
       landmarker.close();
     },
   };

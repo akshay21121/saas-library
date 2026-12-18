@@ -1,0 +1,4 @@
+-keepattributes *Annotation*
+-keepclassmembers class in.masterdesk.smartgate.** { *; }
+-dontwarn javax.annotation.Nullable
+-dontwarn javax.annotation.concurrent.GuardedBy

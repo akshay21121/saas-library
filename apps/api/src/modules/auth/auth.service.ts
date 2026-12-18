@@ -18,6 +18,8 @@ export interface AuthSessionResult {
   accessToken: string;
   refreshToken: string;
   user: AuthUser;
+  sessionId?: string;
+  expiresAt?: Date;
 }
 
 export interface OtpChallengeResult {
@@ -419,6 +421,12 @@ export class AuthService {
   async verifyLoginOtp(
     input: { challengeToken: string; otp: string },
     meta: RequestMeta = {},
+    sessionOptions?: {
+      sessionScope?: 'PORTAL' | 'KIOSK_ENROLLMENT';
+      kioskDeviceId?: string;
+      fixedExpiresMs?: number;
+      expectedTenantId?: string;
+    },
   ): Promise<AuthSessionResult> {
     const tokenHash = sha256Hex(input.challengeToken);
 
@@ -522,6 +530,16 @@ export class AuthService {
           'This library account is currently suspended.',
         );
       }
+      if (
+        sessionOptions?.expectedTenantId &&
+        (user.role !== 'LIBRARY_OWNER' || user.tenantId !== sessionOptions.expectedTenantId)
+      ) {
+        throw new AppError(
+          403,
+          ERROR_CODES.FORBIDDEN,
+          'Only an active Library Owner of this library can access Kiosk Enrollment.',
+        );
+      }
 
       // Mark challenge single-use & invalidate any remaining active challenges
       await tx.loginOtpChallenge.update({
@@ -531,8 +549,10 @@ export class AuthService {
 
       const refreshToken = generateOpaqueToken(48);
       const tokenFamily = randomUUID();
+      const fixedTtl = sessionOptions?.fixedExpiresMs;
       const sessionExpiresAt = new Date(
-        now.getTime() + this.env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000,
+        now.getTime() +
+          (fixedTtl ?? this.env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000),
       );
 
       const session = await tx.authSession.create({
@@ -543,6 +563,9 @@ export class AuthService {
           userAgent: meta.userAgent?.slice(0, 512),
           ipAddress: meta.ipAddress?.slice(0, 64),
           expiresAt: sessionExpiresAt,
+          ...(fixedTtl ? { absoluteExpiresAt: sessionExpiresAt } : {}),
+          ...(sessionOptions?.sessionScope ? { sessionScope: sessionOptions.sessionScope } : {}),
+          ...(sessionOptions?.kioskDeviceId ? { kioskDeviceId: sessionOptions.kioskDeviceId } : {}),
         },
       });
 
@@ -556,10 +579,16 @@ export class AuthService {
           tenantId: user.tenantId,
           actorId: user.id,
           actorRole: user.role,
-          action: 'AUTH_LOGIN',
+          action:
+            sessionOptions?.sessionScope === 'KIOSK_ENROLLMENT'
+              ? 'KIOSK_OWNER_SESSION_STARTED'
+              : 'AUTH_LOGIN',
           entityType: 'AuthSession',
           entityId: session.id,
           ipAddress: meta.ipAddress?.slice(0, 64),
+          ...(sessionOptions?.kioskDeviceId
+            ? { metadata: { kioskDeviceId: sessionOptions.kioskDeviceId } }
+            : {}),
         },
       });
 
@@ -569,6 +598,8 @@ export class AuthService {
           role: user.role,
           tenantId: user.tenantId,
           sid: session.id,
+          ...(sessionOptions?.sessionScope ? { sessionScope: sessionOptions.sessionScope } : {}),
+          ...(sessionOptions?.kioskDeviceId ? { kioskDeviceId: sessionOptions.kioskDeviceId } : {}),
         },
         this.env,
       );
@@ -577,6 +608,8 @@ export class AuthService {
         accessToken,
         refreshToken,
         user: buildAuthUserDto(user),
+        sessionId: session.id,
+        expiresAt: sessionExpiresAt,
       };
     }, this.prisma);
   }
@@ -761,10 +794,16 @@ export class AuthService {
         throw new AppError(401, ERROR_CODES.UNAUTHORIZED, 'Session revoked due to token reuse');
       }
 
-      if (existing.expiresAt <= new Date() || !existing.user.isActive) {
+      const now = new Date();
+      const absExp = (existing as { absoluteExpiresAt?: Date | null }).absoluteExpiresAt ?? null;
+      if (
+        existing.expiresAt <= now ||
+        (absExp && absExp <= now) ||
+        !existing.user.isActive
+      ) {
         await tx.authSession.update({
           where: { id: existing.id },
-          data: { revokedAt: new Date() },
+          data: { revokedAt: now },
         });
         throw new AppError(401, ERROR_CODES.UNAUTHORIZED, 'Refresh session expired');
       }
@@ -775,7 +814,7 @@ export class AuthService {
       ) {
         await tx.authSession.update({
           where: { id: existing.id },
-          data: { revokedAt: new Date() },
+          data: { revokedAt: now },
         });
         throw new AppError(
           403,
@@ -785,9 +824,15 @@ export class AuthService {
       }
 
       const nextRefreshToken = generateOpaqueToken(48);
-      const nextExpiresAt = new Date(
-        Date.now() + this.env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000,
+      const slidingExpiresAt = new Date(
+        now.getTime() + this.env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000,
       );
+      const nextExpiresAt = absExp && absExp < slidingExpiresAt ? absExp : slidingExpiresAt;
+      const scopeVal =
+        (existing as { sessionScope?: string }).sessionScope === 'KIOSK_ENROLLMENT'
+          ? 'KIOSK_ENROLLMENT'
+          : undefined;
+      const deviceVal = (existing as { kioskDeviceId?: string | null }).kioskDeviceId ?? undefined;
 
       const nextSession = await tx.authSession.create({
         data: {
@@ -797,12 +842,15 @@ export class AuthService {
           userAgent: meta.userAgent?.slice(0, 512),
           ipAddress: meta.ipAddress?.slice(0, 64),
           expiresAt: nextExpiresAt,
+          ...(absExp ? { absoluteExpiresAt: absExp } : {}),
+          ...(scopeVal ? { sessionScope: scopeVal } : {}),
+          ...(deviceVal ? { kioskDeviceId: deviceVal } : {}),
         },
       });
 
       await tx.authSession.update({
         where: { id: existing.id },
-        data: { revokedAt: new Date(), replacedById: nextSession.id },
+        data: { revokedAt: now, replacedById: nextSession.id },
       });
 
       const accessToken = await signAccessToken(
@@ -811,6 +859,8 @@ export class AuthService {
           role: existing.user.role,
           tenantId: existing.user.tenantId,
           sid: nextSession.id,
+          ...(scopeVal ? { sessionScope: scopeVal } : {}),
+          ...(deviceVal ? { kioskDeviceId: deviceVal } : {}),
         },
         this.env,
       );

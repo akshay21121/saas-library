@@ -4,6 +4,7 @@ import {
   createScannerDeviceSchema,
   enrollStudentFaceSchema,
   ownerVirtualTestVerifyFaceSchema,
+  updateOwnerKioskPinSchema,
   updateScannerStatusSchema,
   updateSmartGateSettingsSchema,
 } from '@librarypilot/shared';
@@ -11,6 +12,7 @@ import type { AppEnv } from '../config/env.js';
 import { getPrismaClient } from '../db/prisma.js';
 import { resolveEffectiveTenant } from '../middleware/auth.js';
 import type { FaceEmbeddingEngine } from '../modules/gate/faceEngine.service.js';
+import { KioskOwnerAccessService } from '../modules/gate/kioskOwnerAccess.service.js';
 import type { FacePadEngine } from '../modules/gate/padEngine.service.js';
 import { SmartGateService } from '../modules/gate/smartGate.service.js';
 
@@ -22,6 +24,7 @@ export function createOwnerSmartGateRouter(
 ): Router {
   const router = Router();
   const service = new SmartGateService(env, prisma, customFaceEngine, customPadEngine);
+  const kioskOwnerAccess = new KioskOwnerAccessService(env, prisma, service);
 
   router.get('/gate/workspace', async (req, res) => {
     const { tenantId, readOnly } = resolveEffectiveTenant(req);
@@ -33,6 +36,17 @@ export function createOwnerSmartGateRouter(
     const { tenantId } = resolveEffectiveTenant(req);
     const input = updateSmartGateSettingsSchema.parse(req.body);
     const result = await service.updateSettings(tenantId, input, {
+      userId: req.auth!.userId,
+      role: req.auth!.role,
+      ipAddress: req.ip,
+    });
+    res.json(result);
+  });
+
+  router.patch('/gate/kiosk-pin', async (req, res) => {
+    const { tenantId } = resolveEffectiveTenant(req);
+    const input = updateOwnerKioskPinSchema.parse(req.body);
+    const result = await kioskOwnerAccess.setKioskPin(tenantId, input.pin, {
       userId: req.auth!.userId,
       role: req.auth!.role,
       ipAddress: req.ip,

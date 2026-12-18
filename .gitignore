@@ -25,5 +25,11 @@ Thumbs.db
 !.vscode/extensions.json
 .idea/
 
+# Android Gradle local & signing artifacts
+.gradle/
+local.properties
+*.jks
+*.keystore
+
 # Test coverage
 coverage/

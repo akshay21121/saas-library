@@ -1,4 +1,5 @@
 import type {
+  AuthUser,
   CreateScannerDeviceInput,
   EnrollStudentFaceInput,
   FaceAttendanceAction,
@@ -10,7 +11,10 @@ import type {
   PairKioskDeviceInput,
   UpdateSmartGateSettingsInput,
 } from '@librarypilot/shared';
-import { apiRequest } from './api';
+import { apiRequest, type OtpChallengePayload } from './api';
+
+export const KIOSK_TOKEN_STORAGE_KEY = 'lp_smart_gate_kiosk_token';
+export const KIOSK_META_STORAGE_KEY = 'lp_smart_gate_kiosk_meta';
 
 export interface SmartGateSettingsDto {
   timezone: string;
@@ -22,6 +26,8 @@ export interface SmartGateSettingsDto {
   gateFacePadMode: GateFacePadMode;
   gateFacePadThreshold: number;
   gateFaceRetentionDays: number;
+  gateKioskPinConfigured?: boolean;
+  gateKioskPinUpdatedAt?: string | null;
   biometricAccessEnabled: boolean;
   biometricEarlyEntryMinutes: number;
   biometricEntryCutoffMode: 'SHIFT_END' | 'MINUTES_AFTER_START';
@@ -332,4 +338,222 @@ export function kioskVerifyFaceApi(kioskToken: string, input: KioskVerifyFaceInp
     method: 'POST',
     body: JSON.stringify(input),
   });
+}
+
+export function updateOwnerKioskPinApi(pin: string) {
+  return apiRequest<{ pinConfigured: boolean; pinUpdatedAt: string | null }>(
+    '/owner/gate/kiosk-pin',
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ pin }),
+    },
+  );
+}
+
+// Scoped Kiosk Owner Access (Server-validated 8-digit PIN + 12h Fixed HttpOnly Session)
+export interface KioskOwnerSessionDto {
+  accessToken: string;
+  user: AuthUser;
+  sessionExpiresAt: string;
+  pinConfigured?: boolean;
+}
+
+export interface KioskOwnerPinStatusDto {
+  pinConfigured: boolean;
+  pinUpdatedAt: string | null;
+  lockedUntil: string | null;
+}
+
+export type KioskVerifyPinResponseDto =
+  | ({ status: 'AUTHENTICATED' } & KioskOwnerSessionDto)
+  | { status: 'NEEDS_CREDENTIALS'; pinGrantToken: string };
+
+export interface KioskOwnerStudentItemDto {
+  id: string;
+  fullName: string;
+  mobile: string;
+  isActive: boolean;
+  admissionNo: string | null;
+  activeShifts: Array<{
+    shiftId: string;
+    shiftName: string;
+    shiftShortLabel: string;
+    startTime: string;
+    endTime: string;
+  }>;
+  faceProfile: StudentFaceProfileDto | null;
+}
+
+export interface KioskOwnerStudentsResponseDto {
+  owner: {
+    name: string;
+    email: string;
+  };
+  libraryName: string;
+  sessionExpiresAt: string;
+  students: KioskOwnerStudentItemDto[];
+}
+
+// Stored exclusively in volatile JS memory (never localStorage/sessionStorage)
+let inMemoryKioskOwnerSession: KioskOwnerSessionDto | null = null;
+
+export const kioskOwnerMemoryAuth = {
+  getSession: (): KioskOwnerSessionDto | null => inMemoryKioskOwnerSession,
+  setSession: (session: KioskOwnerSessionDto | null) => {
+    inMemoryKioskOwnerSession = session;
+  },
+  clear: () => {
+    inMemoryKioskOwnerSession = null;
+  },
+};
+
+async function kioskOwnerRequest<T>(
+  path: string,
+  kioskToken: string,
+  bearerToken?: string | null,
+  init?: RequestInit,
+): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Kiosk-Token': kioskToken,
+      ...(bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {}),
+      ...(init?.headers ?? {}),
+    },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data?.error?.message ?? 'Kiosk owner request failed') as Error & {
+      status?: number;
+      code?: string;
+    };
+    err.status = res.status;
+    err.code = data?.error?.code;
+    throw err;
+  }
+  return data as T;
+}
+
+export function kioskOwnerGetStatusApi(kioskToken: string) {
+  return kioskOwnerRequest<KioskOwnerPinStatusDto>('/kiosk/owner-access/status', kioskToken);
+}
+
+export function kioskOwnerVerifyPinApi(kioskToken: string, pin: string) {
+  return kioskOwnerRequest<KioskVerifyPinResponseDto>(
+    '/kiosk/owner-access/verify-pin',
+    kioskToken,
+    null,
+    {
+      method: 'POST',
+      body: JSON.stringify({ pin }),
+    },
+  );
+}
+
+export function kioskOwnerLoginApi(
+  kioskToken: string,
+  input: { email: string; password: string; pinGrantToken?: string },
+) {
+  return kioskOwnerRequest<OtpChallengePayload>(
+    '/kiosk/owner-access/login',
+    kioskToken,
+    null,
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function kioskOwnerVerifyOtpApi(
+  kioskToken: string,
+  input: { challengeToken: string; otp: string; pinGrantToken?: string },
+) {
+  return kioskOwnerRequest<KioskOwnerSessionDto>(
+    '/kiosk/owner-access/verify-otp',
+    kioskToken,
+    null,
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function kioskOwnerResendOtpApi(kioskToken: string, challengeToken: string) {
+  return kioskOwnerRequest<OtpChallengePayload>(
+    '/kiosk/owner-access/resend-otp',
+    kioskToken,
+    null,
+    {
+      method: 'POST',
+      body: JSON.stringify({ challengeToken }),
+    },
+  );
+}
+
+export function kioskOwnerResumeApi(kioskToken: string) {
+  return kioskOwnerRequest<KioskOwnerSessionDto>(
+    '/kiosk/owner-access/resume',
+    kioskToken,
+    null,
+    {
+      method: 'POST',
+      body: '{}',
+    },
+  );
+}
+
+export function kioskOwnerSetupPinApi(kioskToken: string, bearerToken: string, pin: string) {
+  return kioskOwnerRequest<{ pinConfigured: boolean; pinUpdatedAt: string | null }>(
+    '/kiosk/owner-access/setup-pin',
+    kioskToken,
+    bearerToken,
+    {
+      method: 'POST',
+      body: JSON.stringify({ pin }),
+    },
+  );
+}
+
+export function kioskOwnerLockApi(kioskToken: string) {
+  return kioskOwnerRequest<{ ok: boolean }>('/kiosk/owner-access/lock', kioskToken, null, {
+    method: 'POST',
+    body: '{}',
+  });
+}
+
+export function kioskOwnerLogoutApi(kioskToken: string) {
+  return kioskOwnerRequest<{ ok: boolean }>('/kiosk/owner-access/logout', kioskToken, null, {
+    method: 'POST',
+    body: '{}',
+  });
+}
+
+export function kioskOwnerListStudentsApi(kioskToken: string, bearerToken: string, q?: string) {
+  const qs = q?.trim() ? `?q=${encodeURIComponent(q.trim())}` : '';
+  return kioskOwnerRequest<KioskOwnerStudentsResponseDto>(
+    `/kiosk/owner-access/students${qs}`,
+    kioskToken,
+    bearerToken,
+  );
+}
+
+export function kioskOwnerEnrollFaceApi(
+  kioskToken: string,
+  bearerToken: string,
+  studentId: string,
+  input: EnrollStudentFaceInput,
+) {
+  return kioskOwnerRequest<{ profile: StudentFaceProfileDto }>(
+    `/kiosk/owner-access/students/${studentId}/face-enroll`,
+    kioskToken,
+    bearerToken,
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  );
 }
