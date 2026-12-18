@@ -14,14 +14,15 @@ vi.mock('../lib/faceCapture', () => ({
     analyzeFrame: mockAnalyzeFrame,
     dispose: vi.fn(),
   })),
-  executeLivenessChallenge: vi.fn(async ({ sequence }: any) =>
-    sequence.map((action: any, idx: number) => ({
+  executeLivenessChallenge: vi.fn(async ({ sequence, onPrompt }: any) => {
+    onPrompt?.(sequence[0]);
+    return sequence.map((action: any, idx: number) => ({
       action,
       imageBase64: `data:image/jpeg;base64,${String.fromCharCode(65 + idx).repeat(96)}`,
       observedDelta: action === 'BLINK' ? 0.5 : 14,
       capturedAtMs: Date.now() + idx * 300,
-    })),
-  ),
+    }));
+  }),
     buildFaceSamplePayload: vi.fn((p: any) => ({
     imageBase64: p.imageBase64,
     ...(p.wideContextBase64 ? { wideContextBase64: p.wideContextBase64 } : {}),
@@ -814,5 +815,118 @@ describe('Phase 1 Face-First Smart Gate Access UI & Android Kiosk', () => {
 
     expect(await screen.findByText(/1\. Find Student for Face Enrollment/i)).toBeInTheDocument();
     expect(setupPinSaved).toBe('13572468');
+  });
+
+  it('starts liveness within ~0.5-1s once stable, avoids premature/duplicate challenge calls on unstable or multi-face frames, and records timing telemetry', async () => {
+    localStorage.setItem('lp_smart_gate_kiosk_token', 'lp_kiosk_perf_123');
+    localStorage.setItem(
+      'lp_smart_gate_kiosk_meta',
+      JSON.stringify({ deviceName: 'Entrance Android', deviceCode: 'KIOSK-PERF-1', tenantName: 'Test5 Library' }),
+    );
+
+    let frameState: 'NONE' | 'UNSTABLE' | 'TWO' | 'STABLE' = 'UNSTABLE';
+    mockAnalyzeFrame.mockImplementation(() => {
+      if (frameState === 'NONE') {
+        return { ok: false, faceCount: 0, centeredScore: 0, yawDeg: 0, eyeOpenScore: 1, guidance: 'No face detected' };
+      }
+      if (frameState === 'UNSTABLE') {
+        return { ok: false, faceCount: 1, centeredScore: 0.35, yawDeg: 0, eyeOpenScore: 0.9, guidance: 'Center your face inside the alignment oval.' };
+      }
+      if (frameState === 'TWO') {
+        return { ok: false, faceCount: 2, centeredScore: 0, yawDeg: 0, eyeOpenScore: 1, guidance: 'Multiple faces detected.' };
+      }
+      return {
+        ok: true,
+        faceCount: 1,
+        centeredScore: 0.92,
+        yawDeg: 0,
+        eyeOpenScore: 0.9,
+        guidance: 'Face aligned cleanly.',
+        alignedCropBase64: `data:image/jpeg;base64,${'P'.repeat(96)}`,
+        wideContextBase64: `data:image/jpeg;base64,${'W'.repeat(96)}`,
+      };
+    });
+
+    let challengeCalls = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/kiosk/heartbeat')) {
+          return {
+            ok: true,
+            json: async () => ({
+              device: { id: 'dev-1', name: 'Entrance Android', deviceCode: 'KIOSK-PERF-1', isActive: true },
+              tenant: { name: 'Test5 Library', subdomainSlug: 'test5' },
+              config: { gateFaceEnabled: true, livenessRequired: true, timezone: 'Asia/Kolkata', enrolledCount: 1, engineAvailable: true },
+            }),
+          };
+        }
+        if (url.includes('/kiosk/challenge')) {
+          challengeCalls += 1;
+          return {
+            ok: true,
+            json: async () => ({
+              challengeId: '11111111-1111-4111-8111-111111111111',
+              challengeNonce: 'nonce-perf-123456',
+              sequence: ['BLINK'],
+              expiresAt: new Date(Date.now() + 30_000).toISOString(),
+            }),
+          };
+        }
+        if (url.includes('/kiosk/verify-face')) {
+          return {
+            ok: true,
+            json: async () => ({
+              decision: 'ALLOW',
+              reasonCode: 'ACCESS_ALLOWED',
+              reasonMessage: 'Fast entry verified.',
+              isVirtualGateOnly: true,
+              simulatedDoorState: 'UNLOCKED_VIRTUAL',
+              simulatedAttendanceStatus: null,
+              attendanceMarked: true,
+              isReentry: false,
+              attendanceAction: 'MARKED_PRESENT',
+              student: { id: 'stu-1', fullName: 'Fast Student' },
+              matchConfidence: 0.9,
+              livenessPassed: true,
+            }),
+          };
+        }
+        return { ok: true, json: async () => ({}) };
+      }),
+    );
+
+    delete (window as any).__smartGateLastTiming;
+    render(
+      <MemoryRouter initialEntries={['/kiosk']}>
+        <Routes>
+          <Route path="/kiosk" element={<SmartGateKioskPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    // 1. Unstable / off-center / brief face + multi-face must NOT fire /kiosk/challenge prematurely
+    await new Promise((r) => setTimeout(r, 320));
+    expect(challengeCalls).toBe(0);
+
+    frameState = 'STABLE';
+    await new Promise((r) => setTimeout(r, 150));
+    frameState = 'NONE'; // disappears before 500ms -> resets stability cleanly
+    await new Promise((r) => setTimeout(r, 250));
+    expect(challengeCalls).toBe(0);
+
+    frameState = 'TWO';
+    await new Promise((r) => setTimeout(r, 250));
+    expect(challengeCalls).toBe(0);
+
+    // 2. Stable centered single face initiates randomized liveness fast (<1s) with exactly 1 challenge call
+    frameState = 'STABLE';
+    expect(await screen.findByText('Fast Student', {}, { timeout: 2500 })).toBeInTheDocument();
+    expect(challengeCalls).toBe(1);
+
+    const timing = (window as any).__smartGateLastTiming;
+    expect(timing).toBeDefined();
+    expect(timing.totalPreLivenessMs).toBeLessThan(1000);
   });
 });

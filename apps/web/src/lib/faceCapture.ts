@@ -200,21 +200,50 @@ export async function createMediaPipeFaceLandmarker(): Promise<FaceLandmarkerCon
       minTrackingConfidence: 0.45,
     });
 
+  const isAndroid =
+    typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
+
   let activeDelegate: 'GPU' | 'CPU' = 'GPU';
   let landmarker: Awaited<ReturnType<typeof createWithDelegate>>;
+
+  const warmupLandmarker = (instance: Awaited<ReturnType<typeof createWithDelegate>>): boolean => {
+    if (typeof document === 'undefined') return true;
+    try {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+      if (!ctx) return true;
+      ctx.fillStyle = '#808080';
+      ctx.fillRect(0, 0, 128, 128);
+      instance.detectForVideo(c, 1);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   try {
     landmarker = await createWithDelegate('GPU');
+    if (!warmupLandmarker(landmarker)) {
+      landmarker.close();
+      activeDelegate = 'CPU';
+      landmarker = await createWithDelegate('CPU');
+      warmupLandmarker(landmarker);
+    }
   } catch {
     activeDelegate = 'CPU';
     landmarker = await createWithDelegate('CPU');
+    warmupLandmarker(landmarker);
   }
 
   let disposed = false;
   let cpuSwapStarted = false;
-  let lastTimestampMs = 0;
+  let lastTimestampMs = 1;
   let consecutiveZeroFrames = 0;
-  let useCanvasFallback = false;
+  let useCanvasFallback = isAndroid;
   let fallbackCanvas: HTMLCanvasElement | null = null;
+  let fallbackCtx: CanvasRenderingContext2D | null = null;
 
   const nextTimestampMs = () => {
     const now = Math.round(performance.now());
@@ -226,14 +255,18 @@ export async function createMediaPipeFaceLandmarker(): Promise<FaceLandmarkerCon
     if (typeof document === 'undefined') return null;
     if (!fallbackCanvas) {
       fallbackCanvas = document.createElement('canvas');
+      fallbackCtx = fallbackCanvas.getContext('2d', { willReadFrequently: false });
     }
     const vw = video.videoWidth || 640;
     const vh = video.videoHeight || 480;
-    if (fallbackCanvas.width !== vw) fallbackCanvas.width = vw;
-    if (fallbackCanvas.height !== vh) fallbackCanvas.height = vh;
-    const ctx = fallbackCanvas.getContext('2d');
-    if (!ctx) return null;
-    ctx.drawImage(video, 0, 0, vw, vh);
+    // Downscale detection canvas to max 320px (4x fewer pixels; high-res crops still read directly from <video>)
+    const scale = Math.min(1, 320 / Math.max(vw, vh));
+    const dw = Math.max(160, Math.round(vw * scale));
+    const dh = Math.max(120, Math.round(vh * scale));
+    if (fallbackCanvas.width !== dw) fallbackCanvas.width = dw;
+    if (fallbackCanvas.height !== dh) fallbackCanvas.height = dh;
+    if (!fallbackCtx) return null;
+    fallbackCtx.drawImage(video, 0, 0, dw, dh);
     return fallbackCanvas;
   };
 
@@ -246,6 +279,7 @@ export async function createMediaPipeFaceLandmarker(): Promise<FaceLandmarkerCon
           cpuLandmarker.close();
           return;
         }
+        warmupLandmarker(cpuLandmarker);
         const prev = landmarker;
         landmarker = cpuLandmarker;
         activeDelegate = 'CPU';
@@ -276,25 +310,26 @@ export async function createMediaPipeFaceLandmarker(): Promise<FaceLandmarkerCon
       if (!useCanvasFallback) {
         try {
           result = landmarker.detectForVideo(video, nextTimestampMs());
+          if ((result.faceLandmarks?.length ?? 0) === 0) {
+            // Switch immediately to downscaled canvas path rather than running two inferences per tick
+            useCanvasFallback = true;
+            const canvasFrame = renderVideoToCanvas(video);
+            if (canvasFrame) {
+              const canvasResult = landmarker.detectForVideo(canvasFrame, nextTimestampMs());
+              if ((canvasResult.faceLandmarks?.length ?? 0) > 0) {
+                result = canvasResult;
+              }
+            }
+          }
         } catch {
           useCanvasFallback = true;
           result = null;
         }
-      }
-
-      // Android WebView GPU texture uploads from HTMLVideoElement often yield 0 landmarks or throw;
-      // transparently rasterize through an offscreen 2D canvas and retry when needed.
-      if (!result || (result.faceLandmarks?.length ?? 0) === 0) {
+      } else {
         const canvasFrame = renderVideoToCanvas(video);
         if (canvasFrame) {
           try {
-            const canvasResult = landmarker.detectForVideo(canvasFrame, nextTimestampMs());
-            if ((canvasResult.faceLandmarks?.length ?? 0) > 0) {
-              useCanvasFallback = true;
-              result = canvasResult;
-            } else if (!result) {
-              result = canvasResult;
-            }
+            result = landmarker.detectForVideo(canvasFrame, nextTimestampMs());
           } catch {
             triggerCpuFallbackAsync();
           }
@@ -304,7 +339,7 @@ export async function createMediaPipeFaceLandmarker(): Promise<FaceLandmarkerCon
       const faces = result?.faceLandmarks ?? [];
       if (faces.length === 0) {
         consecutiveZeroFrames += 1;
-        if (activeDelegate === 'GPU' && consecutiveZeroFrames >= 4) {
+        if (activeDelegate === 'GPU' && consecutiveZeroFrames >= 2) {
           triggerCpuFallbackAsync();
         }
         return {
@@ -412,6 +447,7 @@ export async function createMediaPipeFaceLandmarker(): Promise<FaceLandmarkerCon
     },
     dispose() {
       disposed = true;
+      fallbackCtx = null;
       fallbackCanvas = null;
       landmarker.close();
     },
@@ -465,43 +501,48 @@ export async function executeLivenessChallenge(params: {
     let achieved = 0;
     let stepCrop: string | undefined;
     let stepWideCrop: string | undefined;
+    let lastGuidance = '';
     const deadline = Date.now() + 5500;
 
     while (Date.now() < deadline) {
-      const f = landmarker.analyzeFrame(video, true);
-      onPrompt?.(action, f.guidance);
-      if (f.faceCount === 1 && f.alignedCropBase64) {
-        if (!stepCrop) {
-          stepCrop = f.alignedCropBase64;
-          stepWideCrop = f.wideContextBase64;
+      // Only extract expensive JPEG + Laplacian blur crops on backup seed or when delta improves
+      const fastCheck = landmarker.analyzeFrame(video, !stepCrop);
+      if (fastCheck.guidance !== lastGuidance) {
+        lastGuidance = fastCheck.guidance;
+        onPrompt?.(action, fastCheck.guidance);
+      }
+
+      if (fastCheck.faceCount === 1) {
+        if (!stepCrop && fastCheck.alignedCropBase64) {
+          stepCrop = fastCheck.alignedCropBase64;
+          stepWideCrop = fastCheck.wideContextBase64;
         }
+        let delta = 0;
+        let targetMet = false;
         if (action === 'BLINK') {
-          const blinkAmt = 1 - f.eyeOpenScore;
-          if (blinkAmt > achieved) {
-            achieved = blinkAmt;
-            stepCrop = f.alignedCropBase64;
-            stepWideCrop = f.wideContextBase64;
-          }
-          if (achieved >= 0.28) break;
+          delta = 1 - fastCheck.eyeOpenScore;
+          targetMet = delta >= 0.28;
         } else if (action === 'TURN_LEFT') {
-          const delta = f.yawDeg < -9 ? Math.abs(f.yawDeg) : 0;
-          if (delta > achieved) {
-            achieved = delta;
-            stepCrop = f.alignedCropBase64;
-            stepWideCrop = f.wideContextBase64;
-          }
-          if (achieved >= 10) break;
+          delta = fastCheck.yawDeg < -9 ? Math.abs(fastCheck.yawDeg) : 0;
+          targetMet = delta >= 10;
         } else if (action === 'TURN_RIGHT') {
-          const delta = f.yawDeg > 9 ? Math.abs(f.yawDeg) : 0;
-          if (delta > achieved) {
-            achieved = delta;
-            stepCrop = f.alignedCropBase64;
-            stepWideCrop = f.wideContextBase64;
+          delta = fastCheck.yawDeg > 9 ? Math.abs(fastCheck.yawDeg) : 0;
+          targetMet = delta >= 10;
+        }
+
+        if (delta > achieved || (targetMet && !stepCrop)) {
+          const cropped = fastCheck.alignedCropBase64 ? fastCheck : landmarker.analyzeFrame(video, true);
+          if (cropped.faceCount === 1 && cropped.alignedCropBase64) {
+            achieved = Math.max(achieved, delta);
+            stepCrop = cropped.alignedCropBase64;
+            stepWideCrop = cropped.wideContextBase64;
           }
-          if (achieved >= 10) break;
+          if (achieved >= (action === 'BLINK' ? 0.28 : 10) && stepCrop) {
+            break;
+          }
         }
       }
-      await waitMs(140);
+      await waitMs(100);
     }
 
     if (!stepCrop) {

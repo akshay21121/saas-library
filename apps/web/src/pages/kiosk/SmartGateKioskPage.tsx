@@ -49,6 +49,7 @@ import {
   pairKioskDeviceApi,
   type KioskOwnerPinStatusDto,
   type KioskOwnerSessionDto,
+  type LivenessChallengeResponseDto,
   type VirtualFaceVerifyResponseDto,
 } from '@/lib/smartGateApi';
 
@@ -64,10 +65,25 @@ type AutoScanPhase =
 
 type OwnerModalStep = 'LOADING' | 'ERROR' | 'PIN' | 'CREDENTIALS' | 'OTP' | 'SETUP_PIN';
 
-const AUTO_STABLE_REQUIRED_MS = 1200;
-const AUTO_POLL_INTERVAL_MS = 150;
+const AUTO_STABLE_REQUIRED_MS = 500;
+const MIN_STABLE_CONSECUTIVE_FRAMES = 3;
+const CHALLENGE_PREFETCH_AFTER_MS = 220;
+const SPECULATIVE_CHALLENGE_COOLDOWN_MS = 1500;
+const SPECULATIVE_CHALLENGE_MAX_AGE_MS = 2000;
+const AUTO_POLL_INTERVAL_MS = 85;
 const RESULT_DISPLAY_MS = 2500;
 const FACE_LEAVE_CLEAR_MS = 600;
+
+interface PreLivenessTimingTrace {
+  firstFaceFrameAtMs?: number;
+  firstValidDetectionAtMs?: number;
+  validationDoneAtMs?: number;
+  stabilityStartAtMs?: number;
+  stabilityCompleteAtMs?: number;
+  challengeReqAtMs?: number;
+  challengeResAtMs?: number;
+  livenessPromptRenderedAtMs?: number;
+}
 
 function challengeInstruction(action: LivenessChallengeType): string {
   if (action === 'BLINK') return 'Blink naturally once';
@@ -151,16 +167,38 @@ export function SmartGateKioskPage() {
   const streamRef = useRef<MediaStream | null>(null);
   const landmarkerRef = useRef<FaceLandmarkerController | null>(null);
 
-  // Auto-scan refs for glitch-free single-flight tracking
+  // Auto-scan refs for glitch-free single-flight tracking & zero redundant re-renders
   const autoPhaseRef = useRef<AutoScanPhase>('INITIALIZING');
+  const lastStatusTextRef = useRef<string>('Initializing Smart Gate camera...');
+  const lastProgressPctRef = useRef<number>(0);
   const scanInFlightRef = useRef(false);
   const stableSinceMsRef = useRef<number | null>(null);
+  const stableFrameCountRef = useRef<number>(0);
+  const lastSpeculativeChallengeAtMsRef = useRef<number>(0);
+  const prefetchedChallengeRef = useRef<{
+    startedAtMs: number;
+    promise: Promise<LivenessChallengeResponseDto>;
+  } | null>(null);
+  const stageTimingRef = useRef<PreLivenessTimingTrace>({});
   const noFaceSinceMsRef = useRef<number | null>(null);
   const resultShownAtMsRef = useRef<number>(0);
 
   const setPhase = useCallback((next: AutoScanPhase) => {
+    if (autoPhaseRef.current === next) return;
     autoPhaseRef.current = next;
     setAutoPhase(next);
+  }, []);
+
+  const setStatusIfChanged = useCallback((next: string) => {
+    if (lastStatusTextRef.current === next) return;
+    lastStatusTextRef.current = next;
+    setStatusText(next);
+  }, []);
+
+  const setProgressIfChanged = useCallback((next: number) => {
+    if (lastProgressPctRef.current === next) return;
+    lastProgressPctRef.current = next;
+    setStabilityProgressPct(next);
   }, []);
 
   useEffect(() => {
@@ -231,8 +269,11 @@ export function SmartGateKioskPage() {
       setCameraReady(false);
       setPhase('INITIALIZING');
       stableSinceMsRef.current = null;
+      stableFrameCountRef.current = 0;
+      prefetchedChallengeRef.current = null;
+      stageTimingRef.current = {};
       noFaceSinceMsRef.current = null;
-      setStabilityProgressPct(0);
+      setProgressIfChanged(0);
 
       if (!navigator.mediaDevices?.getUserMedia) {
         setCameraError('Camera unavailable. Open /kiosk over HTTPS on a supported Android browser.');
@@ -263,7 +304,7 @@ export function SmartGateKioskPage() {
         }
         setCameraReady(true);
         setPhase('LOOKING_FOR_FACE');
-        setStatusText('Auto-Scan Ready — step in front of the camera.');
+        setStatusIfChanged('Auto-Scan Ready — step in front of the camera.');
       } catch (err: any) {
         setCameraError(
           err?.name === 'NotAllowedError'
@@ -286,10 +327,12 @@ export function SmartGateKioskPage() {
     };
   }, [kioskToken, ownerModalOpen, setPhase]);
 
-  const runLiveScanWithChallenge = useCallback(async () => {
+  const runLiveScanWithChallenge = useCallback(async (
+    prefetched?: { startedAtMs: number; promise: Promise<LivenessChallengeResponseDto> } | null,
+  ) => {
     if (scanInFlightRef.current) return;
     if (!kioskToken || !isOnline || deviceRevokedMsg || !gateFaceEnabled) {
-      setStatusText(
+      setStatusIfChanged(
         !gateFaceEnabled
           ? 'Face Gate is disabled in Library Settings.'
           : 'Fail-closed: gate offline or unauthorized.',
@@ -297,28 +340,57 @@ export function SmartGateKioskPage() {
       return;
     }
     if (!videoRef.current || !landmarkerRef.current) {
-      setStatusText('Camera not ready. Tap Retry.');
+      setStatusIfChanged('Camera not ready. Tap Retry.');
       return;
     }
 
     scanInFlightRef.current = true;
     setPhase('SCANNING_LIVENESS');
-    setStabilityProgressPct(100);
+    setProgressIfChanged(100);
     stableSinceMsRef.current = null;
+    stableFrameCountRef.current = 0;
+    prefetchedChallengeRef.current = null;
     noFaceSinceMsRef.current = null;
     setIsVerifying(true);
     setResult(null);
     setStaffHelpOpen(false);
 
+    const trace: PreLivenessTimingTrace = { ...stageTimingRef.current };
+    const usablePrefetch =
+      prefetched && Date.now() - prefetched.startedAtMs <= SPECULATIVE_CHALLENGE_MAX_AGE_MS
+        ? prefetched
+        : null;
     try {
-      const challenge = await kioskIssueChallengeApi(kioskToken);
+      if (!usablePrefetch) {
+        trace.challengeReqAtMs = performance.now();
+      }
+      const challenge = usablePrefetch
+        ? await usablePrefetch.promise
+        : await kioskIssueChallengeApi(kioskToken);
+      trace.challengeResAtMs = performance.now();
+
+      let loggedFirstPrompt = false;
       const completedSteps = await executeLivenessChallenge({
         video: videoRef.current,
         landmarker: landmarkerRef.current,
         sequence: challenge.sequence,
         onPrompt: (action, guidance) => {
           setLivenessPrompt(challengeInstruction(action));
-          if (guidance) setStatusText(guidance);
+          if (!loggedFirstPrompt) {
+            loggedFirstPrompt = true;
+            trace.livenessPromptRenderedAtMs = performance.now();
+            const originMs = trace.firstFaceFrameAtMs ?? trace.stabilityStartAtMs ?? trace.challengeReqAtMs;
+            const summary = {
+              ...trace,
+              totalPreLivenessMs:
+                originMs !== undefined
+                  ? Number((trace.livenessPromptRenderedAtMs - originMs).toFixed(1))
+                  : undefined,
+            };
+            (window as unknown as Record<string, unknown>).__smartGateLastTiming = summary;
+            console.info('[SmartGateTiming]', summary);
+          }
+          if (guidance) setStatusIfChanged(guidance);
         },
       });
 
@@ -332,13 +404,13 @@ export function SmartGateKioskPage() {
           Math.abs(finalFrame.yawDeg) > 14 ||
           finalFrame.eyeOpenScore < 0.45)
       ) {
-        await new Promise<void>((r) => window.setTimeout(r, 140));
+        await new Promise<void>((r) => window.setTimeout(r, 120));
         if (!videoRef.current || !landmarkerRef.current) break;
         finalFrame = landmarkerRef.current.analyzeFrame(videoRef.current, true);
       }
 
       if (!finalFrame.ok || !finalFrame.alignedCropBase64) {
-        setStatusText(finalFrame.guidance || 'Could not capture steady face. Please step forward again.');
+        setStatusIfChanged(finalFrame.guidance || 'Could not capture steady face. Please step forward again.');
         setResult(null);
         resultShownAtMsRef.current = Date.now();
         noFaceSinceMsRef.current = null;
@@ -365,24 +437,33 @@ export function SmartGateKioskPage() {
       });
 
       setResult(verifyRes);
-      setStatusText(verifyRes.reasonMessage);
+      setStatusIfChanged(verifyRes.reasonMessage);
       resultShownAtMsRef.current = Date.now();
       noFaceSinceMsRef.current = null;
       setPhase('SHOWING_RESULT');
     } catch (err: any) {
-      setStatusText(err?.message ?? 'Verification failed. Fail-closed gate remains locked.');
+      setStatusIfChanged(err?.message ?? 'Verification failed. Fail-closed gate remains locked.');
       resultShownAtMsRef.current = Date.now();
       noFaceSinceMsRef.current = null;
       setPhase('WAIT_FACE_LEAVE');
     } finally {
       setLivenessPrompt(null);
       setIsVerifying(false);
-      setStabilityProgressPct(0);
+      setProgressIfChanged(0);
+      stageTimingRef.current = {};
       scanInFlightRef.current = false;
     }
-  }, [deviceRevokedMsg, gateFaceEnabled, isOnline, kioskToken, setPhase]);
+  }, [
+    deviceRevokedMsg,
+    gateFaceEnabled,
+    isOnline,
+    kioskToken,
+    setPhase,
+    setProgressIfChanged,
+    setStatusIfChanged,
+  ]);
 
-  // Hands-Free Automatic Face Detection -> Stability Countdown -> Auto Scan -> Wait Face Leave Loop
+  // Hands-Free Automatic Face Detection -> Fast 500ms Multi-Frame Stability -> Parallel Challenge -> Liveness Loop
   useEffect(() => {
     if (
       !kioskToken ||
@@ -393,6 +474,7 @@ export function SmartGateKioskPage() {
       ownerModalOpen ||
       !gateFaceEnabled
     ) {
+      prefetchedChallengeRef.current = null;
       return;
     }
 
@@ -405,7 +487,9 @@ export function SmartGateKioskPage() {
       const phase = autoPhaseRef.current;
       if (phase === 'SCANNING_LIVENESS') return;
 
+      const perfBeforeDetect = performance.now();
       const frame = landmarker.analyzeFrame(video, false);
+      const perfAfterDetect = performance.now();
       const now = Date.now();
 
       if (phase === 'SHOWING_RESULT') {
@@ -424,10 +508,10 @@ export function SmartGateKioskPage() {
             now - noFaceSinceMsRef.current >= FACE_LEAVE_CLEAR_MS
           ) {
             setPhase('LOOKING_FOR_FACE');
-            setStatusText('Ready for next student — step in front of the camera.');
+            setStatusIfChanged('Ready for next student — step in front of the camera.');
           } else {
             setPhase('WAIT_FACE_LEAVE');
-            setStatusText('Scan complete — step aside for the next student.');
+            setStatusIfChanged('Scan complete — step aside for the next student.');
           }
         }
         return;
@@ -441,11 +525,11 @@ export function SmartGateKioskPage() {
             noFaceSinceMsRef.current = null;
             setResult(null);
             setPhase('LOOKING_FOR_FACE');
-            setStatusText('Ready for next student — step in front of the camera.');
+            setStatusIfChanged('Ready for next student — step in front of the camera.');
           }
         } else {
           noFaceSinceMsRef.current = null;
-          setStatusText('Scan complete — step aside before scanning again.');
+          setStatusIfChanged('Scan complete — step aside before scanning again.');
         }
         return;
       }
@@ -453,47 +537,89 @@ export function SmartGateKioskPage() {
       // Active Looking / Stabilizing phases
       if (frame.faceCount > 1) {
         stableSinceMsRef.current = null;
-        setStabilityProgressPct(0);
+        stableFrameCountRef.current = 0;
+        prefetchedChallengeRef.current = null;
+        stageTimingRef.current = {};
+        setProgressIfChanged(0);
         setPhase('MULTIPLE_FACES');
-        setStatusText('Multiple faces detected. Only one student may stand at the gate.');
+        setStatusIfChanged('Multiple faces detected. Only one student may stand at the gate.');
         return;
       }
 
       if (frame.faceCount === 0) {
         if (stableSinceMsRef.current !== null || phase === 'STABILIZING') {
-          setStatusText('Face left frame — auto-scan cancelled. Position face inside oval.');
+          setStatusIfChanged('Face left frame — auto-scan cancelled. Position face inside oval.');
         } else {
-          setStatusText('Auto-Scan Active — stand in front of the camera.');
+          setStatusIfChanged('Auto-Scan Active — stand in front of the camera.');
         }
         stableSinceMsRef.current = null;
-        setStabilityProgressPct(0);
+        stableFrameCountRef.current = 0;
+        prefetchedChallengeRef.current = null;
+        stageTimingRef.current = {};
+        setProgressIfChanged(0);
         setPhase('LOOKING_FOR_FACE');
         return;
       }
 
-      // Exactly 1 face detected
+      // First camera frame containing >= 1 face
+      if (stageTimingRef.current.firstFaceFrameAtMs === undefined) {
+        stageTimingRef.current.firstFaceFrameAtMs = perfBeforeDetect;
+      }
+
+      // Centering/quality validation
       if (!frame.ok || frame.centeredScore < 0.55) {
         stableSinceMsRef.current = null;
-        setStabilityProgressPct(0);
+        stableFrameCountRef.current = 0;
+        prefetchedChallengeRef.current = null;
+        setProgressIfChanged(0);
         setPhase('FACE_ADJUST');
-        setStatusText(frame.guidance || 'Center your face inside the alignment oval.');
+        setStatusIfChanged(frame.guidance || 'Center your face inside the alignment oval.');
         return;
+      }
+
+      if (stageTimingRef.current.firstValidDetectionAtMs === undefined) {
+        stageTimingRef.current.firstValidDetectionAtMs = perfAfterDetect;
+        stageTimingRef.current.validationDoneAtMs = perfAfterDetect;
       }
 
       if (stableSinceMsRef.current === null) {
         stableSinceMsRef.current = now;
+        stableFrameCountRef.current = 1;
+        stageTimingRef.current.stabilityStartAtMs = perfAfterDetect;
         setPhase('STABILIZING');
-        setStabilityProgressPct(10);
-        setStatusText('Face detected — hold steady for automatic scan...');
+        setProgressIfChanged(25);
+        setStatusIfChanged('Face detected — starting quick scan...');
         return;
       }
 
+      stableFrameCountRef.current += 1;
       const elapsed = now - stableSinceMsRef.current;
-      const pct = Math.min(100, Math.round((elapsed / AUTO_STABLE_REQUIRED_MS) * 100));
-      setStabilityProgressPct(pct);
-      if (elapsed >= AUTO_STABLE_REQUIRED_MS) {
+
+      // Speculative challenge fetch after >= 220ms and >= 2 valid consecutive frames, throttled by 1.5s cooldown to prevent spam
+      if (
+        !prefetchedChallengeRef.current &&
+        elapsed >= CHALLENGE_PREFETCH_AFTER_MS &&
+        stableFrameCountRef.current >= 2 &&
+        now - lastSpeculativeChallengeAtMsRef.current >= SPECULATIVE_CHALLENGE_COOLDOWN_MS
+      ) {
+        lastSpeculativeChallengeAtMsRef.current = now;
+        stageTimingRef.current.challengeReqAtMs = performance.now();
+        const p = kioskIssueChallengeApi(kioskToken).catch((err) => {
+          prefetchedChallengeRef.current = null;
+          throw err;
+        });
+        prefetchedChallengeRef.current = { startedAtMs: now, promise: p };
+      }
+
+      if (elapsed >= AUTO_STABLE_REQUIRED_MS && stableFrameCountRef.current >= MIN_STABLE_CONSECUTIVE_FRAMES) {
+        stageTimingRef.current.stabilityCompleteAtMs = performance.now();
+        const inFlightChallenge = prefetchedChallengeRef.current;
         stableSinceMsRef.current = null;
-        void runLiveScanWithChallenge();
+        stableFrameCountRef.current = 0;
+        prefetchedChallengeRef.current = null;
+        void runLiveScanWithChallenge(inFlightChallenge);
+      } else {
+        setProgressIfChanged(elapsed >= CHALLENGE_PREFETCH_AFTER_MS ? 75 : 35);
       }
     }, AUTO_POLL_INTERVAL_MS);
 
@@ -508,6 +634,8 @@ export function SmartGateKioskPage() {
     ownerModalOpen,
     runLiveScanWithChallenge,
     setPhase,
+    setProgressIfChanged,
+    setStatusIfChanged,
   ]);
 
   const handlePair = async () => {
@@ -976,10 +1104,13 @@ export function SmartGateKioskPage() {
             onClick={() => {
               setResult(null);
               stableSinceMsRef.current = null;
+              stableFrameCountRef.current = 0;
+              prefetchedChallengeRef.current = null;
+              stageTimingRef.current = {};
               noFaceSinceMsRef.current = null;
-              setStabilityProgressPct(0);
+              setProgressIfChanged(0);
               setPhase('LOOKING_FOR_FACE');
-              setStatusText('Auto-Scan Ready — step in front of the camera.');
+              setStatusIfChanged('Auto-Scan Ready — step in front of the camera.');
             }}
             className="border-slate-700 bg-slate-900 text-xs text-white hover:bg-slate-800"
           >
