@@ -9,6 +9,12 @@ export interface RgbColor {
 export interface TenantThemeTokens {
   primary: string;
   accent: string;
+  secondaryBlue: string;
+  pageBg: string;
+  sidebarBg: string;
+  sidebarSurface: string;
+  sidebarBorder: string;
+  cardBorder: string;
   primaryContrast: string;
   accentContrast: string;
   primarySoft: string;
@@ -21,8 +27,10 @@ export interface TenantThemeTokens {
   cssVariables: CSSProperties;
 }
 
-const DEFAULT_PRIMARY = '#2563eb';
-const DEFAULT_ACCENT = '#0f172a';
+const DEFAULT_PRIMARY = '#123b60';
+const DEFAULT_ACCENT = '#f28c28';
+const MASTERDESK_SECONDARY_BLUE = '#2563eb';
+const MASTERDESK_LIGHT_BG = '#f4f7fc';
 
 export function normalizeHex(raw: string | undefined | null, fallback: string): string {
   if (!raw) return fallback;
@@ -116,13 +124,22 @@ export function buildTenantThemeTokens(
   const primaryBorder = `rgba(${pRgb.r}, ${pRgb.g}, ${pRgb.b}, 0.24)`;
   const accentSoft = `rgba(${aRgb.r}, ${aRgb.g}, ${aRgb.b}, 0.12)`;
   const accentBorder = `rgba(${aRgb.r}, ${aRgb.g}, ${aRgb.b}, 0.28)`;
+  const secondaryBlue = MASTERDESK_SECONDARY_BLUE;
   const gradient = `linear-gradient(135deg, ${primary} 0%, ${blendHex(primary, accent, 0.55)} 55%, ${accent} 100%)`;
+
+  const pageBg = blendHex(primary, MASTERDESK_LIGHT_BG, 0.96);
+  const sidebarDeep = blendHex(primary, '#0a2239', 0.52);
+  const sidebarMid = blendHex(primary, '#123b60', 0.45);
+  const sidebarBg = `linear-gradient(180deg, ${sidebarDeep} 0%, ${sidebarMid} 100%)`;
+  const sidebarSurface = 'rgba(255, 255, 255, 0.08)';
+  const sidebarBorder = 'rgba(255, 255, 255, 0.12)';
+  const cardBorder = `rgba(${pRgb.r}, ${pRgb.g}, ${pRgb.b}, 0.12)`;
 
   const chartPalette = [
     primary,
     accent,
-    blendHex(primary, '#10b981', 0.45),
-    blendHex(accent, '#6366f1', 0.35),
+    secondaryBlue,
+    blendHex(primary, '#16a34a', 0.45),
     blendHex(primary, '#ffffff', 0.35),
     blendHex(accent, '#ffffff', 0.35),
   ];
@@ -136,15 +153,24 @@ export function buildTenantThemeTokens(
     '--ring': primaryHsl,
     '--tenant-primary': primary,
     '--tenant-accent': accent,
+    '--tenant-secondary-blue': secondaryBlue,
     '--tenant-primary-soft': primarySoft,
     '--tenant-primary-border': primaryBorder,
     '--tenant-accent-soft': accentSoft,
     '--tenant-accent-border': accentBorder,
+    '--owner-page-bg': pageBg,
+    '--owner-card-border': cardBorder,
   } as CSSProperties;
 
   return {
     primary,
     accent,
+    secondaryBlue,
+    pageBg,
+    sidebarBg,
+    sidebarSurface,
+    sidebarBorder,
+    cardBorder,
     primaryContrast,
     accentContrast,
     primarySoft,

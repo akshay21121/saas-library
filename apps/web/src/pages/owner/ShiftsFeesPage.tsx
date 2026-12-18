@@ -24,6 +24,7 @@ import {
 import { useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { OwnerPageHeader } from '@/components/owner/OwnerPageHeader';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -418,34 +419,35 @@ export function ShiftsFeesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Custom Shifts & Fees</h1>
-          <p className="text-sm text-muted-foreground">
-            Configure any number of reading shifts (including overnight) and flexible fee
-            structures per shift, seat, or duration.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant={activeTab === 'shifts' ? 'default' : 'outline'}
-            onClick={() => setActiveTab('shifts')}
-          >
-            <Clock className="mr-2 h-4 w-4" />
-            Shifts ({activeShiftsCount} active)
-          </Button>
-          <Button
-            type="button"
-            variant={activeTab === 'fees' ? 'default' : 'outline'}
-            onClick={() => setActiveTab('fees')}
-          >
-            <IndianRupee className="mr-2 h-4 w-4" />
-            Fee Structures ({activeFeesCount} active)
-          </Button>
-        </div>
-      </div>
+      <OwnerPageHeader
+        title="Custom Shifts & Fees"
+        description="Configure any number of reading shifts (including overnight) and flexible fee structures per shift, seat, or duration."
+        icon={<Clock className="h-5 w-5" />}
+        actions={
+          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200/90 bg-slate-100/80 p-1">
+            <Button
+              type="button"
+              size="sm"
+              variant={activeTab === 'shifts' ? 'default' : 'ghost'}
+              onClick={() => setActiveTab('shifts')}
+              className={activeTab === 'shifts' ? 'rounded-lg font-semibold shadow-sm' : 'rounded-lg text-slate-600 hover:bg-white'}
+            >
+              <Clock className="mr-2 h-4 w-4" />
+              Shifts ({activeShiftsCount} active)
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={activeTab === 'fees' ? 'default' : 'ghost'}
+              onClick={() => setActiveTab('fees')}
+              className={activeTab === 'fees' ? 'rounded-lg font-semibold shadow-sm' : 'rounded-lg text-slate-600 hover:bg-white'}
+            >
+              <IndianRupee className="mr-2 h-4 w-4" />
+              Fee Structures ({activeFeesCount} active)
+            </Button>
+          </div>
+        }
+      />
 
       {feedbackError && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">

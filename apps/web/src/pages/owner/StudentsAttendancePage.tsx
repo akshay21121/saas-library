@@ -5,6 +5,7 @@ import {
 } from '@librarypilot/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Armchair,
   CalendarCheck2,
   CheckCircle2,
   Edit3,
@@ -12,10 +13,12 @@ import {
   GraduationCap,
   LogIn,
   LogOut,
+  Phone,
   Plus,
   Power,
   RefreshCw,
   Search,
+  TicketCheck,
   UserPlus,
   Users,
   X,
@@ -24,10 +27,12 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { OwnerPageHeader } from '@/components/owner/OwnerPageHeader';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ApiClientError } from '@/lib/api';
+import { useTenantTheme } from '@/lib/tenantTheme';
 import {
   checkInOutAttendanceApi,
   createStudentApi,
@@ -88,8 +93,17 @@ function formatTimeShort(iso: string | null): string {
     : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0]![0]}${parts[parts.length - 1]![0]}`.toUpperCase();
+  }
+  return name.trim().slice(0, 2).toUpperCase() || 'ST';
+}
+
 export function StudentsAttendancePage() {
   const queryClient = useQueryClient();
+  const theme = useTenantTheme();
   const { user } = useAuthStore();
   const isReadOnly = user?.inspection?.readOnly === true;
   const [searchParams] = useSearchParams();
@@ -300,79 +314,126 @@ export function StudentsAttendancePage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Students & Attendance</h1>
-          <p className="text-sm text-muted-foreground">
-            Manage student profiles, admissions, ID proofs, and daily/shift-wise attendance.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant={activeTab === 'students' ? 'default' : 'outline'}
-            onClick={() => setActiveTab('students')}
+    <div className="space-y-5">
+      <OwnerPageHeader
+        title="Students & Attendance"
+        description="Manage student profiles, admissions, ID proofs, and daily/shift-wise attendance."
+        icon={<Users className="h-5 w-5" />}
+        badgeText={`${students.length} Total`}
+        actions={
+          <div
+            role="tablist"
+            aria-label="Students and attendance sections"
+            className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200/90 bg-slate-100/80 p-1"
           >
-            <Users className="mr-2 h-4 w-4" />
-            Students ({students.length})
-          </Button>
-          <Button
-            type="button"
-            variant={activeTab === 'renewals' ? 'default' : 'outline'}
-            onClick={() => setActiveTab('renewals')}
-          >
-            <RefreshCw className="mr-2 h-4 w-4" />
-            Upcoming Renewals
-          </Button>
-          <Button
-            type="button"
-            variant={activeTab === 'attendance' ? 'default' : 'outline'}
-            onClick={() => setActiveTab('attendance')}
-          >
-            <CalendarCheck2 className="mr-2 h-4 w-4" />
-            Daily Attendance
-          </Button>
-          <Button
-            type="button"
-            variant={activeTab === 'summary' ? 'default' : 'outline'}
-            onClick={() => setActiveTab('summary')}
-          >
-            <GraduationCap className="mr-2 h-4 w-4" />
-            Monthly Summary
-          </Button>
-        </div>
-      </div>
+            <Button
+              type="button"
+              size="sm"
+              variant={activeTab === 'students' ? 'default' : 'ghost'}
+              onClick={() => setActiveTab('students')}
+              style={
+                activeTab === 'students'
+                  ? { background: theme.gradient, color: '#ffffff' }
+                  : undefined
+              }
+              className={
+                activeTab === 'students'
+                  ? 'rounded-lg font-semibold shadow-sm'
+                  : 'rounded-lg text-slate-600 hover:bg-white hover:text-slate-900'
+              }
+            >
+              <Users className="mr-1.5 h-4 w-4" />
+              Students ({students.length})
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={activeTab === 'renewals' ? 'default' : 'ghost'}
+              onClick={() => setActiveTab('renewals')}
+              style={
+                activeTab === 'renewals'
+                  ? { background: theme.gradient, color: '#ffffff' }
+                  : undefined
+              }
+              className={
+                activeTab === 'renewals'
+                  ? 'rounded-lg font-semibold shadow-sm'
+                  : 'rounded-lg text-slate-600 hover:bg-white hover:text-slate-900'
+              }
+            >
+              <RefreshCw className="mr-1.5 h-4 w-4" />
+              Upcoming Renewals
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={activeTab === 'attendance' ? 'default' : 'ghost'}
+              onClick={() => setActiveTab('attendance')}
+              style={
+                activeTab === 'attendance'
+                  ? { background: theme.gradient, color: '#ffffff' }
+                  : undefined
+              }
+              className={
+                activeTab === 'attendance'
+                  ? 'rounded-lg font-semibold shadow-sm'
+                  : 'rounded-lg text-slate-600 hover:bg-white hover:text-slate-900'
+              }
+            >
+              <CalendarCheck2 className="mr-1.5 h-4 w-4" />
+              Daily Attendance
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={activeTab === 'summary' ? 'default' : 'ghost'}
+              onClick={() => setActiveTab('summary')}
+              style={
+                activeTab === 'summary'
+                  ? { background: theme.gradient, color: '#ffffff' }
+                  : undefined
+              }
+              className={
+                activeTab === 'summary'
+                  ? 'rounded-lg font-semibold shadow-sm'
+                  : 'rounded-lg text-slate-600 hover:bg-white hover:text-slate-900'
+              }
+            >
+              <GraduationCap className="mr-1.5 h-4 w-4" />
+              Monthly Summary
+            </Button>
+          </div>
+        }
+      />
 
       {feedbackError && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 shadow-2xs">
           {feedbackError}
         </div>
       )}
 
       {feedbackSuccess && (
-        <div className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700">
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700 shadow-2xs">
           {feedbackSuccess}
         </div>
       )}
 
       {activeTab === 'students' && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative w-64">
-                <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-2xs">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+              <div className="relative w-full sm:w-72">
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
                 <Input
                   placeholder="Search name, mobile, exam, ADM..."
-                  className="pl-8"
+                  className="pl-9"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
               </div>
               <select
                 aria-label="Filter by student status"
-                className="h-9 rounded-md border bg-background px-3 text-sm"
+                className="h-9 rounded-lg border px-3 text-sm font-medium"
                 value={statusFilter}
                 onChange={(e) =>
                   setStatusFilter(e.target.value as 'ALL' | 'ACTIVE' | 'INACTIVE')
@@ -384,7 +445,7 @@ export function StudentsAttendancePage() {
               </select>
               <select
                 aria-label="Filter by shift"
-                className="h-9 rounded-md border bg-background px-3 text-sm"
+                className="h-9 rounded-lg border px-3 text-sm font-medium"
                 value={shiftFilter}
                 onChange={(e) => setShiftFilter(e.target.value)}
               >
@@ -401,6 +462,11 @@ export function StudentsAttendancePage() {
               type="button"
               onClick={openCreateStudentModal}
               disabled={isReadOnly}
+              style={{
+                background: `linear-gradient(135deg, ${theme.accent} 0%, ${theme.secondaryBlue} 100%)`,
+                color: '#ffffff',
+              }}
+              className="w-full rounded-xl px-4 font-semibold shadow-sm hover:opacity-95 sm:w-auto"
             >
               <Plus className="mr-2 h-4 w-4" />
               Add Student
@@ -409,24 +475,48 @@ export function StudentsAttendancePage() {
 
           {studentsQuery.isLoading ? (
             <Card>
-              <CardContent className="py-10 text-center text-sm text-muted-foreground">
+              <CardContent className="py-12 text-center text-sm text-slate-500">
                 Loading student directory...
               </CardContent>
             </Card>
           ) : students.length === 0 ? (
             <Card>
-              <CardContent className="py-10 text-center text-sm text-muted-foreground">
+              <CardContent className="py-12 text-center text-sm text-slate-500">
                 No students match the current filter. Add your first student to get started.
               </CardContent>
             </Card>
           ) : (
             <div className="grid gap-4 md:grid-cols-2">
               {students.map((student) => (
-                <Card key={student.id}>
-                  <CardContent className="space-y-3 pt-5">
+                <Card
+                  key={student.id}
+                  className="owner-student-card flex h-full flex-col overflow-hidden border-slate-200/90"
+                >
+                  <div
+                    className="h-1.5 w-full shrink-0"
+                    style={{
+                      background: student.isActive
+                        ? `linear-gradient(90deg, ${theme.primary} 0%, ${theme.secondaryBlue} 55%, ${theme.accent} 100%)`
+                        : 'linear-gradient(90deg, #94a3b8 0%, #cbd5e1 100%)',
+                    }}
+                  />
+                  <CardContent className="flex flex-1 flex-col justify-between gap-4 p-5">
                     <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-start gap-3">
-                        <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border bg-primary/10 text-sm font-semibold text-primary">
+                      <div className="flex min-w-0 items-start gap-3.5">
+                        <div
+                          className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-2 text-sm font-bold shadow-xs"
+                          style={
+                            student.photoUrl
+                              ? { borderColor: theme.accentBorder }
+                              : {
+                                  background: student.isActive
+                                    ? `linear-gradient(135deg, ${theme.primary} 0%, ${theme.secondaryBlue} 100%)`
+                                    : '#e2e8f0',
+                                  color: student.isActive ? '#ffffff' : '#475569',
+                                  borderColor: student.isActive ? theme.accentBorder : '#cbd5e1',
+                                }
+                          }
+                        >
                           {student.photoUrl ? (
                             <img
                               src={student.photoUrl}
@@ -434,60 +524,124 @@ export function StudentsAttendancePage() {
                               className="h-full w-full object-cover"
                             />
                           ) : (
-                            student.fullName.slice(0, 2).toUpperCase()
+                            getInitials(student.fullName)
                           )}
                         </div>
-                        <div className="space-y-0.5">
+                        <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="font-semibold">{student.fullName}</h3>
-                            <Badge variant={student.isActive ? 'default' : 'secondary'}>
+                            <h3
+                              className="font-display truncate text-base font-bold"
+                              style={{ color: theme.primary }}
+                            >
+                              {student.fullName}
+                            </h3>
+                            <Badge
+                              variant={student.isActive ? 'success' : 'destructive'}
+                              className="px-2 py-0.5 text-[11px]"
+                            >
+                              <span
+                                className={`mr-1.5 inline-block h-1.5 w-1.5 rounded-full ${
+                                  student.isActive ? 'bg-emerald-600' : 'bg-rose-600'
+                                }`}
+                              />
                               {student.isActive ? 'Active' : 'Inactive'}
                             </Badge>
                           </div>
-                          <p className="text-xs text-muted-foreground">
-                            {student.mobile}
-                            {student.examPreparing ? ` • ${student.examPreparing}` : ''}
-                          </p>
+
+                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600">
+                            <span className="inline-flex items-center gap-1 font-medium text-slate-700">
+                              <Phone className="h-3 w-3 text-slate-400" />
+                              {student.mobile}
+                            </span>
+                            {student.examPreparing && (
+                              <span
+                                className="rounded-md px-2 py-0.5 text-[11px] font-semibold"
+                                style={{
+                                  backgroundColor: theme.accentSoft,
+                                  color: theme.primary,
+                                }}
+                              >
+                                {student.examPreparing}
+                              </span>
+                            )}
+                          </div>
+
                           {student.activeAdmission ? (
-                            <p className="text-xs text-emerald-700">
-                              {student.activeAdmission.admissionNo}
-                              {student.activeAdmission.feeStructureName
-                                ? ` • ${student.activeAdmission.feeStructureName}`
-                                : ''}
-                            </p>
+                            <div className="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50/80 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                              <TicketCheck className="h-3 w-3 shrink-0" />
+                              <span>{student.activeAdmission.admissionNo}</span>
+                              {student.activeAdmission.feeStructureName && (
+                                <span className="text-emerald-800/80">
+                                  • {student.activeAdmission.feeStructureName}
+                                </span>
+                              )}
+                            </div>
                           ) : student.scheduledAdmission ? (
-                            <p className="text-xs text-blue-700">
-                              Scheduled ({student.scheduledAdmission.startDate.slice(0, 10)}):{' '}
-                              {student.scheduledAdmission.admissionNo}
-                            </p>
+                            <div className="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
+                              <TicketCheck className="h-3 w-3 shrink-0" />
+                              <span>
+                                Scheduled ({student.scheduledAdmission.startDate.slice(0, 10)}):{' '}
+                                {student.scheduledAdmission.admissionNo}
+                              </span>
+                            </div>
                           ) : null}
                         </div>
                       </div>
+                    </div>
 
-                      <div className="flex items-center gap-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-100 pt-3">
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                        {student.activeBookings.length === 0 ? (
+                          <span className="inline-flex items-center gap-1 rounded-lg border border-dashed border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-500">
+                            No active seat assigned
+                          </span>
+                        ) : (
+                          student.activeBookings.map((b) => (
+                            <Badge
+                              key={b.id}
+                              variant="outline"
+                              className="gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold"
+                              style={{
+                                backgroundColor: theme.primarySoft,
+                                borderColor: theme.primaryBorder,
+                                color: theme.primary,
+                              }}
+                            >
+                              <Armchair className="h-3 w-3" style={{ color: theme.accent }} />
+                              Seat #{b.seatNumber} • {b.shiftShortLabel} ({b.status})
+                            </Badge>
+                          ))
+                        )}
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1 rounded-xl border border-slate-200/80 bg-slate-50/80 p-1">
                         <Button
                           type="button"
                           size="sm"
-                          variant="outline"
+                          variant="ghost"
+                          title="View Student Profile"
                           aria-label={`View profile for ${student.fullName}`}
                           onClick={() => setProfileStudentId(student.id)}
+                          className="h-7 w-7 rounded-lg p-0 text-slate-600 hover:bg-white hover:text-blue-700"
                         >
                           <Eye className="h-3.5 w-3.5" />
                         </Button>
                         <Button
                           type="button"
                           size="sm"
-                          variant="outline"
+                          variant="ghost"
+                          title="New Admission & Seat Assignment"
                           aria-label={`Admit ${student.fullName}`}
                           onClick={() => setAdmissionStudent(student)}
                           disabled={isReadOnly || !student.isActive}
+                          className="h-7 w-7 rounded-lg p-0 text-slate-600 hover:bg-white hover:text-emerald-700"
                         >
                           <UserPlus className="h-3.5 w-3.5" />
                         </Button>
                         <Button
                           type="button"
                           size="sm"
-                          variant="outline"
+                          variant="ghost"
                           aria-label={`Renew membership for ${student.fullName}`}
                           title="Renew Membership"
                           onClick={() =>
@@ -497,23 +651,30 @@ export function StudentsAttendancePage() {
                             })
                           }
                           disabled={isReadOnly || !student.isActive}
+                          className="h-7 w-7 rounded-lg p-0 hover:bg-white"
+                          style={{ color: theme.accent }}
                         >
-                          <RefreshCw className="h-3.5 w-3.5 text-primary" />
+                          <RefreshCw className="h-3.5 w-3.5" />
                         </Button>
                         <Button
                           type="button"
                           size="sm"
-                          variant="outline"
+                          variant="ghost"
+                          title="Edit Student Details"
                           aria-label={`Edit ${student.fullName}`}
                           onClick={() => openEditStudentModal(student)}
                           disabled={isReadOnly}
+                          className="h-7 w-7 rounded-lg p-0 text-slate-600 hover:bg-white hover:text-slate-900"
                         >
                           <Edit3 className="h-3.5 w-3.5" />
                         </Button>
                         <Button
                           type="button"
                           size="sm"
-                          variant="outline"
+                          variant="ghost"
+                          title={
+                            student.isActive ? 'Deactivate Student' : 'Activate Student'
+                          }
                           aria-label={
                             student.isActive
                               ? `Deactivate ${student.fullName}`
@@ -530,24 +691,11 @@ export function StudentsAttendancePage() {
                             toggleStudentStatusMutation.isPending ||
                             (student.isActive && student.activeBookings.length > 0)
                           }
+                          className="h-7 w-7 rounded-lg p-0 text-slate-600 hover:bg-white hover:text-rose-600"
                         >
                           <Power className="h-3.5 w-3.5" />
                         </Button>
                       </div>
-                    </div>
-
-                    <div className="flex flex-wrap gap-1.5 border-t pt-2">
-                      {student.activeBookings.length === 0 ? (
-                        <span className="text-xs text-muted-foreground">
-                          No active seat assigned
-                        </span>
-                      ) : (
-                        student.activeBookings.map((b) => (
-                          <Badge key={b.id} variant="outline" className="text-xs">
-                            Seat #{b.seatNumber} • {b.shiftShortLabel} ({b.status})
-                          </Badge>
-                        ))
-                      )}
                     </div>
                   </CardContent>
                 </Card>
@@ -619,34 +767,36 @@ export function StudentsAttendancePage() {
 
           {attendanceStats && (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <Card>
-                <CardContent className="py-3">
-                  <p className="text-xs text-muted-foreground">Present</p>
-                  <p className="text-xl font-bold text-emerald-600">
+              <Card className="border-t-4 border-t-emerald-600">
+                <CardContent className="py-3.5">
+                  <p className="text-xs font-medium text-slate-500">Present</p>
+                  <p className="text-2xl font-bold text-emerald-600">
                     {attendanceStats.present}
                   </p>
                 </CardContent>
               </Card>
-              <Card>
-                <CardContent className="py-3">
-                  <p className="text-xs text-muted-foreground">Late</p>
-                  <p className="text-xl font-bold text-amber-600">
+              <Card className="border-t-4 border-t-amber-500">
+                <CardContent className="py-3.5">
+                  <p className="text-xs font-medium text-slate-500">Late</p>
+                  <p className="text-2xl font-bold text-amber-600">
                     {attendanceStats.late}
                   </p>
                 </CardContent>
               </Card>
-              <Card>
-                <CardContent className="py-3">
-                  <p className="text-xs text-muted-foreground">Absent</p>
-                  <p className="text-xl font-bold text-rose-600">
+              <Card className="border-t-4 border-t-rose-600">
+                <CardContent className="py-3.5">
+                  <p className="text-xs font-medium text-slate-500">Absent</p>
+                  <p className="text-2xl font-bold text-rose-600">
                     {attendanceStats.absent}
                   </p>
                 </CardContent>
               </Card>
-              <Card>
-                <CardContent className="py-3">
-                  <p className="text-xs text-muted-foreground">Unmarked</p>
-                  <p className="text-xl font-bold">{attendanceStats.unmarked}</p>
+              <Card className="border-t-4" style={{ borderTopColor: theme.primary }}>
+                <CardContent className="py-3.5">
+                  <p className="text-xs font-medium text-slate-500">Unmarked</p>
+                  <p className="text-2xl font-bold" style={{ color: theme.primary }}>
+                    {attendanceStats.unmarked}
+                  </p>
                 </CardContent>
               </Card>
             </div>

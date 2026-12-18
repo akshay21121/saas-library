@@ -3,6 +3,7 @@ import { BarChart3, Check, Crown } from 'lucide-react';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { OwnerPageHeader } from '@/components/owner/OwnerPageHeader';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { ApiClientError } from '@/lib/api';
@@ -43,24 +44,20 @@ export function SubscriptionReportsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">
-            Reports &amp; SaaS Subscription
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Track monthly financial P&amp;L, shift occupancy, attendance trends, and manage your
-            LibraryPilot plan.
-          </p>
-        </div>
-        <Input
-          type="month"
-          aria-label="Report month"
-          className="w-44"
-          value={month}
-          onChange={(e) => setMonth(e.target.value)}
-        />
-      </div>
+      <OwnerPageHeader
+        title="Reports & SaaS Subscription"
+        description="Track monthly financial P&L, shift occupancy, attendance trends, and manage your LibraryPilot plan."
+        icon={<BarChart3 className="h-5 w-5" />}
+        actions={
+          <Input
+            type="month"
+            aria-label="Report month"
+            className="w-44"
+            value={month}
+            onChange={(e) => setMonth(e.target.value)}
+          />
+        }
+      />
 
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">

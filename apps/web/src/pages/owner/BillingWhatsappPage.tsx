@@ -27,6 +27,7 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { OwnerPageHeader } from '@/components/owner/OwnerPageHeader';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -450,44 +451,45 @@ export function BillingWhatsappPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">
-            Invoices, Expenses & WhatsApp
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Issue branded invoices & receipts, track expenses & P&amp;L, and dispatch fee
-            reminders via Meta WhatsApp Cloud API.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            variant={activeTab === 'invoices' ? 'default' : 'outline'}
-            onClick={() => setActiveTab('invoices')}
-          >
-            <Receipt className="mr-2 h-4 w-4" />
-            Invoices &amp; Receipts
-          </Button>
-          <Button
-            type="button"
-            variant={activeTab === 'expenses' ? 'default' : 'outline'}
-            onClick={() => setActiveTab('expenses')}
-          >
-            <IndianRupee className="mr-2 h-4 w-4" />
-            Expenses &amp; P&amp;L
-          </Button>
-          <Button
-            type="button"
-            variant={activeTab === 'whatsapp' ? 'default' : 'outline'}
-            onClick={() => setActiveTab('whatsapp')}
-          >
-            <MessageSquare className="mr-2 h-4 w-4" />
-            WhatsApp Reminders
-          </Button>
-        </div>
-      </div>
+      <OwnerPageHeader
+        title="Invoices, Expenses & WhatsApp"
+        description="Issue branded invoices & receipts, track expenses & P&L, and dispatch fee reminders via Meta WhatsApp Cloud API."
+        icon={<Receipt className="h-5 w-5" />}
+        actions={
+          <div className="flex flex-wrap gap-1.5 rounded-xl border border-slate-200/90 bg-slate-100/80 p-1">
+            <Button
+              type="button"
+              size="sm"
+              variant={activeTab === 'invoices' ? 'default' : 'ghost'}
+              onClick={() => setActiveTab('invoices')}
+              className={activeTab === 'invoices' ? 'rounded-lg font-semibold shadow-sm' : 'rounded-lg text-slate-600 hover:bg-white'}
+            >
+              <Receipt className="mr-2 h-4 w-4" />
+              Invoices &amp; Receipts
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={activeTab === 'expenses' ? 'default' : 'ghost'}
+              onClick={() => setActiveTab('expenses')}
+              className={activeTab === 'expenses' ? 'rounded-lg font-semibold shadow-sm' : 'rounded-lg text-slate-600 hover:bg-white'}
+            >
+              <IndianRupee className="mr-2 h-4 w-4" />
+              Expenses &amp; P&amp;L
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={activeTab === 'whatsapp' ? 'default' : 'ghost'}
+              onClick={() => setActiveTab('whatsapp')}
+              className={activeTab === 'whatsapp' ? 'rounded-lg font-semibold shadow-sm' : 'rounded-lg text-slate-600 hover:bg-white'}
+            >
+              <MessageSquare className="mr-2 h-4 w-4" />
+              WhatsApp Reminders
+            </Button>
+          </div>
+        }
+      />
 
       {feedbackError && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">

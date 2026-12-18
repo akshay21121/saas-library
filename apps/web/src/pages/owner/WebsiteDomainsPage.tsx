@@ -16,6 +16,7 @@ import {
 import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { OwnerPageHeader } from '@/components/owner/OwnerPageHeader';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -216,42 +217,43 @@ export function WebsiteDomainsPage() {
 
   return (
     <div className="min-w-0 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-bold tracking-tight">
-            Public Website Builder &amp; Domains
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Customize your library microsite with live seat availability and connect your own
-            custom domain.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <a href={previewUrl} target="_blank" rel="noreferrer">
-            <Button type="button" variant="outline">
-              <ExternalLink className="mr-2 h-4 w-4" />
-              Preview Website
-            </Button>
-          </a>
-          <Button
-            type="button"
-            variant={tab === 'builder' ? 'default' : 'outline'}
-            onClick={() => setTab('builder')}
-          >
-            <Sparkles className="mr-2 h-4 w-4" />
-            Website Builder
-          </Button>
-          <Button
-            type="button"
-            variant={tab === 'domains' ? 'default' : 'outline'}
-            onClick={() => setTab('domains')}
-          >
-            <Globe className="mr-2 h-4 w-4" />
-            Custom Domains
-          </Button>
-        </div>
-      </div>
+      <OwnerPageHeader
+        title="Public Website Builder & Domains"
+        description="Customize your library microsite with live seat availability and connect your own custom domain."
+        icon={<Globe className="h-5 w-5" />}
+        actions={
+          <>
+            <a href={previewUrl} target="_blank" rel="noreferrer">
+              <Button type="button" size="sm" variant="outline">
+                <ExternalLink className="mr-2 h-4 w-4" />
+                Preview Website
+              </Button>
+            </a>
+            <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200/90 bg-slate-100/80 p-1">
+              <Button
+                type="button"
+                size="sm"
+                variant={tab === 'builder' ? 'default' : 'ghost'}
+                onClick={() => setTab('builder')}
+                className={tab === 'builder' ? 'rounded-lg font-semibold shadow-sm' : 'rounded-lg text-slate-600 hover:bg-white'}
+              >
+                <Sparkles className="mr-2 h-4 w-4" />
+                Website Builder
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={tab === 'domains' ? 'default' : 'ghost'}
+                onClick={() => setTab('domains')}
+                className={tab === 'domains' ? 'rounded-lg font-semibold shadow-sm' : 'rounded-lg text-slate-600 hover:bg-white'}
+              >
+                <Globe className="mr-2 h-4 w-4" />
+                Custom Domains
+              </Button>
+            </div>
+          </>
+        }
+      />
 
       {feedbackError && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">

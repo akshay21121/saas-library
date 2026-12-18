@@ -34,6 +34,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { OwnerPageHeader } from '@/components/owner/OwnerPageHeader';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -454,50 +455,55 @@ export function WhatsappBroadcastPage() {
   return (
     <div className="space-y-6">
       {/* Header & Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-slate-900">
-            <Megaphone className="h-6 w-6 text-orange-600" />
-            WhatsApp Broadcast &amp; Announcements
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Send important library notices to all active students or selected shift groups cleanly.
-          </p>
-        </div>
-
-        <div role="tablist" aria-label="Broadcast sections" className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'create'}
-            variant={activeTab === 'create' ? 'default' : 'outline'}
-            onClick={() => setActiveTab('create')}
+      <OwnerPageHeader
+        title="WhatsApp Broadcast & Announcements"
+        description="Send important library notices to all active students or selected shift groups cleanly."
+        icon={<Megaphone className="h-5 w-5" />}
+        actions={
+          <div
+            role="tablist"
+            aria-label="Broadcast sections"
+            className="flex flex-wrap gap-1.5 rounded-xl border border-slate-200/90 bg-slate-100/80 p-1"
           >
-            <Megaphone className="mr-1.5 h-4 w-4" />
-            Create Broadcast
-          </Button>
-          <Button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'history'}
-            variant={activeTab === 'history' ? 'default' : 'outline'}
-            onClick={() => setActiveTab('history')}
-          >
-            <History className="mr-1.5 h-4 w-4" />
-            Broadcast History ({historyBroadcasts.length})
-          </Button>
-          <Button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'drafts'}
-            variant={activeTab === 'drafts' ? 'default' : 'outline'}
-            onClick={() => setActiveTab('drafts')}
-          >
+            <Button
+              type="button"
+              size="sm"
+              role="tab"
+              aria-selected={activeTab === 'create'}
+              variant={activeTab === 'create' ? 'default' : 'ghost'}
+              onClick={() => setActiveTab('create')}
+              className={activeTab === 'create' ? 'rounded-lg font-semibold shadow-sm' : 'rounded-lg text-slate-600 hover:bg-white'}
+            >
+              <Megaphone className="mr-1.5 h-4 w-4" />
+              Create Broadcast
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              role="tab"
+              aria-selected={activeTab === 'history'}
+              variant={activeTab === 'history' ? 'default' : 'ghost'}
+              onClick={() => setActiveTab('history')}
+              className={activeTab === 'history' ? 'rounded-lg font-semibold shadow-sm' : 'rounded-lg text-slate-600 hover:bg-white'}
+            >
+              <History className="mr-1.5 h-4 w-4" />
+              Broadcast History ({historyBroadcasts.length})
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              role="tab"
+              aria-selected={activeTab === 'drafts'}
+              variant={activeTab === 'drafts' ? 'default' : 'ghost'}
+              onClick={() => setActiveTab('drafts')}
+              className={activeTab === 'drafts' ? 'rounded-lg font-semibold shadow-sm' : 'rounded-lg text-slate-600 hover:bg-white'}
+            >
             <FileEdit className="mr-1.5 h-4 w-4" />
             Saved Drafts ({draftBroadcasts.length})
           </Button>
         </div>
-      </div>
+        }
+      />
 
       {/* Mode Indicator Banner */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-gradient-to-r from-blue-50/80 via-white to-orange-50/80 px-4 py-3 text-xs shadow-2xs">
