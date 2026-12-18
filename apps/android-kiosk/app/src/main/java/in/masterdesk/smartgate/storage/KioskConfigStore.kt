@@ -108,6 +108,14 @@ class KioskConfigStore(context: Context) {
         prefs.edit().putBoolean(KEY_KEEP_SCREEN_AWAKE, enabled).apply()
     }
 
+    fun getLastLoadedAppVersionCode(): Int {
+        return prefs.getInt(KEY_LAST_LOADED_VERSION_CODE, 0)
+    }
+
+    fun setLastLoadedAppVersionCode(versionCode: Int) {
+        prefs.edit().putInt(KEY_LAST_LOADED_VERSION_CODE, versionCode).apply()
+    }
+
     sealed class PinVerifyResult {
         data object Success : PinVerifyResult()
         data class Invalid(val remainingAttempts: Int) : PinVerifyResult()
@@ -123,6 +131,7 @@ class KioskConfigStore(context: Context) {
         private const val KEY_LOCKOUT_UNTIL_MS = "pin_lockout_until_ms"
         private const val KEY_AUTO_LOCK_MINUTES = "owner_auto_lock_minutes"
         private const val KEY_KEEP_SCREEN_AWAKE = "keep_screen_awake"
+        private const val KEY_LAST_LOADED_VERSION_CODE = "last_loaded_app_version_code"
 
         private const val MAX_PIN_ATTEMPTS = 5
         private const val LOCKOUT_DURATION_MS = 60_000L

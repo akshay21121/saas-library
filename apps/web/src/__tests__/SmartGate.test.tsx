@@ -696,4 +696,123 @@ describe('Phase 1 Face-First Smart Gate Access UI & Android Kiosk', () => {
     expect(await screen.findByText(/MasterDesk Smart Gate POC/i)).toBeInTheDocument();
     await waitFor(() => expect(lockCalls).toBeGreaterThanOrEqual(1));
   });
+
+  it('keeps Owner Access visible when PIN is not configured, renders setup-required state, completes first-time PIN setup, and handles status retry', async () => {
+    localStorage.setItem('lp_smart_gate_kiosk_token', 'lp_kiosk_nopin_123');
+    localStorage.setItem(
+      'lp_smart_gate_kiosk_meta',
+      JSON.stringify({ deviceName: 'Very Long Android Entrance Device Name', deviceCode: 'KIOSK-FRONT-1', tenantName: 'MasterDesk Very Long Study Library Name' }),
+    );
+    mockAnalyzeFrame.mockReturnValue({
+      ok: false,
+      faceCount: 0,
+      centeredScore: 0,
+      yawDeg: 0,
+      eyeOpenScore: 1,
+      guidance: 'Looking for face',
+    });
+
+    let failStatusOnce = true;
+    let setupPinSaved = '';
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes('/kiosk/heartbeat')) {
+          return {
+            ok: true,
+            json: async () => ({
+              device: { id: 'dev-1', name: 'Entrance Android', deviceCode: 'KIOSK-FRONT-1', isActive: true },
+              tenant: { name: 'MasterDesk Study Library', subdomainSlug: 'test5' },
+              config: { gateFaceEnabled: true, livenessRequired: true, timezone: 'Asia/Kolkata', enrolledCount: 0, engineAvailable: true },
+            }),
+          };
+        }
+        if (url.includes('/kiosk/owner-access/status')) {
+          if (failStatusOnce) {
+            failStatusOnce = false;
+            return { ok: false, status: 503, json: async () => ({ error: { message: 'Temporary error' } }) };
+          }
+          return { ok: true, json: async () => ({ pinConfigured: false, pinUpdatedAt: null, lockedUntil: null }) };
+        }
+        if (url.includes('/kiosk/owner-access/login')) {
+          return {
+            ok: true,
+            json: async () => ({
+              otpRequired: true,
+              challengeToken: 'ch-first',
+              maskedEmail: 'ow***@test5.in',
+              expiresInSeconds: 300,
+              resendCooldownSeconds: 60,
+              role: 'LIBRARY_OWNER',
+            }),
+          };
+        }
+        if (url.includes('/kiosk/owner-access/verify-otp')) {
+          return {
+            ok: true,
+            json: async () => ({
+              accessToken: 'kiosk-owner-jwt-first',
+              sessionExpiresAt: new Date(Date.now() + 12 * 3600_000).toISOString(),
+              pinConfigured: false,
+              user: { id: 'u-1', name: 'Test5 Owner', email: 'owner@test5.in', role: 'LIBRARY_OWNER', tenantId: 't-1' },
+            }),
+          };
+        }
+        if (url.includes('/kiosk/owner-access/setup-pin')) {
+          const body = JSON.parse(String(init?.body ?? '{}'));
+          setupPinSaved = body.pin;
+          return { ok: true, json: async () => ({ pinConfigured: true, pinUpdatedAt: new Date().toISOString() }) };
+        }
+        if (url.includes('/kiosk/owner-access/students')) {
+          return {
+            ok: true,
+            json: async () => ({
+              owner: { name: 'Test5 Owner', email: 'owner@test5.in' },
+              libraryName: 'Test5 Library',
+              sessionExpiresAt: new Date(Date.now() + 12 * 3600_000).toISOString(),
+              students: [],
+            }),
+          };
+        }
+        return { ok: true, json: async () => ({}) };
+      }),
+    );
+
+    render(
+      <MemoryRouter initialEntries={['/kiosk']}>
+        <Routes>
+          <Route path="/kiosk" element={<SmartGateKioskPage />} />
+          <Route path="/kiosk/enroll" element={<KioskOwnerEnrollPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    // Owner Access button is always visible on paired kiosk & non-shrinking for Android viewport
+    const ownerBtn = await screen.findByTestId('kiosk-owner-access-btn');
+    expect(ownerBtn).toBeVisible();
+    expect(ownerBtn.className).toContain('whitespace-nowrap');
+
+    // First status failure offers Retry Connection cleanly instead of hiding entry point
+    fireEvent.click(ownerBtn);
+    expect(await screen.findByText(/Owner Access Unavailable/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Retry Connection/i }));
+
+    // Unconfigured PIN displays clear Setup Required callout -> Email/Password -> OTP -> First-time 8-digit PIN
+    expect(await screen.findByText(/^PIN Setup Required:$/i)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Owner Email/i), { target: { value: 'owner@test5.in' } });
+    fireEvent.change(screen.getByLabelText(/Password/i), { target: { value: 'SecretPass1!' } });
+    fireEvent.click(screen.getByRole('button', { name: /Continue to Email OTP/i }));
+
+    fireEvent.change(await screen.findByLabelText(/6-Digit Email OTP/i), { target: { value: '654321' } });
+    fireEvent.click(screen.getByRole('button', { name: /Verify & Open Enrollment/i }));
+
+    fireEvent.change(await screen.findByLabelText(/^New 8-Digit PIN$/i), { target: { value: '13572468' } });
+    fireEvent.change(screen.getByLabelText(/Confirm 8-Digit PIN/i), { target: { value: '13572468' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save PIN & Continue/i }));
+
+    expect(await screen.findByText(/1\. Find Student for Face Enrollment/i)).toBeInTheDocument();
+    expect(setupPinSaved).toBe('13572468');
+  });
 });

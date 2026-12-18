@@ -200,6 +200,12 @@ class MainActivity : AppCompatActivity() {
         settings.loadWithOverviewMode = true
         settings.setSupportZoom(false)
 
+        if (configStore.getLastLoadedAppVersionCode() != BuildConfig.VERSION_CODE) {
+            // Purge stale cached HTML/JS from earlier APK versions while leaving paired localStorage intact.
+            wv.clearCache(true)
+            configStore.setLastLoadedAppVersionCode(BuildConfig.VERSION_CODE)
+        }
+
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, false)
 
@@ -361,7 +367,11 @@ class MainActivity : AppCompatActivity() {
             AppMode.STUDENT_KIOSK -> ModeUrls.studentScannerUrl(base)
             AppMode.OWNER_MANAGEMENT -> ModeUrls.ownerManagementEntryUrl(base)
         }
-        binding.kioskWebView.loadUrl(url)
+        val headers = mapOf(
+            "Cache-Control" to "no-cache, no-store, max-age=0",
+            "Pragma" to "no-cache",
+        )
+        binding.kioskWebView.loadUrl(url, headers)
     }
 
     private fun resetOwnerIdleDeadline() {

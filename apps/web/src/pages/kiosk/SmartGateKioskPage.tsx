@@ -62,7 +62,7 @@ type AutoScanPhase =
   | 'SHOWING_RESULT'
   | 'WAIT_FACE_LEAVE';
 
-type OwnerModalStep = 'LOADING' | 'PIN' | 'CREDENTIALS' | 'OTP' | 'SETUP_PIN';
+type OwnerModalStep = 'LOADING' | 'ERROR' | 'PIN' | 'CREDENTIALS' | 'OTP' | 'SETUP_PIN';
 
 const AUTO_STABLE_REQUIRED_MS = 1200;
 const AUTO_POLL_INTERVAL_MS = 150;
@@ -582,7 +582,7 @@ export function SmartGateKioskPage() {
       }
     } catch (err: any) {
       setOwnerError(err?.message ?? 'Unable to verify kiosk owner access status.');
-      setOwnerStep('PIN');
+      setOwnerStep('ERROR');
     }
   };
 
@@ -787,9 +787,9 @@ export function SmartGateKioskPage() {
             {kioskMeta?.deviceName} ({kioskMeta?.deviceCode})
           </p>
         </div>
-        <div className="flex flex-col items-end gap-1.5">
+        <div className="flex shrink-0 flex-col items-end gap-1.5">
           <div className="flex items-center gap-1.5">
-            <Badge variant={isOnline && !deviceRevokedMsg ? 'success' : 'warning'}>
+            <Badge variant={isOnline && !deviceRevokedMsg ? 'success' : 'warning'} className="whitespace-nowrap">
               {isOnline && !deviceRevokedMsg ? (
                 <span className="inline-flex items-center gap-1"><Wifi className="h-3 w-3" /> Online</span>
               ) : (
@@ -800,8 +800,9 @@ export function SmartGateKioskPage() {
               type="button"
               size="sm"
               variant="outline"
+              data-testid="kiosk-owner-access-btn"
               onClick={() => void openOwnerAccessModal()}
-              className="h-7 border-slate-700 bg-slate-900 px-2.5 text-[11px] font-semibold text-orange-300 hover:bg-slate-800 hover:text-orange-200"
+              className="h-7 shrink-0 whitespace-nowrap border-slate-700 bg-slate-900 px-2.5 text-[11px] font-semibold text-orange-300 hover:bg-slate-800 hover:text-orange-200"
             >
               <Lock className="mr-1 h-3 w-3" />
               Owner Access
@@ -1038,6 +1039,7 @@ export function SmartGateKioskPage() {
                 {ownerStep === 'OTP' && 'Enter Email Verification OTP'}
                 {ownerStep === 'SETUP_PIN' && 'Set 8-Digit Kiosk Owner PIN'}
                 {ownerStep === 'LOADING' && 'Checking Owner Session...'}
+                {ownerStep === 'ERROR' && 'Owner Access Unavailable'}
               </CardTitle>
               <CardDescription className="text-slate-400">
                 {ownerStep === 'PIN' &&
@@ -1045,18 +1047,39 @@ export function SmartGateKioskPage() {
                 {ownerStep === 'CREDENTIALS' &&
                   (ownerStatus?.pinConfigured
                     ? 'First kiosk access or 12-hour session expired. Sign in with Owner Email, Password, and Email OTP.'
-                    : 'No Kiosk PIN is configured yet. Sign in with your Owner Email & Password to set one.')}
+                    : '8-Digit Kiosk PIN Setup Required: Sign in once with Owner Email, Password & Email OTP to configure your 8-digit PIN, or set it in Desktop Owner Dashboard → Smart Gate Access → Security Settings.')}
                 {ownerStep === 'OTP' &&
                   `Enter the 6-digit verification code sent to ${otpChallenge?.maskedEmail ?? 'your email'}.`}
                 {ownerStep === 'SETUP_PIN' &&
                   'Create an 8-digit numeric PIN for fast re-entry during your 12-hour kiosk session.'}
+                {ownerStep === 'ERROR' &&
+                  'Could not verify server Owner Access status. Check internet/server status and retry.'}
               </CardDescription>
             </CardHeader>
 
             <CardContent className="space-y-4">
+              {ownerStep === 'CREDENTIALS' && ownerStatus && !ownerStatus.pinConfigured && (
+                <div className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-xs text-amber-200">
+                  <strong>PIN Setup Required:</strong> No 8-digit Kiosk Owner PIN has been configured yet for this library. Verify your Owner account below to create one securely.
+                </div>
+              )}
+
               {ownerError && (
                 <div className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
                   {ownerError}
+                </div>
+              )}
+
+              {ownerStep === 'ERROR' && (
+                <div className="space-y-2">
+                  <Button
+                    type="button"
+                    onClick={() => void openOwnerAccessModal()}
+                    className="w-full bg-orange-500 font-bold text-white hover:bg-orange-600"
+                  >
+                    <RefreshCw className="mr-2 h-4 w-4" />
+                    Retry Connection
+                  </Button>
                 </div>
               )}
 

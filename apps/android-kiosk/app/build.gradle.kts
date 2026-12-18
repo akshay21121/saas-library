@@ -11,8 +11,8 @@ android {
         applicationId = "in.masterdesk.smartgate"
         minSdk = 33
         targetSdk = 36
-        versionCode = 1
-        versionName = "2.2.0-phase2b"
+        versionCode = 2
+        versionName = "2.3.0-phase3"
 
         buildConfigField("String", "DEFAULT_LIBRARY_URL", "\"https://test5.library.masterdesk.in\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
