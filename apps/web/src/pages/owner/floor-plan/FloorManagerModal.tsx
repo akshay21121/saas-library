@@ -1,9 +1,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Loader2, Plus, Trash2, X } from 'lucide-react';
+import { Layers, Loader2, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { AlertBanner } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { ModalBody, ModalFooter, ModalHeader, ModalShell } from '@/components/ui/modal';
 import { ApiClientError } from '@/lib/api';
 import {
   createFloorApi,
@@ -61,109 +63,108 @@ export function FloorManagerModal({
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-      <div className="w-full max-w-lg rounded-xl border bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b px-5 py-3.5">
-          <h2 className="text-base font-semibold">Manage Floors & Rooms</h2>
-          <Button variant="ghost" size="sm" onClick={onClose}>
-            <X className="h-4 w-4" />
-          </Button>
-        </div>
+    <ModalShell size="lg" ariaLabel="Manage Floors & Rooms" onClose={onClose}>
+      <ModalHeader
+        title="Manage Floors & Rooms"
+        description="Switch active floors, add new reading zones, or remove unused rooms."
+        icon={<Layers className="h-4 w-4" />}
+        onClose={onClose}
+      />
+      <ModalBody>
+        {error && <AlertBanner tone="error">{error}</AlertBanner>}
 
-        <div className="space-y-4 p-5">
-          {error && (
-            <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-              {error}
-            </div>
-          )}
-
-          <div className="space-y-2">
-            {floors.map((f) => (
-              <div
-                key={f.id}
-                className="flex items-center justify-between rounded-lg border px-3 py-2 text-sm"
-              >
-                <div>
-                  <p className="font-medium">{f.name}</p>
-                  <p className="text-xs text-muted-foreground">
-                    Level {f.level} • {f.objectCount} objects • {f.seatCount} seats
-                  </p>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      onSelectFloor(f.id);
-                      onClose();
-                    }}
-                  >
-                    Open
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={isReadOnly || floors.length <= 1 || deleteMutation.isPending}
-                    onClick={() => deleteMutation.mutate(f.id)}
-                  >
-                    <Trash2 className="h-3.5 w-3.5 text-red-600" />
-                  </Button>
-                </div>
+        <div className="space-y-2">
+          {floors.map((f) => (
+            <div
+              key={f.id}
+              className="flex items-center justify-between rounded-xl border border-slate-200/80 bg-slate-50/60 px-3.5 py-2.5 text-sm transition hover:border-blue-200 hover:bg-white"
+            >
+              <div>
+                <p className="font-semibold text-slate-900">{f.name}</p>
+                <p className="text-xs text-slate-500">
+                  Level {f.level} • {f.objectCount} objects • {f.seatCount} seats
+                </p>
               </div>
-            ))}
-          </div>
-
-          {!isReadOnly && (
-            <div className="space-y-3 border-t pt-4">
-              <div className="flex flex-wrap gap-1.5">
-                {PRESET_FLOORS.map((preset) => (
-                  <Button
-                    key={preset.name}
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="h-7 text-xs"
-                    onClick={() => {
-                      setName(preset.name);
-                      setLevel(preset.level);
-                    }}
-                  >
-                    + {preset.name}
-                  </Button>
-                ))}
-              </div>
-              <div className="grid grid-cols-[1fr_90px_auto] items-end gap-2">
-                <div className="space-y-1">
-                  <Label className="text-xs">Floor / Room Name</Label>
-                  <Input
-                    placeholder="e.g. First Floor"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">Level</Label>
-                  <Input
-                    type="number"
-                    value={level}
-                    onChange={(e) => setLevel(Number(e.target.value) || 0)}
-                  />
-                </div>
+              <div className="flex items-center gap-1.5">
                 <Button
-                  disabled={!name.trim() || createMutation.isPending}
-                  onClick={() => createMutation.mutate()}
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    onSelectFloor(f.id);
+                    onClose();
+                  }}
                 >
-                  {createMutation.isPending ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Plus className="h-4 w-4" />
-                  )}
+                  Open
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={isReadOnly || floors.length <= 1 || deleteMutation.isPending}
+                  onClick={() => deleteMutation.mutate(f.id)}
+                >
+                  <Trash2 className="h-3.5 w-3.5 text-rose-600" />
                 </Button>
               </div>
             </div>
-          )}
+          ))}
         </div>
-      </div>
-    </div>
+
+        {!isReadOnly && (
+          <div className="space-y-3 border-t border-slate-200 pt-4">
+            <div className="flex flex-wrap gap-1.5">
+              {PRESET_FLOORS.map((preset) => (
+                <Button
+                  key={preset.name}
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-xs"
+                  onClick={() => {
+                    setName(preset.name);
+                    setLevel(preset.level);
+                  }}
+                >
+                  + {preset.name}
+                </Button>
+              ))}
+            </div>
+            <div className="grid grid-cols-[1fr_90px_auto] items-end gap-2">
+              <div className="space-y-1">
+                <Label className="text-xs">Floor / Room Name</Label>
+                <Input
+                  placeholder="e.g. First Floor"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Level</Label>
+                <Input
+                  type="number"
+                  value={level}
+                  onChange={(e) => setLevel(Number(e.target.value) || 0)}
+                />
+              </div>
+              <Button
+                variant="orange"
+                disabled={!name.trim() || createMutation.isPending}
+                onClick={() => createMutation.mutate()}
+              >
+                {createMutation.isPending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Plus className="h-4 w-4" />
+                )}
+              </Button>
+            </div>
+          </div>
+        )}
+      </ModalBody>
+      <ModalFooter>
+        <Button type="button" variant="outline" size="sm" onClick={onClose}>
+          Close
+        </Button>
+      </ModalFooter>
+    </ModalShell>
   );
 }

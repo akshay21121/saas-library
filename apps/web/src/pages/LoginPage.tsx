@@ -81,13 +81,14 @@ export function LoginPage() {
     };
 
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
-        <Card className="w-full max-w-md border-slate-200 shadow-lg">
-          <CardHeader className="space-y-2 text-center">
-            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-blue-600 text-white">
+      <div className="md-app-canvas flex min-h-screen items-center justify-center px-4 py-12">
+        <Card className="w-full max-w-md overflow-hidden border-slate-200/90 shadow-xl">
+          <div className="h-1.5 w-full bg-gradient-to-r from-[#123B60] via-blue-600 to-[#F28C28]" />
+          <CardHeader className="space-y-2.5 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#123B60] to-blue-600 text-white shadow-sm">
               <Globe2 className="h-5 w-5" />
             </div>
-            <CardTitle className="text-xl">Library Owner Sign In</CardTitle>
+            <CardTitle className="text-xl text-[#123B60]">Library Owner Sign In</CardTitle>
             <CardDescription>
               Every library has its own dedicated login portal on its subdomain or custom domain.
             </CardDescription>
@@ -96,26 +97,26 @@ export function LoginPage() {
             <form onSubmit={handleWorkspaceRedirect} className="space-y-4">
               <div className="space-y-1.5">
                 <Label htmlFor="workspace-slug">Your Library Subdomain</Label>
-                <div className="flex items-center rounded-md border border-input bg-white pr-3 focus-within:ring-2 focus-within:ring-ring">
+                <div className="flex items-center rounded-xl border border-slate-200/95 bg-white pr-3 shadow-2xs focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/20">
                   <Input
                     id="workspace-slug"
                     value={workspaceSlug}
                     onChange={(e) => setWorkspaceSlug(e.target.value)}
                     placeholder="apex"
-                    className="border-0 focus-visible:ring-0"
+                    className="border-0 shadow-none focus-visible:ring-0"
                     required
                   />
-                  <span className="shrink-0 text-xs font-medium text-slate-500">
+                  <span className="shrink-0 text-xs font-semibold text-slate-500">
                     .{mainDomain}/login
                   </span>
                 </div>
               </div>
-              <Button type="submit" className="w-full">
+              <Button type="submit" variant="orange" className="w-full">
                 Continue to Library Portal
                 <ArrowRight className="ml-2 h-4 w-4" />
               </Button>
-              <div className="text-center text-xs text-muted-foreground">
-                <Link to="/" className="hover:underline">
+              <div className="text-center text-xs text-slate-500">
+                <Link to="/" className="font-medium hover:text-[#123B60] hover:underline">
                   Back to LibraryPilot Home
                 </Link>
               </div>
@@ -132,13 +133,14 @@ export function LoginPage() {
 
   if (unresolvedTenantHost) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
-        <Card className="w-full max-w-md border-red-200">
+      <div className="md-app-canvas flex min-h-screen items-center justify-center px-4 py-12">
+        <Card className="w-full max-w-md overflow-hidden border-rose-200 shadow-lg">
+          <div className="h-1.5 w-full bg-rose-500" />
           <CardHeader className="text-center">
-            <div className="mx-auto mb-2 flex h-11 w-11 items-center justify-center rounded-full bg-red-50 text-red-600">
+            <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
               <ShieldAlert className="h-5 w-5" />
             </div>
-            <CardTitle>Library Portal Not Found</CardTitle>
+            <CardTitle className="text-slate-900">Library Portal Not Found</CardTitle>
             <CardDescription>
               No active study library is registered for hostname <strong>{hostInfo.host}</strong>.
             </CardDescription>
@@ -188,27 +190,32 @@ export function LoginPage() {
 
   return (
     <div
-      className="flex min-h-screen items-center justify-center px-4 py-12"
+      className="font-body flex min-h-screen items-center justify-center px-4 py-12"
       style={{
-        background: `linear-gradient(135deg, ${primaryColor}12 0%, #f8fafc 55%, ${accentColor}12 100%)`,
+        background: `radial-gradient(circle at 18% 12%, ${primaryColor}1c 0%, transparent 45%), radial-gradient(circle at 82% 85%, ${accentColor}1c 0%, transparent 45%), #f4f7fc`,
       }}
     >
-      <Card className="w-full max-w-md overflow-hidden border-slate-200 shadow-lg">
-        <div className="h-2 w-full" style={{ backgroundColor: accentColor }} />
-        <CardHeader className="space-y-2 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+      <Card className="w-full max-w-md overflow-hidden border-slate-200/90 shadow-xl">
+        <div
+          className="h-2 w-full"
+          style={{
+            background: `linear-gradient(90deg, ${primaryColor} 0%, ${accentColor} 100%)`,
+          }}
+        />
+        <CardHeader className="space-y-2.5 text-center">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             {tenant?.logoUrl ? (
               <img
                 src={tenant.logoUrl}
                 alt={`${tenant.name} logo`}
-                className="h-full w-full object-contain p-1"
+                className="h-full w-full object-contain p-1.5"
               />
             ) : (
               <div
                 className="flex h-full w-full items-center justify-center text-white"
                 style={{ backgroundColor: primaryColor }}
               >
-                <Building2 className="h-5 w-5" />
+                <Building2 className="h-6 w-6" />
               </div>
             )}
           </div>

@@ -4,24 +4,36 @@
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
+    --background: 218 45% 97%;
+    --foreground: 222 47% 11%;
     --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
-    --primary: 221.2 83.2% 53.3%;
+    --card-foreground: 222 47% 11%;
+    --primary: 211 68% 22%;
     --primary-foreground: 210 40% 98%;
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
-    --destructive: 0 84.2% 60.2%;
+    --secondary: 214 32% 95%;
+    --secondary-foreground: 222 47% 11%;
+    --muted: 214 32% 95%;
+    --muted-foreground: 215 16% 46%;
+    --accent: 29 89% 55%;
+    --accent-foreground: 210 40% 98%;
+    --destructive: 0 74% 51%;
     --destructive-foreground: 210 40% 98%;
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 221.2 83.2% 53.3%;
-    --radius: 0.5rem;
+    --border: 214 30% 89%;
+    --input: 214 28% 86%;
+    --ring: 221 83% 53%;
+    --radius: 0.75rem;
+
+    /* MasterDesk SaaS Design System Tokens */
+    --md-canvas: #f4f7fc;
+    --md-surface: #ffffff;
+    --md-surface-subtle: #f8fafd;
+    --md-navy: #123b60;
+    --md-navy-deep: #0b2844;
+    --md-royal: #2563eb;
+    --md-orange: #f28c28;
+    --md-orange-deep: #d97706;
+    --md-shadow-card: 0 4px 18px -6px rgba(18, 59, 96, 0.1);
+    --md-shadow-elevated: 0 18px 44px -12px rgba(11, 40, 68, 0.22);
   }
 }
 
@@ -29,8 +41,14 @@
   * {
     @apply border-border;
   }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
   body {
     @apply bg-background text-foreground;
+    font-family: 'DM Sans', ui-sans-serif, system-ui, -apple-system, sans-serif;
   }
 }
 
@@ -40,6 +58,69 @@
 
 .font-body {
   font-family: 'DM Sans', ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+
+/* Shared Application Surface Classes */
+.md-app-canvas {
+  background-color: var(--md-canvas);
+  background-image:
+    radial-gradient(circle at 12% 0%, rgba(37, 99, 235, 0.06), transparent 38%),
+    radial-gradient(circle at 88% 0%, rgba(242, 140, 40, 0.07), transparent 36%);
+  font-family: 'DM Sans', ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+
+.md-app-canvas h1,
+.md-app-canvas h2,
+.md-app-canvas h3.font-display {
+  font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+
+.md-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border-radius: 0.875rem;
+  border: 1px solid rgb(226 232 240 / 0.85);
+  background-color: #ffffff;
+}
+
+.md-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.8125rem;
+}
+
+.md-table thead {
+  background-color: #f8fafd;
+  border-bottom: 1px solid rgb(226 232 240 / 0.9);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.md-table th {
+  padding: 0.75rem 1rem;
+  white-space: nowrap;
+}
+
+.md-table td {
+  padding: 0.875rem 1rem;
+  vertical-align: middle;
+}
+
+.md-table tbody tr {
+  border-bottom: 1px solid rgb(241 245 249);
+  transition: background-color 140ms ease;
+}
+
+.md-table tbody tr:last-child {
+  border-bottom: 0;
+}
+
+.md-table tbody tr:hover {
+  background-color: rgb(248 250 253 / 0.9);
 }
 
 @keyframes siteFadeUp {
@@ -53,8 +134,23 @@
   }
 }
 
+@keyframes modalPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 .site-fade-up {
   animation: siteFadeUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.md-modal-enter {
+  animation: modalPopIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .site-card-lift {
@@ -65,17 +161,6 @@
 
 .site-card-lift:hover {
   transform: translateY(-2px);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .site-fade-up {
-    animation: none !important;
-  }
-  .site-card-lift,
-  .site-card-lift:hover {
-    transition: none !important;
-    transform: none !important;
-  }
 }
 
 /* MasterDesk Owner Panel Design System */
@@ -93,18 +178,20 @@
   color: var(--tenant-primary, #123b60);
 }
 
-.owner-panel-root select {
-  border-color: rgb(203 213 225 / 0.85);
+.owner-panel-root select,
+.md-app-canvas select {
+  border-color: rgb(203 213 225 / 0.9);
   background-color: #ffffff;
   color: #0f172a;
   box-shadow: 0 1px 2px rgba(18, 59, 96, 0.04);
   transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 
-.owner-panel-root select:focus-visible {
+.owner-panel-root select:focus-visible,
+.md-app-canvas select:focus-visible {
   outline: none;
   border-color: var(--tenant-secondary-blue, #2563eb);
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.16);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
 }
 
 .owner-student-card {
@@ -119,6 +206,15 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .site-fade-up,
+  .md-modal-enter {
+    animation: none !important;
+  }
+  .site-card-lift,
+  .site-card-lift:hover,
   .owner-student-card,
   .owner-student-card:hover {
     transition: none !important;

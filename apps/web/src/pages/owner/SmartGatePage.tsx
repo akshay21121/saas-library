@@ -40,6 +40,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import { StatCard } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -626,48 +627,34 @@ export function SmartGatePage() {
       {activeTab === 'overview' && (
         <div className="space-y-6">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Card>
-              <CardHeader className="pb-2">
-                <CardDescription>Enrolled Face Profiles</CardDescription>
-                <CardTitle className="text-2xl">{data?.metrics.totalEnrolledStudents ?? 0}</CardTitle>
-              </CardHeader>
-              <CardContent className="text-xs text-muted-foreground">
-                {data?.metrics.studentsWithoutFaceEnrollment ?? 0} active student(s) awaiting enrollment
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardDescription>Active Kiosk Scanners</CardDescription>
-                <CardTitle className="text-2xl">
-                  {data?.metrics.onlineScanners ?? 0} / {data?.metrics.activeScanners ?? 0}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="text-xs text-muted-foreground">
-                Online now (heartbeat &le; 2 min)
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardDescription>Virtual Face Allowed</CardDescription>
-                <CardTitle className="text-2xl text-emerald-600">
-                  {data?.metrics.faceAllowedCount ?? 0}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="text-xs text-muted-foreground">
-                Simulated gate unlocks only
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardDescription>Virtual Face Denied</CardDescription>
-                <CardTitle className="text-2xl text-rose-600">
-                  {data?.metrics.faceDeniedCount ?? 0}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="text-xs text-muted-foreground">
-                Out of {data?.metrics.recentFaceAttempts ?? 0} recent face attempt(s)
-              </CardContent>
-            </Card>
+            <StatCard
+              label="Enrolled Face Profiles"
+              value={data?.metrics.totalEnrolledStudents ?? 0}
+              hint={`${data?.metrics.studentsWithoutFaceEnrollment ?? 0} active student(s) awaiting enrollment`}
+              icon={<Users className="h-4 w-4" />}
+              accent="navy"
+            />
+            <StatCard
+              label="Active Kiosk Scanners"
+              value={`${data?.metrics.onlineScanners ?? 0} / ${data?.metrics.activeScanners ?? 0}`}
+              hint="Online now (heartbeat ≤ 2 min)"
+              icon={<Cpu className="h-4 w-4" />}
+              accent="blue"
+            />
+            <StatCard
+              label="Virtual Face Allowed"
+              value={data?.metrics.faceAllowedCount ?? 0}
+              hint="Simulated gate unlocks only"
+              icon={<CheckCircle2 className="h-4 w-4" />}
+              accent="emerald"
+            />
+            <StatCard
+              label="Virtual Face Denied"
+              value={data?.metrics.faceDeniedCount ?? 0}
+              hint={`Out of ${data?.metrics.recentFaceAttempts ?? 0} recent face attempt(s)`}
+              icon={<XCircle className="h-4 w-4" />}
+              accent="rose"
+            />
           </div>
 
           <Card>

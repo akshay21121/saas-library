@@ -21,7 +21,6 @@ import {
   TicketCheck,
   UserPlus,
   Users,
-  X,
 } from 'lucide-react';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -29,8 +28,11 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { OwnerPageHeader } from '@/components/owner/OwnerPageHeader';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { AlertBanner } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { ModalBody, ModalFooter, ModalHeader, ModalShell } from '@/components/ui/modal';
+import { Select } from '@/components/ui/select';
 import { ApiClientError } from '@/lib/api';
 import { useTenantTheme } from '@/lib/tenantTheme';
 import {
@@ -999,36 +1001,32 @@ export function StudentsAttendancePage() {
       )}
 
       {studentModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg border bg-card p-6 shadow-xl">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-semibold">
-                {studentForm.id ? 'Edit Student' : 'Add New Student'}
-              </h2>
-              <button
-                type="button"
-                aria-label="Close student modal"
-                onClick={() => setStudentModalOpen(false)}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+        <ModalShell
+          size="lg"
+          ariaLabel={studentForm.id ? 'Edit Student' : 'Add New Student'}
+          onClose={() => setStudentModalOpen(false)}
+        >
+          <ModalHeader
+            title={studentForm.id ? 'Edit Student' : 'Add New Student'}
+            description="Maintain student profile, guardian details, ID proof, and WhatsApp preferences."
+            icon={<GraduationCap className="h-4 w-4" />}
+            onClose={() => setStudentModalOpen(false)}
+            closeLabel="Close student modal"
+          />
 
-            {studentFormError && (
-              <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                {studentFormError}
-              </div>
-            )}
+          <form
+            className="flex flex-1 flex-col overflow-hidden"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setStudentFormError(null);
+              saveStudentMutation.mutate(studentForm);
+            }}
+          >
+            <ModalBody>
+              {studentFormError && (
+                <AlertBanner tone="error">{studentFormError}</AlertBanner>
+              )}
 
-            <form
-              className="space-y-3"
-              onSubmit={(e) => {
-                e.preventDefault();
-                setStudentFormError(null);
-                saveStudentMutation.mutate(studentForm);
-              }}
-            >
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <Label htmlFor="st-name">Full Name</Label>
@@ -1096,9 +1094,8 @@ export function StudentsAttendancePage() {
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor="st-idtype">ID Proof Type</Label>
-                  <select
+                  <Select
                     id="st-idtype"
-                    className="h-9 w-full rounded-md border bg-background px-3 text-sm"
                     value={studentForm.idProofType}
                     onChange={(e) =>
                       setStudentForm((p) => ({ ...p, idProofType: e.target.value }))
@@ -1110,7 +1107,7 @@ export function StudentsAttendancePage() {
                         {t}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor="st-idnum">ID Proof Number</Label>
@@ -1135,7 +1132,7 @@ export function StudentsAttendancePage() {
                 />
               </div>
 
-              <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+              <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs font-medium text-slate-700">
                 <input
                   type="checkbox"
                   checked={studentForm.whatsappOptIn}
@@ -1145,26 +1142,26 @@ export function StudentsAttendancePage() {
                 />
                 Student opted in for automated WhatsApp fee reminders
               </label>
+            </ModalBody>
 
-              <div className="flex justify-end gap-2 pt-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setStudentModalOpen(false)}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit" disabled={saveStudentMutation.isPending}>
-                  {saveStudentMutation.isPending
-                    ? 'Saving...'
-                    : studentForm.id
-                      ? 'Save Changes'
-                      : 'Create Student'}
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
+            <ModalFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setStudentModalOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" variant="orange" disabled={saveStudentMutation.isPending}>
+                {saveStudentMutation.isPending
+                  ? 'Saving...'
+                  : studentForm.id
+                    ? 'Save Changes'
+                    : 'Create Student'}
+              </Button>
+            </ModalFooter>
+          </form>
+        </ModalShell>
       )}
 
       {profileStudentId && (

@@ -1,7 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
-import { X } from 'lucide-react';
+import { History, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { EmptyState, LoadingState } from '@/components/ui/feedback';
+import { ModalBody, ModalFooter, ModalHeader, ModalShell } from '@/components/ui/modal';
 import { fetchSeatHistoryApi } from '@/lib/seatBookingApi';
 
 interface SeatHistoryModalProps {
@@ -17,47 +19,50 @@ export function SeatHistoryModal({ seatId, seatNumber, onClose }: SeatHistoryMod
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-      <div className="w-full max-w-xl rounded-xl border bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b px-5 py-3.5">
-          <h2 className="text-base font-semibold">Booking History — Seat #{seatNumber}</h2>
-          <Button variant="ghost" size="sm" onClick={onClose}>
-            <X className="h-4 w-4" />
-          </Button>
-        </div>
-        <div className="max-h-[70vh] overflow-y-auto p-5">
-          {historyQuery.isLoading ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">Loading history...</p>
-          ) : (historyQuery.data?.history.length ?? 0) === 0 ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">
-              No booking records for Seat #{seatNumber} yet.
-            </p>
-          ) : (
-            <div className="divide-y text-sm">
-              {historyQuery.data!.history.map((item) => (
-                <div key={item.id} className="flex items-center justify-between gap-4 py-3">
-                  <div>
-                    <p className="font-medium">
-                      {item.student.fullName} ({item.student.mobile})
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {item.shift.name} ({item.shift.shortLabel}) •{' '}
-                      {new Date(item.startDate).toLocaleDateString()}
-                      {item.endDate ? ` → ${new Date(item.endDate).toLocaleDateString()}` : ''}
-                    </p>
-                    {item.notes && (
-                      <p className="mt-0.5 text-xs text-slate-600">{item.notes}</p>
-                    )}
-                  </div>
-                  <Badge variant={item.status === 'BOOKED' ? 'success' : 'outline'}>
-                    {item.status}
-                  </Badge>
+    <ModalShell size="xl" ariaLabel={`Booking History Seat #${seatNumber}`} onClose={onClose}>
+      <ModalHeader
+        title={`Booking History — Seat #${seatNumber}`}
+        description="Chronological log of all student seat assignments and releases."
+        icon={<History className="h-4 w-4" />}
+        onClose={onClose}
+      />
+      <ModalBody>
+        {historyQuery.isLoading ? (
+          <LoadingState message="Loading seat booking history..." />
+        ) : (historyQuery.data?.history.length ?? 0) === 0 ? (
+          <EmptyState
+            icon={<History className="h-5 w-5" />}
+            title="No booking records yet"
+            description={`No booking records for Seat #${seatNumber} yet.`}
+          />
+        ) : (
+          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/80 bg-slate-50/40 text-sm">
+            {historyQuery.data!.history.map((item) => (
+              <div key={item.id} className="flex flex-wrap items-center justify-between gap-4 px-4 py-3">
+                <div>
+                  <p className="font-semibold text-slate-900">
+                    {item.student.fullName} ({item.student.mobile})
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    {item.shift.name} ({item.shift.shortLabel}) •{' '}
+                    {new Date(item.startDate).toLocaleDateString()}
+                    {item.endDate ? ` → ${new Date(item.endDate).toLocaleDateString()}` : ''}
+                  </p>
+                  {item.notes && <p className="mt-1 text-xs text-slate-600">{item.notes}</p>}
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+                <Badge variant={item.status === 'BOOKED' ? 'success' : 'outline'}>
+                  {item.status}
+                </Badge>
+              </div>
+            ))}
+          </div>
+        )}
+      </ModalBody>
+      <ModalFooter>
+        <Button type="button" variant="outline" size="sm" onClick={onClose}>
+          Close
+        </Button>
+      </ModalFooter>
+    </ModalShell>
   );
 }

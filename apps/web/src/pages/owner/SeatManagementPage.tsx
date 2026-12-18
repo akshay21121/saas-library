@@ -1,8 +1,8 @@
 import { SEAT_SHIFT_STATUS_COLORS, type SeatStatusValue } from '@librarypilot/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Armchair,
   ArrowRightLeft,
-  CheckCircle2,
   Edit3,
   Grid2x2,
   History,
@@ -14,15 +14,18 @@ import {
   Trash2,
   UserMinus,
   UserPlus,
-  X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { OwnerPageHeader } from '@/components/owner/OwnerPageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { AlertBanner, EmptyState, LoadingState } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { ModalBody, ModalFooter, ModalHeader, ModalShell } from '@/components/ui/modal';
+import { Select } from '@/components/ui/select';
 import { ApiClientError } from '@/lib/api';
 import {
   removeSeatFromFloorPlanApi,
@@ -247,69 +250,66 @@ export function SeatManagementPage() {
 
   return (
     <div className="space-y-5">
-      {/* Mode switcher header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-lg border bg-white p-1">
-          <Link to="/owner/floor-plan">
-            <Button variant="ghost" size="sm">
-              <Grid2x2 className="mr-1.5 h-4 w-4" />
-              Visual Floor Plan
-            </Button>
-          </Link>
-          <Button
-            type="button"
-            variant={activeView === 'manage' ? 'default' : 'ghost'}
-            size="sm"
-            onClick={() => setActiveView('manage')}
-          >
-            <List className="mr-1.5 h-4 w-4" />
-            Normal Seat Management
-          </Button>
-          <Button
-            type="button"
-            variant={activeView === 'finder' ? 'default' : 'ghost'}
-            size="sm"
-            onClick={() => setActiveView('finder')}
-          >
-            <Search className="mr-1.5 h-4 w-4" />
-            Find Available Seat
-          </Button>
-        </div>
+      <OwnerPageHeader
+        title="Seats & Shift Bookings"
+        description="Manage seat inventory, assign shifts, inspect availability with Smart Seat Finder, or launch the Visual Floor Plan."
+        icon={<Armchair className="h-5 w-5" />}
+        badgeText={`${seats.length} Seats`}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-slate-200/90 bg-slate-100/90 p-1">
+              <Link to="/owner/floor-plan">
+                <Button variant="ghost" size="sm" className="rounded-lg text-slate-600 hover:bg-white">
+                  <Grid2x2 className="mr-1.5 h-4 w-4" />
+                  Visual Floor Plan
+                </Button>
+              </Link>
+              <Button
+                type="button"
+                variant={activeView === 'manage' ? 'default' : 'ghost'}
+                size="sm"
+                onClick={() => setActiveView('manage')}
+                className="rounded-lg"
+              >
+                <List className="mr-1.5 h-4 w-4" />
+                Normal Seat Management
+              </Button>
+              <Button
+                type="button"
+                variant={activeView === 'finder' ? 'default' : 'ghost'}
+                size="sm"
+                onClick={() => setActiveView('finder')}
+                className="rounded-lg"
+              >
+                <Search className="mr-1.5 h-4 w-4" />
+                Find Available Seat
+              </Button>
+            </div>
 
-        <div className="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={isReadOnly}
-            onClick={() => setShowBulkModal(true)}
-          >
-            <Layers className="mr-1.5 h-4 w-4" />
-            Bulk Create Seats
-          </Button>
-          <Button size="sm" disabled={isReadOnly} onClick={() => setShowAddModal(true)}>
-            <Plus className="mr-1.5 h-4 w-4" />
-            Add Seat
-          </Button>
-        </div>
-      </div>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={isReadOnly}
+              onClick={() => setShowBulkModal(true)}
+            >
+              <Layers className="mr-1.5 h-4 w-4" />
+              Bulk Create Seats
+            </Button>
+            <Button size="sm" variant="orange" disabled={isReadOnly} onClick={() => setShowAddModal(true)}>
+              <Plus className="mr-1.5 h-4 w-4" />
+              Add Seat
+            </Button>
+          </div>
+        }
+      />
 
       {banner && (
-        <div
-          role="status"
-          className={`flex items-center justify-between rounded-lg border px-4 py-2.5 text-sm ${
-            banner.type === 'success'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-              : 'border-red-200 bg-red-50 text-red-700'
-          }`}
+        <AlertBanner
+          tone={banner.type === 'success' ? 'success' : 'error'}
+          onDismiss={() => setBanner(null)}
         >
-          <span className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4" />
-            {banner.text}
-          </span>
-          <button type="button" className="text-xs underline" onClick={() => setBanner(null)}>
-            Dismiss
-          </button>
-        </div>
+          {banner.text}
+        </AlertBanner>
       )}
 
       {activeView === 'finder' ? (
@@ -421,26 +421,25 @@ export function SeatManagementPage() {
 
         <CardContent>
           {seatsQuery.isLoading ? (
-            <div className="py-10 text-center text-sm text-muted-foreground">Loading seats...</div>
+            <LoadingState message="Loading seats & shift allocations..." />
           ) : seats.length === 0 ? (
-            <div className="rounded-lg border border-dashed py-12 text-center">
-              <p className="text-sm font-medium">No seats match the current filter</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Add seats here, bulk create seats, or place Bookable Seats in the Visual Floor Plan.
-              </p>
-            </div>
+            <EmptyState
+              icon={<Armchair className="h-5 w-5" />}
+              title="No seats match the current filter"
+              description="Add seats here, bulk create seats, or place Bookable Seats in the Visual Floor Plan."
+            />
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b text-xs uppercase text-muted-foreground">
+            <div className="md-table-wrap">
+              <table className="md-table">
+                <thead>
                   <tr>
-                    <th className="py-3 pr-4">Seat</th>
-                    <th className="py-3 pr-4">Floor & Status</th>
-                    <th className="py-3 pr-4">Shift Availability & Assignments</th>
-                    <th className="py-3 text-right">Actions</th>
+                    <th>Seat</th>
+                    <th>Floor &amp; Status</th>
+                    <th>Shift Availability &amp; Assignments</th>
+                    <th className="text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y">
+                <tbody>
                   {seats.map((seat) => (
                     <tr key={seat.id} className="align-top">
                       <td className="py-3 pr-4">
@@ -616,164 +615,160 @@ export function SeatManagementPage() {
 
       {/* Add Single Seat Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-sm rounded-xl border bg-white p-5 shadow-xl">
-            <div className="mb-4 flex items-center justify-between">
-              <h3 className="font-semibold">Add Seat</h3>
-              <Button variant="ghost" size="sm" onClick={() => setShowAddModal(false)}>
-                <X className="h-4 w-4" />
-              </Button>
+        <ModalShell size="sm" ariaLabel="Add Seat" onClose={() => setShowAddModal(false)}>
+          <ModalHeader
+            title="Add Seat"
+            description="Create a single reading room seat and assign its floor."
+            icon={<Armchair className="h-4 w-4" />}
+            onClose={() => setShowAddModal(false)}
+          />
+          <ModalBody>
+            <div className="space-y-1.5">
+              <Label>Seat Number (leave blank for next sequential)</Label>
+              <Input
+                type="number"
+                min={1}
+                placeholder="Auto (e.g. 1, 2, 3)"
+                value={newSeatNumber}
+                onChange={(e) => setNewSeatNumber(e.target.value)}
+              />
             </div>
-            <div className="space-y-3">
-              <div className="space-y-1">
-                <Label>Seat Number (leave blank for next sequential)</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  placeholder="Auto (e.g. 1, 2, 3)"
-                  value={newSeatNumber}
-                  onChange={(e) => setNewSeatNumber(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label>Floor</Label>
-                <select
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                  value={newSeatFloorId}
-                  onChange={(e) => setNewSeatFloorId(e.target.value)}
-                >
-                  <option value="">Unassigned</option>
-                  {floors.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <Button variant="outline" onClick={() => setShowAddModal(false)}>
-                  Cancel
-                </Button>
-                <Button onClick={() => createSeatMutation.mutate()}>Create Seat</Button>
-              </div>
+            <div className="space-y-1.5">
+              <Label>Floor</Label>
+              <Select
+                value={newSeatFloorId}
+                onChange={(e) => setNewSeatFloorId(e.target.value)}
+              >
+                <option value="">Unassigned</option>
+                {floors.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
+                ))}
+              </Select>
             </div>
-          </div>
-        </div>
+          </ModalBody>
+          <ModalFooter>
+            <Button variant="outline" onClick={() => setShowAddModal(false)}>
+              Cancel
+            </Button>
+            <Button onClick={() => createSeatMutation.mutate()}>Create Seat</Button>
+          </ModalFooter>
+        </ModalShell>
       )}
 
       {/* Bulk Create Seats Modal */}
       {showBulkModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-sm rounded-xl border bg-white p-5 shadow-xl">
-            <div className="mb-4 flex items-center justify-between">
-              <h3 className="font-semibold">Bulk Create Seats</h3>
-              <Button variant="ghost" size="sm" onClick={() => setShowBulkModal(false)}>
-                <X className="h-4 w-4" />
-              </Button>
+        <ModalShell size="sm" ariaLabel="Bulk Create Seats" onClose={() => setShowBulkModal(false)}>
+          <ModalHeader
+            title="Bulk Create Seats"
+            description="Generate sequential reading room seats across a floor."
+            icon={<Layers className="h-4 w-4" />}
+            onClose={() => setShowBulkModal(false)}
+          />
+          <ModalBody>
+            <div className="space-y-1.5">
+              <Label>Number of Seats to Create</Label>
+              <Input
+                type="number"
+                min={1}
+                max={500}
+                value={bulkCount}
+                onChange={(e) => setBulkCount(Number(e.target.value) || 1)}
+              />
             </div>
-            <div className="space-y-3">
-              <div className="space-y-1">
-                <Label>Number of Seats to Create</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  max={500}
-                  value={bulkCount}
-                  onChange={(e) => setBulkCount(Number(e.target.value) || 1)}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label>Starting Seat Number (optional)</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  placeholder="Auto next number"
-                  value={bulkStart}
-                  onChange={(e) => setBulkStart(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label>Floor</Label>
-                <select
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                  value={newSeatFloorId}
-                  onChange={(e) => setNewSeatFloorId(e.target.value)}
-                >
-                  <option value="">Unassigned</option>
-                  {floors.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <Button variant="outline" onClick={() => setShowBulkModal(false)}>
-                  Cancel
-                </Button>
-                <Button onClick={() => bulkMutation.mutate()}>Create {bulkCount} Seats</Button>
-              </div>
+            <div className="space-y-1.5">
+              <Label>Starting Seat Number (optional)</Label>
+              <Input
+                type="number"
+                min={1}
+                placeholder="Auto next number"
+                value={bulkStart}
+                onChange={(e) => setBulkStart(e.target.value)}
+              />
             </div>
-          </div>
-        </div>
+            <div className="space-y-1.5">
+              <Label>Floor</Label>
+              <Select
+                value={newSeatFloorId}
+                onChange={(e) => setNewSeatFloorId(e.target.value)}
+              >
+                <option value="">Unassigned</option>
+                {floors.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </ModalBody>
+          <ModalFooter>
+            <Button variant="outline" onClick={() => setShowBulkModal(false)}>
+              Cancel
+            </Button>
+            <Button variant="orange" onClick={() => bulkMutation.mutate()}>
+              Create {bulkCount} Seats
+            </Button>
+          </ModalFooter>
+        </ModalShell>
       )}
 
       {/* Edit Seat Modal */}
       {editingSeat && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-sm rounded-xl border bg-white p-5 shadow-xl">
-            <div className="mb-4 flex items-center justify-between">
-              <h3 className="font-semibold">Edit Seat #{editingSeat.seatNumber}</h3>
-              <Button variant="ghost" size="sm" onClick={() => setEditingSeat(null)}>
-                <X className="h-4 w-4" />
-              </Button>
+        <ModalShell
+          size="sm"
+          ariaLabel={`Edit Seat #${editingSeat.seatNumber}`}
+          onClose={() => setEditingSeat(null)}
+        >
+          <ModalHeader
+            title={`Edit Seat #${editingSeat.seatNumber}`}
+            description="Update seat number, availability status, or floor assignment."
+            icon={<Edit3 className="h-4 w-4" />}
+            onClose={() => setEditingSeat(null)}
+          />
+          <ModalBody>
+            <div className="space-y-1.5">
+              <Label>Seat Number</Label>
+              <Input
+                type="number"
+                min={1}
+                value={editNumber}
+                onChange={(e) => setEditNumber(Number(e.target.value) || 1)}
+              />
             </div>
-            <div className="space-y-3">
-              <div className="space-y-1">
-                <Label>Seat Number</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  value={editNumber}
-                  onChange={(e) => setEditNumber(Number(e.target.value) || 1)}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label>Seat Status</Label>
-                <select
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                  value={editStatus}
-                  onChange={(e) => setEditStatus(e.target.value as SeatStatusValue)}
-                >
-                  <option value="ACTIVE">ACTIVE</option>
-                  <option value="INACTIVE">INACTIVE</option>
-                  <option value="MAINTENANCE">MAINTENANCE</option>
-                </select>
-              </div>
-              <div className="space-y-1">
-                <Label>Floor</Label>
-                <select
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                  value={editFloorId}
-                  onChange={(e) => setEditFloorId(e.target.value)}
-                >
-                  <option value="">Unassigned</option>
-                  {floors.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <Button variant="outline" onClick={() => setEditingSeat(null)}>
-                  Cancel
-                </Button>
-                <Button onClick={() => editMutation.mutate()}>Save</Button>
-              </div>
+            <div className="space-y-1.5">
+              <Label>Seat Status</Label>
+              <Select
+                value={editStatus}
+                onChange={(e) => setEditStatus(e.target.value as SeatStatusValue)}
+              >
+                <option value="ACTIVE">ACTIVE</option>
+                <option value="INACTIVE">INACTIVE</option>
+                <option value="MAINTENANCE">MAINTENANCE</option>
+              </Select>
             </div>
-          </div>
-        </div>
+            <div className="space-y-1.5">
+              <Label>Floor</Label>
+              <Select
+                value={editFloorId}
+                onChange={(e) => setEditFloorId(e.target.value)}
+              >
+                <option value="">Unassigned</option>
+                {floors.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </ModalBody>
+          <ModalFooter>
+            <Button variant="outline" onClick={() => setEditingSeat(null)}>
+              Cancel
+            </Button>
+            <Button onClick={() => editMutation.mutate()}>Save</Button>
+          </ModalFooter>
+        </ModalShell>
       )}
 
       {assignTarget && (
@@ -820,24 +815,22 @@ export function SeatManagementPage() {
       )}
 
       {deleteTargetSeat && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-md rounded-xl border bg-white p-5 shadow-xl">
-            <div className="mb-3 flex items-center justify-between">
-              <h3 className="font-semibold">
-                Remove / Delete Seat #{deleteTargetSeat.seatNumber}
-              </h3>
-              <Button variant="ghost" size="sm" onClick={() => setDeleteTargetSeat(null)}>
-                <X className="h-4 w-4" />
-              </Button>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Choose whether to hide only the Visual Floor Plan placement (keeping bookings and history safe) or permanently delete the seat record.
-            </p>
-
+        <ModalShell
+          size="md"
+          ariaLabel={`Remove or Delete Seat #${deleteTargetSeat.seatNumber}`}
+          onClose={() => setDeleteTargetSeat(null)}
+        >
+          <ModalHeader
+            title={`Remove / Delete Seat #${deleteTargetSeat.seatNumber}`}
+            description="Hide only its Visual Floor Plan placement (keeping bookings safe) or permanently delete the seat record."
+            icon={<Trash2 className="h-4 w-4" />}
+            onClose={() => setDeleteTargetSeat(null)}
+          />
+          <ModalBody>
             {deleteDepsQuery.isLoading ? (
-              <p className="py-4 text-xs text-muted-foreground">Checking seat dependencies...</p>
+              <p className="py-2 text-xs text-slate-500">Checking seat dependencies...</p>
             ) : deleteDepsQuery.data ? (
-              <div className="mt-3 space-y-1.5 rounded-lg border bg-slate-50 p-3 text-xs">
+              <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
                 <p>
                   Active / Reserved Bookings:{' '}
                   <strong>{deleteDepsQuery.data.activeBookings}</strong>
@@ -849,48 +842,47 @@ export function SeatManagementPage() {
                   Linked Fee Structures: <strong>{deleteDepsQuery.data.feeStructureCount}</strong>
                 </p>
                 {!deleteDepsQuery.data.canDeletePermanently && (
-                  <p className="pt-1 font-medium text-red-700">
+                  <p className="pt-1 font-semibold text-rose-700">
                     Permanent deletion is blocked because bookings or fee links exist on this seat.
                   </p>
                 )}
               </div>
             ) : null}
-
-            <div className="mt-4 flex flex-wrap justify-end gap-2">
-              <Button variant="outline" size="sm" onClick={() => setDeleteTargetSeat(null)}>
-                Cancel
-              </Button>
-              {deleteTargetSeat.onFloorPlan && deleteTargetSeat.floorId && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="text-amber-800"
-                  disabled={removeFromFloorMutation.isPending}
-                  onClick={() =>
-                    removeFromFloorMutation.mutate({
-                      targetFloorId: deleteTargetSeat.floorId!,
-                      seatId: deleteTargetSeat.id,
-                    })
-                  }
-                >
-                  Remove from Floor Plan Only
-                </Button>
-              )}
+          </ModalBody>
+          <ModalFooter>
+            <Button variant="outline" size="sm" onClick={() => setDeleteTargetSeat(null)}>
+              Cancel
+            </Button>
+            {deleteTargetSeat.onFloorPlan && deleteTargetSeat.floorId && (
               <Button
                 size="sm"
-                variant="destructive"
-                disabled={
-                  deleteMutation.isPending ||
-                  deleteDepsQuery.isLoading ||
-                  !deleteDepsQuery.data?.canDeletePermanently
+                variant="outline"
+                className="border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                disabled={removeFromFloorMutation.isPending}
+                onClick={() =>
+                  removeFromFloorMutation.mutate({
+                    targetFloorId: deleteTargetSeat.floorId!,
+                    seatId: deleteTargetSeat.id,
+                  })
                 }
-                onClick={() => deleteMutation.mutate(deleteTargetSeat.id)}
               >
-                {deleteMutation.isPending ? 'Deleting...' : 'Delete Permanently'}
+                Remove from Floor Plan Only
               </Button>
-            </div>
-          </div>
-        </div>
+            )}
+            <Button
+              size="sm"
+              variant="destructive"
+              disabled={
+                deleteMutation.isPending ||
+                deleteDepsQuery.isLoading ||
+                !deleteDepsQuery.data?.canDeletePermanently
+              }
+              onClick={() => deleteMutation.mutate(deleteTargetSeat.id)}
+            >
+              {deleteMutation.isPending ? 'Deleting...' : 'Delete Permanently'}
+            </Button>
+          </ModalFooter>
+        </ModalShell>
       )}
     </div>
   );

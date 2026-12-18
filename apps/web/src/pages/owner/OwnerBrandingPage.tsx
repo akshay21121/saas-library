@@ -5,12 +5,14 @@ import {
   type UpdateLibrarySettingsInput,
 } from '@librarypilot/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, ImagePlus, Loader2, Save } from 'lucide-react';
+import { CheckCircle2, ImagePlus, Loader2, Palette, Save } from 'lucide-react';
 import { useEffect, useState, type ChangeEvent } from 'react';
 import { useForm } from 'react-hook-form';
+import { OwnerPageHeader } from '@/components/owner/OwnerPageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { AlertBanner, LoadingState } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ApiClientError } from '@/lib/api';
@@ -111,20 +113,12 @@ export function OwnerBrandingPage() {
   };
 
   if (settingsQuery.isLoading) {
-    return (
-      <div className="py-12 text-center text-sm text-muted-foreground">
-        Loading library branding & profile...
-      </div>
-    );
+    return <LoadingState message="Loading library branding & profile..." />;
   }
 
   const setting = settingsQuery.data?.setting;
   if (!setting) {
-    return (
-      <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-        Unable to load library settings.
-      </div>
-    );
+    return <AlertBanner tone="error">Unable to load library settings.</AlertBanner>;
   }
 
   const assetCards: Array<{
@@ -155,34 +149,40 @@ export function OwnerBrandingPage() {
 
   return (
     <div className="space-y-6">
+      <OwnerPageHeader
+        title="Library Branding & Profile"
+        description="Manage your logo, authorized signature, stamp, tax details, receipt headers, and public directory listing."
+        icon={<Palette className="h-5 w-5" />}
+        badgeText="Tenant Isolated"
+      />
+
       {saveMessage && (
-        <div
-          role="status"
-          className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
-        >
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
-          <span>{saveMessage}</span>
-        </div>
+        <AlertBanner tone="success" onDismiss={() => setSaveMessage(null)}>
+          {saveMessage}
+        </AlertBanner>
       )}
 
       {errorMessage && (
-        <div
-          role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
-        >
+        <AlertBanner tone="error" onDismiss={() => setErrorMessage(null)}>
           {errorMessage}
-        </div>
+        </AlertBanner>
       )}
 
       <div className="grid gap-4 md:grid-cols-3">
         {assetCards.map((asset) => (
-          <Card key={asset.category}>
-            <CardHeader>
-              <CardTitle className="text-base">{asset.title}</CardTitle>
-              <CardDescription>{asset.description}</CardDescription>
+          <Card key={asset.category} className="overflow-hidden">
+            <div className="h-1 w-full bg-gradient-to-r from-[#123B60] via-blue-600 to-[#F28C28]" />
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-base">{asset.title}</CardTitle>
+                <Badge variant={asset.url ? 'success' : 'outline'} className="text-[10px]">
+                  {asset.url ? 'Uploaded' : 'Optional'}
+                </Badge>
+              </div>
+              <CardDescription className="text-xs">{asset.description}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
-              <div className="flex h-28 items-center justify-center overflow-hidden rounded-lg border border-dashed bg-slate-50 p-2">
+              <div className="flex h-32 items-center justify-center overflow-hidden rounded-xl border border-dashed border-slate-300 bg-slate-50/80 p-3">
                 {asset.url ? (
                   <img
                     src={asset.url}
@@ -190,7 +190,7 @@ export function OwnerBrandingPage() {
                     className="max-h-full max-w-full object-contain"
                   />
                 ) : (
-                  <span className="text-xs text-muted-foreground">No image uploaded</span>
+                  <span className="text-xs font-medium text-slate-400">No image uploaded</span>
                 )}
               </div>
               <label className="block">
@@ -202,16 +202,16 @@ export function OwnerBrandingPage() {
                   onChange={(e) => void handleFileChange(asset.category, e)}
                 />
                 <span
-                  className={`inline-flex h-9 w-full items-center justify-center rounded-md border border-input bg-background px-3 text-xs font-medium shadow-sm ${
+                  className={`inline-flex h-9 w-full items-center justify-center rounded-xl border border-slate-200/90 bg-white px-3 text-xs font-semibold text-slate-700 shadow-2xs transition ${
                     isReadOnly
                       ? 'cursor-not-allowed opacity-50'
-                      : 'cursor-pointer hover:bg-accent'
+                      : 'cursor-pointer hover:border-blue-300 hover:bg-blue-50/60 hover:text-[#123B60]'
                   }`}
                 >
                   {uploadingCategory === asset.category ? (
                     <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
                   ) : (
-                    <ImagePlus className="mr-1.5 h-3.5 w-3.5" />
+                    <ImagePlus className="mr-1.5 h-3.5 w-3.5 text-blue-600" />
                   )}
                   Upload {asset.title}
                 </span>

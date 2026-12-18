@@ -4,8 +4,10 @@ import { AlertTriangle, CalendarCheck2, CheckCircle2, RefreshCw, ShieldAlert, X 
 import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { AlertBanner, LoadingState } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { ModalBody, ModalFooter, ModalHeader, ModalShell } from '@/components/ui/modal';
 import { ApiClientError } from '@/lib/api';
 import {
   executeStudentRenewalApi,
@@ -226,47 +228,27 @@ export function RenewMembershipModal({
     DURATION_OPTIONS.find((d) => d.value === durationOption)?.label ?? durationOption;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div
-        role="dialog"
-        aria-label="Renew Student Membership"
-        className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-xl border bg-card p-6 shadow-xl"
-      >
-        <div className="mb-4 flex items-center justify-between border-b pb-3">
-          <div className="flex items-center gap-2">
-            <RefreshCw className="h-5 w-5 text-primary" />
-            <div>
-              <h2 className="text-lg font-semibold">Renew Student Membership</h2>
-              {preview && (
-                <p className="text-xs text-muted-foreground">
-                  {preview.student.fullName} ({preview.student.mobile})
-                </p>
-              )}
-            </div>
-          </div>
-          <button
-            type="button"
-            aria-label="Close renewal modal"
-            onClick={onClose}
-            className="text-muted-foreground hover:text-foreground"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
+    <ModalShell
+      size="2xl"
+      ariaLabel="Renew Student Membership"
+      onClose={onClose}
+    >
+      <ModalHeader
+        title="Renew Student Membership"
+        description={preview ? `${preview.student.fullName} (${preview.student.mobile})` : 'Review current period, upcoming dates, and seat availability.'}
+        icon={<RefreshCw className="h-4 w-4" />}
+        onClose={onClose}
+        closeLabel="Close renewal modal"
+      />
+      <div className="flex-1 overflow-y-auto p-5 sm:p-6">
         {submitError && (
-          <div
-            role="alert"
-            className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-          >
-            {submitError}
+          <div className="mb-4">
+            <AlertBanner tone="error">{submitError}</AlertBanner>
           </div>
         )}
 
         {previewQuery.isLoading || !preview ? (
-          <div className="py-10 text-center text-sm text-muted-foreground">
-            Calculating membership dates, seat availability, and fee breakdown...
-          </div>
+          <LoadingState message="Calculating membership dates, seat availability, and fee breakdown..." />
         ) : (
           <form
             className="space-y-4"
@@ -882,7 +864,7 @@ export function RenewMembershipModal({
               <Button type="button" variant="outline" onClick={onClose}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={!canSubmit}>
+              <Button type="submit" variant="orange" disabled={!canSubmit}>
                 <RefreshCw className="mr-1.5 h-4 w-4" />
                 {renewMutation.isPending ? 'Renewing...' : 'Confirm Renewal'}
               </Button>
@@ -890,6 +872,6 @@ export function RenewMembershipModal({
           </form>
         )}
       </div>
-    </div>
+    </ModalShell>
   );
 }

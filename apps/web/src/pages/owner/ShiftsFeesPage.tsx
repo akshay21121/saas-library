@@ -19,15 +19,17 @@ import {
   Plus,
   Power,
   Trash2,
-  X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { OwnerPageHeader } from '@/components/owner/OwnerPageHeader';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { AlertBanner, EmptyState, LoadingState } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { ModalBody, ModalFooter, ModalHeader, ModalShell } from '@/components/ui/modal';
+import { Select } from '@/components/ui/select';
 import { ApiClientError } from '@/lib/api';
 import { fetchSeatsApi } from '@/lib/seatBookingApi';
 import {
@@ -450,26 +452,27 @@ export function ShiftsFeesPage() {
       />
 
       {feedbackError && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        <AlertBanner tone="error" onDismiss={() => setFeedbackError(null)}>
           {feedbackError}
-        </div>
+        </AlertBanner>
       )}
 
       {feedbackSuccess && (
-        <div className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700">
+        <AlertBanner tone="success" onDismiss={() => setFeedbackSuccess(null)}>
           {feedbackSuccess}
-        </div>
+        </AlertBanner>
       )}
 
       {activeTab === 'shifts' && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="text-sm text-muted-foreground">
+            <div className="text-sm text-slate-600">
               {shifts.length} total shift{shifts.length === 1 ? '' : 's'} configured. Changes
               sync live to Floor Plan and Seat Booking columns.
             </div>
             <Button
               type="button"
+              variant="orange"
               onClick={openCreateShiftModal}
               disabled={isReadOnly}
             >
@@ -479,17 +482,13 @@ export function ShiftsFeesPage() {
           </div>
 
           {shiftsQuery.isLoading ? (
-            <Card>
-              <CardContent className="py-10 text-center text-sm text-muted-foreground">
-                Loading library shifts...
-              </CardContent>
-            </Card>
+            <LoadingState message="Loading library shifts..." />
           ) : shifts.length === 0 ? (
-            <Card>
-              <CardContent className="py-10 text-center text-sm text-muted-foreground">
-                No shifts configured yet. Add your first shift to open seat bookings.
-              </CardContent>
-            </Card>
+            <EmptyState
+              icon={<Clock className="h-5 w-5" />}
+              title="No shifts configured yet"
+              description="Add your first reading shift to open seat bookings."
+            />
           ) : (
             <div className="grid gap-4 md:grid-cols-2">
               {shifts.map((shift) => {
@@ -497,7 +496,16 @@ export function ShiftsFeesPage() {
                 const hasActiveBookings = shift.activeBookingsCount > 0;
 
                 return (
-                  <Card key={shift.id}>
+                  <Card key={shift.id} className="overflow-hidden transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md">
+                    <div
+                      className={`h-1.5 w-full ${
+                        shift.isOvernight
+                          ? 'bg-gradient-to-r from-indigo-600 to-violet-500'
+                          : shift.isActive
+                            ? 'bg-gradient-to-r from-[#123B60] via-blue-600 to-[#F28C28]'
+                            : 'bg-slate-300'
+                      }`}
+                    />
                     <CardHeader className="pb-3">
                       <div className="flex items-start justify-between gap-3">
                         <div className="space-y-1">
@@ -649,22 +657,24 @@ export function ShiftsFeesPage() {
             </div>
 
             {feesQuery.isLoading ? (
-              <Card>
-                <CardContent className="py-10 text-center text-sm text-muted-foreground">
-                  Loading fee structures...
-                </CardContent>
-              </Card>
+              <LoadingState message="Loading fee structures..." />
             ) : feeStructures.length === 0 ? (
-              <Card>
-                <CardContent className="py-10 text-center text-sm text-muted-foreground">
-                  No fee structures configured yet. Create a plan to standardize admissions and
-                  billing.
-                </CardContent>
-              </Card>
+              <EmptyState
+                icon={<IndianRupee className="h-5 w-5" />}
+                title="No fee structures configured yet"
+                description="Create a plan to standardize admissions and billing."
+              />
             ) : (
               <div className="space-y-3">
                 {feeStructures.map((fee) => (
-                  <Card key={fee.id}>
+                  <Card key={fee.id} className="overflow-hidden transition-all duration-150 hover:shadow-md">
+                    <div
+                      className={`h-1 w-full ${
+                        fee.isActive
+                          ? 'bg-gradient-to-r from-[#123B60] via-blue-600 to-[#F28C28]'
+                          : 'bg-slate-300'
+                      }`}
+                    />
                     <CardContent className="space-y-3 pt-5">
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div className="space-y-1">
@@ -952,36 +962,31 @@ export function ShiftsFeesPage() {
       )}
 
       {shiftModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-lg rounded-lg border bg-card p-6 shadow-xl">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-semibold">
-                {shiftForm.id ? 'Edit Shift' : 'Add Custom Shift'}
-              </h2>
-              <button
-                type="button"
-                aria-label="Close shift modal"
-                className="text-muted-foreground hover:text-foreground"
-                onClick={() => setShiftModalOpen(false)}
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+        <ModalShell
+          size="lg"
+          ariaLabel={shiftForm.id ? 'Edit Shift' : 'Add Custom Shift'}
+          onClose={() => setShiftModalOpen(false)}
+        >
+          <ModalHeader
+            title={shiftForm.id ? 'Edit Shift' : 'Add Custom Shift'}
+            description="Define reading room timings, weekly working days, and display ordering."
+            icon={<Clock className="h-4 w-4" />}
+            onClose={() => setShiftModalOpen(false)}
+            closeLabel="Close shift modal"
+          />
+          <form
+            className="flex flex-1 flex-col overflow-hidden"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setShiftFormError(null);
+              saveShiftMutation.mutate(shiftForm);
+            }}
+          >
+            <ModalBody>
+              {shiftFormError && (
+                <AlertBanner tone="error">{shiftFormError}</AlertBanner>
+              )}
 
-            {shiftFormError && (
-              <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                {shiftFormError}
-              </div>
-            )}
-
-            <form
-              className="space-y-4"
-              onSubmit={(e) => {
-                e.preventDefault();
-                setShiftFormError(null);
-                saveShiftMutation.mutate(shiftForm);
-              }}
-            >
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="space-y-1 sm:col-span-2">
                   <Label htmlFor="shift-name">Shift Name</Label>
@@ -1054,8 +1059,8 @@ export function ShiftsFeesPage() {
               </div>
 
               {shiftPreviewOvernight && (
-                <div className="flex items-center gap-2 rounded-md border border-indigo-400/50 bg-indigo-500/10 px-3 py-2 text-xs text-indigo-700">
-                  <Moon className="h-3.5 w-3.5" />
+                <div className="flex items-center gap-2 rounded-xl border border-indigo-300 bg-indigo-50 px-3.5 py-2.5 text-xs text-indigo-800">
+                  <Moon className="h-3.5 w-3.5 shrink-0" />
                   <span>
                     Overnight shift detected ({shiftForm.startTime} to next day{' '}
                     {shiftForm.endTime}).
@@ -1073,10 +1078,10 @@ export function ShiftsFeesPage() {
                         key={day.value}
                         type="button"
                         onClick={() => toggleWorkingDay(day.value)}
-                        className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
+                        className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
                           selected
-                            ? 'border-primary bg-primary text-primary-foreground'
-                            : 'border-border bg-background text-muted-foreground hover:bg-muted'
+                            ? 'border-[#123B60] bg-[#123B60] text-white'
+                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                         }`}
                       >
                         {day.label}
@@ -1086,7 +1091,7 @@ export function ShiftsFeesPage() {
                 </div>
               </div>
 
-              <label className="flex items-center gap-2 text-sm">
+              <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm font-medium text-slate-700">
                 <input
                   type="checkbox"
                   checked={shiftForm.isActive}
@@ -1096,59 +1101,51 @@ export function ShiftsFeesPage() {
                 />
                 Shift is active and available for seat bookings
               </label>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setShiftModalOpen(false)}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit" disabled={saveShiftMutation.isPending}>
-                  {saveShiftMutation.isPending
-                    ? 'Saving...'
-                    : shiftForm.id
-                      ? 'Save Changes'
-                      : 'Create Shift'}
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
+            </ModalBody>
+            <ModalFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setShiftModalOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={saveShiftMutation.isPending}>
+                {saveShiftMutation.isPending
+                  ? 'Saving...'
+                  : shiftForm.id
+                    ? 'Save Changes'
+                    : 'Create Shift'}
+              </Button>
+            </ModalFooter>
+          </form>
+        </ModalShell>
       )}
 
       {feeModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-lg rounded-lg border bg-card p-6 shadow-xl">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-semibold">
-                {feeForm.id ? 'Edit Fee Plan' : 'Create Fee Plan'}
-              </h2>
-              <button
-                type="button"
-                aria-label="Close fee modal"
-                className="text-muted-foreground hover:text-foreground"
-                onClick={() => setFeeModalOpen(false)}
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+        <ModalShell
+          size="lg"
+          ariaLabel={feeForm.id ? 'Edit Fee Plan' : 'Create Fee Plan'}
+          onClose={() => setFeeModalOpen(false)}
+        >
+          <ModalHeader
+            title={feeForm.id ? 'Edit Fee Plan' : 'Create Fee Plan'}
+            description="Configure duration, optional shift/seat scope, and charge components."
+            icon={<IndianRupee className="h-4 w-4" />}
+            onClose={() => setFeeModalOpen(false)}
+            closeLabel="Close fee modal"
+          />
+          <form
+            className="flex flex-1 flex-col overflow-hidden"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setFeeFormError(null);
+              saveFeeMutation.mutate(feeForm);
+            }}
+          >
+            <ModalBody>
+              {feeFormError && <AlertBanner tone="error">{feeFormError}</AlertBanner>}
 
-            {feeFormError && (
-              <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                {feeFormError}
-              </div>
-            )}
-
-            <form
-              className="space-y-4"
-              onSubmit={(e) => {
-                e.preventDefault();
-                setFeeFormError(null);
-                saveFeeMutation.mutate(feeForm);
-              }}
-            >
               <div className="space-y-1">
                 <Label htmlFor="fee-name">Plan Name</Label>
                 <Input
@@ -1165,9 +1162,8 @@ export function ShiftsFeesPage() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <Label htmlFor="fee-duration">Billing Duration</Label>
-                  <select
+                  <Select
                     id="fee-duration"
-                    className="h-9 w-full rounded-md border bg-background px-3 text-sm"
                     value={feeForm.durationType}
                     onChange={(e) =>
                       setFeeForm((prev) => ({
@@ -1181,7 +1177,7 @@ export function ShiftsFeesPage() {
                         {DURATION_LABELS[dt]}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
 
                 {feeForm.durationType === 'CUSTOM' && (
@@ -1203,9 +1199,8 @@ export function ShiftsFeesPage() {
 
                 <div className="space-y-1">
                   <Label htmlFor="fee-shift">Shift Scope (Optional)</Label>
-                  <select
+                  <Select
                     id="fee-shift"
-                    className="h-9 w-full rounded-md border bg-background px-3 text-sm"
                     value={feeForm.shiftId}
                     onChange={(e) =>
                       setFeeForm((prev) => ({ ...prev, shiftId: e.target.value }))
@@ -1217,14 +1212,13 @@ export function ShiftsFeesPage() {
                         {shift.shortLabel} — {shift.name}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
 
                 <div className="space-y-1">
                   <Label htmlFor="fee-seat">Seat Scope (Optional)</Label>
-                  <select
+                  <Select
                     id="fee-seat"
-                    className="h-9 w-full rounded-md border bg-background px-3 text-sm"
                     value={feeForm.seatId}
                     onChange={(e) =>
                       setFeeForm((prev) => ({ ...prev, seatId: e.target.value }))
@@ -1237,7 +1231,7 @@ export function ShiftsFeesPage() {
                         {seat.label ? ` (${seat.label})` : ''}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
               </div>
 
@@ -1296,7 +1290,7 @@ export function ShiftsFeesPage() {
                 </div>
               </div>
 
-              <label className="flex items-center gap-2 text-sm">
+              <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm font-medium text-slate-700">
                 <input
                   type="checkbox"
                   checked={feeForm.isActive}
@@ -1306,26 +1300,25 @@ export function ShiftsFeesPage() {
                 />
                 Fee plan is active
               </label>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setFeeModalOpen(false)}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit" disabled={saveFeeMutation.isPending}>
-                  {saveFeeMutation.isPending
-                    ? 'Saving...'
-                    : feeForm.id
-                      ? 'Save Plan'
-                      : 'Create Plan'}
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
+            </ModalBody>
+            <ModalFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setFeeModalOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={saveFeeMutation.isPending}>
+                {saveFeeMutation.isPending
+                  ? 'Saving...'
+                  : feeForm.id
+                    ? 'Save Plan'
+                    : 'Create Plan'}
+              </Button>
+            </ModalFooter>
+          </form>
+        </ModalShell>
       )}
     </div>
   );

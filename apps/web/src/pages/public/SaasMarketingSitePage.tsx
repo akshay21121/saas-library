@@ -335,16 +335,18 @@ export function SaasMarketingSitePage() {
   const supportEmail = contactInfo.email || homeQuery.data?.supportEmail || 'support@library.masterdesk.in';
 
   return (
-    <div id="top" className="min-h-screen bg-white text-slate-900">
+    <div id="top" className="font-body min-h-screen bg-white text-slate-900">
       {/* 1. Header & Navigation */}
-      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/95 backdrop-blur">
+      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
           <a href="#top" className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#123B60] via-blue-600 to-[#F28C28] text-white shadow-sm">
               <Building2 className="h-5 w-5" />
             </div>
             <div>
-              <div className="text-base font-bold tracking-tight text-slate-900">LibraryPilot</div>
+              <div className="font-display text-base font-bold tracking-tight text-[#123B60]">
+                LibraryPilot
+              </div>
               <div className="text-[11px] font-medium text-slate-500">
                 Multi-Tenant Library SaaS
               </div>
@@ -384,7 +386,7 @@ export function SaasMarketingSitePage() {
             <Button
               type="button"
               size="sm"
-              className="bg-blue-600 text-white hover:bg-blue-700"
+              variant="orange"
               onClick={() => scrollToSection('contact')}
             >
               Book a Demo
@@ -1225,7 +1227,8 @@ export function SaasMarketingSitePage() {
                   </div>
                   <Button
                     type="submit"
-                    className="w-full bg-blue-600 text-white hover:bg-blue-700"
+                    variant="orange"
+                    className="w-full"
                     disabled={enquiryMutation.isPending}
                   >
                     {enquiryMutation.isPending ? 'Submitting Enquiry...' : 'Request Demo'}

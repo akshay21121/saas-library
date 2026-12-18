@@ -56,15 +56,23 @@ export function App() {
       <Route
         path="*"
         element={
-          <div className="mx-auto max-w-3xl px-4 py-12">
-            <Card>
-              <CardHeader>
-                <CardTitle>Page Not Found</CardTitle>
-                <CardDescription>The requested route does not exist.</CardDescription>
+          <div className="md-app-canvas flex min-h-screen items-center justify-center px-4 py-12">
+            <Card className="w-full max-w-md overflow-hidden text-center shadow-lg">
+              <div className="h-1.5 w-full bg-gradient-to-r from-[#123B60] via-blue-600 to-[#F28C28]" />
+              <CardHeader className="space-y-2 pb-3">
+                <div className="mx-auto inline-flex items-center rounded-full border border-orange-200 bg-orange-50 px-3 py-1 text-xs font-bold uppercase tracking-wider text-orange-700">
+                  404 • Route Not Found
+                </div>
+                <CardTitle className="text-2xl text-[#123B60]">Page Not Found</CardTitle>
+                <CardDescription>
+                  The requested route does not exist or may have moved to another workspace address.
+                </CardDescription>
               </CardHeader>
-              <CardContent>
+              <CardContent className="pb-6">
                 <Link to="/">
-                  <Button variant="outline">Back to Home</Button>
+                  <Button variant="default" className="w-full sm:w-auto">
+                    Back to Home
+                  </Button>
                 </Link>
               </CardContent>
             </Card>

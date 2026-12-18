@@ -1,10 +1,13 @@
 import { calculateFeeBreakdown } from '@librarypilot/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Loader2, X } from 'lucide-react';
+import { Armchair, Loader2 } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { AlertBanner } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { ModalBody, ModalFooter, ModalHeader, ModalShell } from '@/components/ui/modal';
+import { Select } from '@/components/ui/select';
 import { ApiClientError } from '@/lib/api';
 import type { ShiftDto } from '@/lib/floorPlanApi';
 import {
@@ -155,35 +158,29 @@ export function AssignBookingModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-      <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-xl border bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b px-5 py-3.5">
-          <div>
-            <h2 className="text-base font-semibold">
-              Assign Seat #{seatNumber} — {selectedShiftLabel}
-            </h2>
-            <p className="text-xs text-muted-foreground">
-              {floorName ? `${floorName} • ` : ''}Updates both Seat Management and the Visual Floor Plan immediately.
-            </p>
-          </div>
-          <Button variant="ghost" size="sm" onClick={onClose} aria-label="Close assign modal">
-            <X className="h-4 w-4" />
-          </Button>
-        </div>
+    <ModalShell
+      size="lg"
+      ariaLabel={`Assign Seat #${seatNumber} ${selectedShiftLabel}`}
+      onClose={onClose}
+    >
+      <ModalHeader
+        title={`Assign Seat #${seatNumber} — ${selectedShiftLabel}`}
+        description={`${floorName ? `${floorName} • ` : ''}Updates both Seat Management and the Visual Floor Plan immediately.`}
+        icon={<Armchair className="h-4 w-4" />}
+        onClose={onClose}
+        closeLabel="Close assign modal"
+      />
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            setError(null);
-            mutation.mutate();
-          }}
-          className="space-y-4 p-5"
-        >
-          {error && (
-            <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-              {error}
-            </div>
-          )}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          setError(null);
+          mutation.mutate();
+        }}
+        className="flex flex-1 flex-col overflow-hidden"
+      >
+        <ModalBody>
+          {error && <AlertBanner tone="error">{error}</AlertBanner>}
 
           {availableShifts.length > 1 && (
             <div className="space-y-1.5">
@@ -196,9 +193,9 @@ export function AssignBookingModal({
                       key={sh.id}
                       type="button"
                       onClick={() => toggleShiftSelection(sh.id)}
-                      className={`rounded-md border px-2.5 py-1 text-xs font-medium transition ${
+                      className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
                         active
-                          ? 'border-blue-600 bg-blue-50 text-blue-900'
+                          ? 'border-[#123B60] bg-[#123B60] text-white shadow-2xs'
                           : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                       }`}
                     >
@@ -210,7 +207,7 @@ export function AssignBookingModal({
             </div>
           )}
 
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button
               type="button"
               size="sm"
@@ -233,9 +230,8 @@ export function AssignBookingModal({
           {mode === 'existing' ? (
             <div className="space-y-1.5">
               <Label htmlFor="assign-student">Select Student *</Label>
-              <select
+              <Select
                 id="assign-student"
-                className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
                 value={studentId}
                 onChange={(e) => setStudentId(e.target.value)}
               >
@@ -244,10 +240,10 @@ export function AssignBookingModal({
                     {s.fullName} ({s.mobile})
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5">
               <div className="space-y-1">
                 <Label htmlFor="quick-name">Student Full Name *</Label>
                 <Input
@@ -283,15 +279,14 @@ export function AssignBookingModal({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="space-y-1">
               <Label htmlFor="booking-status">Booking Type</Label>
-              <select
+              <Select
                 id="booking-status"
-                className="flex h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm"
                 value={bookingStatus}
                 onChange={(e) => setBookingStatus(e.target.value as 'BOOKED' | 'RESERVED')}
               >
                 <option value="BOOKED">Booked</option>
                 <option value="RESERVED">Reserved</option>
-              </select>
+              </Select>
             </div>
 
             <div className="space-y-1">
@@ -317,8 +312,8 @@ export function AssignBookingModal({
           </div>
 
           {matchedFeePlans.length > 0 && (
-            <div className="rounded-lg border border-blue-200 bg-gradient-to-r from-blue-50/60 to-orange-50/50 p-3 text-xs space-y-1">
-              <p className="font-semibold text-blue-950">Applicable Fee Estimate</p>
+            <div className="space-y-1 rounded-xl border border-blue-200 bg-gradient-to-r from-blue-50/70 to-orange-50/60 p-3.5 text-xs">
+              <p className="font-semibold text-[#123B60]">Applicable Fee Estimate</p>
               {matchedFeePlans.map((item) => (
                 <div key={item.shiftId} className="flex justify-between text-slate-700">
                   <span>
@@ -358,18 +353,18 @@ export function AssignBookingModal({
             <Label htmlFor="booking-notes">Notes (optional)</Label>
             <Input id="booking-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
           </div>
+        </ModalBody>
 
-          <div className="flex justify-end gap-2 border-t pt-3">
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={mutation.isPending}>
-              {mutation.isPending && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
-              {bookingStatus === 'RESERVED' ? 'Reserve Seat' : 'Confirm Booking'}
-            </Button>
-          </div>
-        </form>
-      </div>
-    </div>
+        <ModalFooter>
+          <Button type="button" variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="orange" disabled={mutation.isPending}>
+            {mutation.isPending && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+            {bookingStatus === 'RESERVED' ? 'Reserve Seat' : 'Confirm Booking'}
+          </Button>
+        </ModalFooter>
+      </form>
+    </ModalShell>
   );
 }

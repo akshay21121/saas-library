@@ -5,9 +5,9 @@ import {
   Bell,
   Building2,
   CheckCheck,
-  CheckCircle2,
   Edit3,
   Eye,
+  IndianRupee,
   LogOut,
   Mail,
   PauseCircle,
@@ -15,6 +15,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  ShieldAlert,
   ShieldCheck,
   X,
 } from 'lucide-react';
@@ -23,7 +24,9 @@ import { useNavigate } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { AlertBanner, EmptyState, LoadingState, StatCard } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import {
   fetchAdminNotifications,
   fetchAdminOverview,
@@ -182,36 +185,43 @@ export function AdminShellPage() {
   const libraries = librariesQuery.data?.items ?? [];
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="border-b bg-white">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl font-bold tracking-tight">Supreme Admin Portal</h1>
-              <Badge variant="success">
-                <ShieldCheck className="mr-1 h-3.5 w-3.5" />
-                {user?.role}
-              </Badge>
+    <div className="md-app-canvas min-h-screen">
+      <header className="sticky top-0 z-30 border-b border-slate-800/40 bg-[#0B2844] text-white shadow-md">
+        <div className="h-1 w-full bg-gradient-to-r from-blue-500 via-[#F28C28] to-amber-400" />
+        <div className="mx-auto flex max-w-[1640px] flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#F28C28] to-amber-500 text-white shadow-sm">
+              <ShieldCheck className="h-5 w-5" />
             </div>
-            <p className="text-xs text-muted-foreground">
-              Signed in as {user?.name} ({user?.email})
-            </p>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="font-display text-lg font-bold tracking-tight text-white sm:text-xl">
+                  Supreme Admin Portal
+                </h1>
+                <Badge className="border-orange-400/40 bg-[#F28C28]/20 text-orange-200">
+                  {user?.role}
+                </Badge>
+              </div>
+              <p className="text-xs text-slate-300">
+                Signed in as {user?.name} ({user?.email})
+              </p>
+            </div>
           </div>
           <div className="relative flex items-center gap-2">
             <button
               type="button"
               aria-label="Admin Notifications"
               onClick={() => setNotifOpen((prev) => !prev)}
-              className="relative inline-flex h-9 items-center gap-1.5 rounded-md border bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="relative inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-semibold text-white transition hover:bg-white/20"
             >
-              <Bell className="h-4 w-4 text-primary" />
+              <Bell className="h-4 w-4 text-orange-300" />
               <span>{adminNotifsQuery.data?.unreadCount ?? 0}</span>
             </button>
             {notifOpen && (
               <div
                 role="dialog"
                 aria-label="Admin Notification Center"
-                className="fixed inset-x-3 top-16 z-50 max-h-[75vh] overflow-hidden rounded-xl border bg-white shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96"
+                className="fixed inset-x-3 top-16 z-50 max-h-[75vh] overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96"
               >
                 <div className="flex items-center justify-between border-b bg-slate-50 px-3.5 py-2.5">
                   <span className="text-xs font-semibold text-slate-900">
@@ -242,14 +252,14 @@ export function AdminShellPage() {
                 </div>
                 <div className="max-h-80 divide-y overflow-y-auto">
                   {(adminNotifsQuery.data?.notifications ?? []).length === 0 ? (
-                    <p className="px-4 py-6 text-center text-xs text-muted-foreground">
+                    <p className="px-4 py-6 text-center text-xs text-slate-500">
                       No platform alerts yet.
                     </p>
                   ) : (
                     (adminNotifsQuery.data?.notifications ?? []).map((n) => (
                       <div
                         key={n.id}
-                        className={`px-3.5 py-2.5 text-xs ${n.isRead ? 'bg-white' : 'bg-blue-50/40'}`}
+                        className={`px-3.5 py-2.5 text-xs ${n.isRead ? 'bg-white' : 'bg-blue-50/50'}`}
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-semibold text-slate-900">{n.title}</span>
@@ -266,7 +276,7 @@ export function AdminShellPage() {
                           )}
                         </div>
                         <p className="mt-1 text-[11px] text-slate-600">{n.body}</p>
-                        <p className="mt-1 text-[10px] text-muted-foreground">
+                        <p className="mt-1 text-[10px] text-slate-400">
                           {new Date(n.createdAt).toLocaleString()}
                         </p>
                       </div>
@@ -288,11 +298,16 @@ export function AdminShellPage() {
                 </div>
               </div>
             )}
-            <Button size="sm" onClick={() => setShowCreateModal(true)}>
+            <Button size="sm" variant="orange" onClick={() => setShowCreateModal(true)}>
               <Plus className="mr-1.5 h-4 w-4" />
               Create Library
             </Button>
-            <Button variant="outline" size="sm" onClick={handleLogout}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleLogout}
+              className="border-white/20 bg-white/10 text-white hover:border-rose-300/60 hover:bg-rose-500/20 hover:text-white"
+            >
               <LogOut className="mr-1.5 h-4 w-4" />
               Sign Out
             </Button>
@@ -300,8 +315,8 @@ export function AdminShellPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
-        <div className="flex flex-wrap gap-2 border-b pb-3">
+      <main className="mx-auto max-w-[1640px] space-y-6 px-4 py-6 sm:px-6 sm:py-8">
+        <div className="inline-flex max-w-full flex-wrap gap-1.5 rounded-2xl border border-slate-200/90 bg-white p-1.5 shadow-2xs">
           {(
             [
               ['libraries', 'Libraries & Provisioning'],
@@ -314,8 +329,9 @@ export function AdminShellPage() {
               key={key}
               type="button"
               size="sm"
-              variant={adminTab === key ? 'default' : 'outline'}
+              variant={adminTab === key ? 'default' : 'ghost'}
               onClick={() => setAdminTab(key)}
+              className="rounded-xl"
             >
               {label}
             </Button>
@@ -327,26 +343,11 @@ export function AdminShellPage() {
         {adminTab === 'revenue' && <AdminRevenuePanel />}
 
         {adminTab === 'libraries' && feedbackBanner && (
-          <div
-            role="status"
-            className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm ${
-              feedbackBanner.type === 'success'
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                : feedbackBanner.type === 'warning'
-                  ? 'border-amber-300 bg-amber-50 text-amber-950'
-                  : 'border-red-200 bg-red-50 text-red-900'
-            }`}
-          >
-            <div className="flex items-center gap-2">
-              {feedbackBanner.type === 'success' ? (
-                <CheckCircle2 className="h-4 w-4 shrink-0" />
-              ) : (
-                <AlertTriangle className="h-4 w-4 shrink-0" />
-              )}
-              <span>{feedbackBanner.message}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              {feedbackBanner.libraryId && (
+          <AlertBanner
+            tone={feedbackBanner.type}
+            onDismiss={() => setFeedbackBanner(null)}
+            actions={
+              feedbackBanner.libraryId ? (
                 <Button
                   size="sm"
                   variant="outline"
@@ -356,66 +357,52 @@ export function AdminShellPage() {
                   <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
                   Resend Invitation
                 </Button>
-              )}
-              <Button size="sm" variant="ghost" onClick={() => setFeedbackBanner(null)}>
-                Dismiss
-              </Button>
-            </div>
-          </div>
+              ) : undefined
+            }
+          >
+            {feedbackBanner.message}
+          </AlertBanner>
         )}
 
         {adminTab === 'libraries' && (
         <>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Card>
-            <CardHeader className="pb-2">
-              <CardDescription>Total Libraries</CardDescription>
-              <CardTitle className="text-2xl">{overview?.totalLibraries ?? '—'}</CardTitle>
-            </CardHeader>
-            <CardContent className="text-xs text-muted-foreground">
-              {overview ? `${overview.activeLibraries} active, ${overview.trialLibraries} trial` : 'Loading...'}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="pb-2">
-              <CardDescription>Suspended Accounts</CardDescription>
-              <CardTitle className="text-2xl">{overview?.suspendedLibraries ?? '—'}</CardTitle>
-            </CardHeader>
-            <CardContent className="text-xs text-muted-foreground">
-              Blocked from login & public sites
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="pb-2">
-              <CardDescription>Active Monthly Plan Value</CardDescription>
-              <CardTitle className="text-2xl">
-                {overview ? `INR ${overview.estimatedMrr.toLocaleString()}` : '—'}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="text-xs text-muted-foreground">
-              Active non-trial subscriptions
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="pb-2">
-              <CardDescription>Failed Email Deliveries</CardDescription>
-              <CardTitle className="text-2xl">{overview?.failedEmails ?? '—'}</CardTitle>
-            </CardHeader>
-            <CardContent className="text-xs text-muted-foreground">
-              Requires SMTP check & resend
-            </CardContent>
-          </Card>
+          <StatCard
+            label="Total Libraries"
+            value={overview?.totalLibraries ?? '—'}
+            hint={overview ? `${overview.activeLibraries} active, ${overview.trialLibraries} trial` : 'Loading...'}
+            icon={<Building2 className="h-4 w-4" />}
+            accent="navy"
+          />
+          <StatCard
+            label="Suspended Accounts"
+            value={overview?.suspendedLibraries ?? '—'}
+            hint="Blocked from login & public sites"
+            icon={<ShieldAlert className="h-4 w-4" />}
+            accent="rose"
+          />
+          <StatCard
+            label="Active Monthly Plan Value"
+            value={overview ? `INR ${overview.estimatedMrr.toLocaleString()}` : '—'}
+            hint="Active non-trial subscriptions"
+            icon={<IndianRupee className="h-4 w-4" />}
+            accent="emerald"
+          />
+          <StatCard
+            label="Failed Email Deliveries"
+            value={overview?.failedEmails ?? '—'}
+            hint="Requires SMTP check & resend"
+            icon={<AlertTriangle className="h-4 w-4" />}
+            accent="orange"
+          />
         </div>
 
-        <Card>
-          <CardHeader>
+        <Card className="overflow-hidden">
+          <CardHeader className="border-b border-slate-100 bg-gradient-to-r from-slate-50/80 via-white to-orange-50/40">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
-                <CardTitle className="flex items-center gap-2">
-                  <Building2 className="h-5 w-5 text-primary" />
+                <CardTitle className="flex items-center gap-2 text-lg">
+                  <Building2 className="h-5 w-5 text-[#123B60]" />
                   Registered Libraries
                 </CardTitle>
                 <CardDescription>
@@ -425,7 +412,7 @@ export function AdminShellPage() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative">
-                  <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                  <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
                   <Input
                     aria-label="Search libraries"
                     placeholder="Search name, slug, owner..."
@@ -434,9 +421,9 @@ export function AdminShellPage() {
                     onChange={(e) => setSearch(e.target.value)}
                   />
                 </div>
-                <select
+                <Select
                   aria-label="Filter by status"
-                  className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                  className="w-40"
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value as TenantStatus | '')}
                 >
@@ -444,44 +431,47 @@ export function AdminShellPage() {
                   <option value="ACTIVE">ACTIVE</option>
                   <option value="TRIAL">TRIAL</option>
                   <option value="SUSPENDED">SUSPENDED</option>
-                </select>
+                </Select>
               </div>
             </div>
           </CardHeader>
-          <CardContent>
+          <CardContent className="p-0">
             {librariesQuery.isLoading ? (
-              <div className="py-10 text-center text-sm text-muted-foreground">
-                Loading libraries...
+              <div className="p-6">
+                <LoadingState message="Loading registered libraries..." />
               </div>
             ) : librariesQuery.isError ? (
-              <div className="py-8 text-center text-sm text-red-600">
-                Failed to load libraries.
+              <div className="p-6">
+                <AlertBanner tone="error">Failed to load libraries.</AlertBanner>
               </div>
             ) : libraries.length === 0 ? (
-              <div className="rounded-lg border border-dashed py-12 text-center">
-                <p className="text-sm font-medium">No libraries found</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Create your first library tenant to generate its subdomain and owner invitation.
-                </p>
-                <Button size="sm" className="mt-4" onClick={() => setShowCreateModal(true)}>
-                  <Plus className="mr-1.5 h-4 w-4" />
-                  Create Library
-                </Button>
+              <div className="p-6">
+                <EmptyState
+                  icon={<Building2 className="h-5 w-5" />}
+                  title="No libraries found"
+                  description="Create your first library tenant to generate its subdomain and owner invitation."
+                  action={
+                    <Button size="sm" variant="orange" onClick={() => setShowCreateModal(true)}>
+                      <Plus className="mr-1.5 h-4 w-4" />
+                      Create Library
+                    </Button>
+                  }
+                />
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b text-xs uppercase text-muted-foreground">
+              <div className="md-table-wrap rounded-none border-0">
+                <table className="md-table">
+                  <thead>
                     <tr>
-                      <th className="py-3 pr-4">Library & Subdomain</th>
-                      <th className="py-3 pr-4">Owner</th>
-                      <th className="py-3 pr-4">Plan</th>
-                      <th className="py-3 pr-4">Status</th>
-                      <th className="py-3 pr-4">Welcome Email</th>
-                      <th className="py-3 text-right">Actions</th>
+                      <th>Library &amp; Subdomain</th>
+                      <th>Owner</th>
+                      <th>Plan</th>
+                      <th>Status</th>
+                      <th>Welcome Email</th>
+                      <th className="text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y">
+                  <tbody>
                     {libraries.map((lib) => (
                       <tr key={lib.id} className="align-top">
                         <td className="py-3 pr-4">

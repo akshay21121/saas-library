@@ -6,12 +6,15 @@ import {
   type WhatsappReminderModeValue,
   type WhatsappReminderSchedule,
 } from '@librarypilot/shared';
-import { Loader2, X } from 'lucide-react';
+import { Building2, Loader2 } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Button } from '@/components/ui/button';
+import { AlertBanner } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { ModalBody, ModalFooter, ModalHeader, ModalShell } from '@/components/ui/modal';
+import { Select } from '@/components/ui/select';
 import { ApiClientError } from '@/lib/api';
 import {
   updateLibraryApi,
@@ -123,20 +126,16 @@ export function EditLibraryModal({
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b px-6 py-4">
-          <h2 className="text-lg font-semibold">Edit Library: {library.name}</h2>
-          <Button variant="ghost" size="sm" onClick={onClose}>
-            <X className="h-4 w-4" />
-          </Button>
-        </div>
-        <form onSubmit={onSubmit} className="space-y-4 p-6">
-          {error && (
-            <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-              {error}
-            </div>
-          )}
+    <ModalShell size="2xl" ariaLabel={`Edit Library ${library.name}`} onClose={onClose}>
+      <ModalHeader
+        title={`Edit Library: ${library.name}`}
+        description={`Subdomain: ${library.domainHostname}`}
+        icon={<Building2 className="h-4 w-4" />}
+        onClose={onClose}
+      />
+      <form onSubmit={onSubmit} className="flex flex-1 flex-col overflow-hidden">
+        <ModalBody>
+          {error && <AlertBanner tone="error">{error}</AlertBanner>}
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="edit-libraryName">Library Name</Label>
@@ -152,9 +151,8 @@ export function EditLibraryModal({
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="edit-plan">Subscription Plan</Label>
-              <select
+              <Select
                 id="edit-plan"
-                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm"
                 {...form.register('subscriptionPlanId')}
               >
                 {plans.map((p) => (
@@ -162,7 +160,7 @@ export function EditLibraryModal({
                     {p.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="edit-address">Address</Label>
@@ -222,17 +220,17 @@ export function EditLibraryModal({
               onBroadcastTemplateApprovedChange={setBroadcastTemplateApproved}
             />
           </div>
-          <div className="flex justify-end gap-2 border-t pt-4">
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={form.formState.isSubmitting}>
-              {form.formState.isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Save Changes
-            </Button>
-          </div>
-        </form>
-      </div>
-    </div>
+        </ModalBody>
+        <ModalFooter>
+          <Button type="button" variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={form.formState.isSubmitting}>
+            {form.formState.isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            Save Changes
+          </Button>
+        </ModalFooter>
+      </form>
+    </ModalShell>
   );
 }

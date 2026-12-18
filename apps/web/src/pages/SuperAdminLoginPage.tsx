@@ -35,10 +35,11 @@ export function SuperAdminLoginPage() {
 
   if (isTenantHost) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
-        <Card className="w-full max-w-md border-slate-200">
+      <div className="md-app-canvas flex min-h-screen items-center justify-center px-4 py-12">
+        <Card className="w-full max-w-md overflow-hidden border-slate-200 shadow-lg">
+          <div className="h-1.5 w-full bg-rose-500" />
           <CardHeader className="text-center">
-            <div className="mx-auto mb-2 flex h-11 w-11 items-center justify-center rounded-full bg-red-50 text-red-600">
+            <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
               <ShieldAlert className="h-5 w-5" />
             </div>
             <CardTitle>Super Admin Portal Unavailable</CardTitle>
@@ -83,24 +84,31 @@ export function SuperAdminLoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-950 px-4 py-12 text-slate-100">
+    <div
+      className="font-body flex min-h-screen items-center justify-center px-4 py-12 text-slate-100"
+      style={{
+        background:
+          'radial-gradient(circle at 20% 15%, rgba(37,99,235,0.22), transparent 45%), radial-gradient(circle at 80% 85%, rgba(242,140,40,0.18), transparent 45%), #07192D',
+      }}
+    >
       <div className="w-full max-w-md space-y-6">
         <div className="text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400 ring-1 ring-amber-400/30">
+          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-[#F28C28] to-amber-500 text-white shadow-lg ring-4 ring-orange-400/20">
             <ShieldCheck className="h-6 w-6" />
           </div>
-          <p className="text-xs font-semibold uppercase tracking-[0.22em] text-amber-400">
+          <p className="text-xs font-bold uppercase tracking-[0.22em] text-orange-300">
             LibraryPilot Control Plane
           </p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-white">
+          <h1 className="font-display mt-1 text-2xl font-bold tracking-tight text-white">
             Super Admin Console
           </h1>
-          <p className="mt-1 text-sm text-slate-400">
+          <p className="mt-1 text-sm text-slate-300">
             Restricted platform operator access with mandatory Email OTP verification.
           </p>
         </div>
 
-        <Card className="border-slate-800 bg-white text-slate-900 shadow-2xl">
+        <Card className="overflow-hidden border-white/15 bg-white text-slate-900 shadow-2xl">
+          <div className="h-1.5 w-full bg-gradient-to-r from-[#123B60] via-blue-600 to-[#F28C28]" />
           <CardHeader className="pb-4">
             <CardTitle className="flex items-center gap-2 text-lg">
               <LockKeyhole className="h-4 w-4 text-slate-700" />

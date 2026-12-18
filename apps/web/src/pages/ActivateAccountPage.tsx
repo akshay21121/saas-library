@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { passwordSchema } from '@librarypilot/shared';
-import { CheckCircle2, Loader2 } from 'lucide-react';
+import { CheckCircle2, KeyRound, Loader2 } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -51,10 +51,14 @@ export function ActivateAccountPage() {
   });
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <CardTitle>Activate Your Library Account</CardTitle>
+    <div className="md-app-canvas flex min-h-screen items-center justify-center px-4 py-12">
+      <Card className="w-full max-w-md overflow-hidden shadow-xl">
+        <div className="h-1.5 w-full bg-gradient-to-r from-[#123B60] via-blue-600 to-[#F28C28]" />
+        <CardHeader className="text-center">
+          <div className="mx-auto mb-2 flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-[#123B60] to-[#F28C28] text-white shadow-sm">
+            <KeyRound className="h-5 w-5" />
+          </div>
+          <CardTitle className="text-xl text-[#123B60]">Activate Your Library Account</CardTitle>
           <CardDescription>
             Set a secure password to activate your LibraryPilot owner account.
           </CardDescription>

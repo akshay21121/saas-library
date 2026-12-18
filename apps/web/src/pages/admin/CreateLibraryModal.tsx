@@ -7,12 +7,15 @@ import {
   type WhatsappReminderModeValue,
   type WhatsappReminderSchedule,
 } from '@librarypilot/shared';
-import { AlertTriangle, CheckCircle2, Loader2, X } from 'lucide-react';
+import { Building2, CheckCircle2, Loader2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Button } from '@/components/ui/button';
+import { AlertBanner } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { ModalBody, ModalFooter, ModalHeader, ModalShell } from '@/components/ui/modal';
+import { Select } from '@/components/ui/select';
 import { ApiClientError } from '@/lib/api';
 import {
   checkSlugApi,
@@ -131,32 +134,18 @@ export function CreateLibraryModal({
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border bg-white shadow-xl">
-        <div className="flex shrink-0 items-center justify-between border-b px-6 py-4">
-          <div>
-            <h2 className="text-lg font-semibold">Create New Library Tenant</h2>
-            <p className="text-xs text-muted-foreground">
-              Automatically provisions tenant workspace, owner activation invite, subdomain, and
-              starter defaults.
-            </p>
-          </div>
-          <Button variant="ghost" size="sm" onClick={onClose} aria-label="Close modal">
-            <X className="h-4 w-4" />
-          </Button>
-        </div>
+    <ModalShell size="3xl" ariaLabel="Create New Library Tenant" onClose={onClose}>
+      <ModalHeader
+        title="Create New Library Tenant"
+        description="Automatically provisions tenant workspace, owner activation invite, subdomain, and starter defaults."
+        icon={<Building2 className="h-4 w-4" />}
+        onClose={onClose}
+        closeLabel="Close modal"
+      />
 
-        <form onSubmit={onSubmit} className="flex flex-1 flex-col overflow-hidden" noValidate>
-          <div className="flex-1 space-y-5 overflow-y-auto p-6">
-          {serverError && (
-            <div
-              role="alert"
-              className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
-            >
-              <AlertTriangle className="h-4 w-4 shrink-0" />
-              <span>{serverError}</span>
-            </div>
-          )}
+      <form onSubmit={onSubmit} className="flex flex-1 flex-col overflow-hidden" noValidate>
+        <ModalBody className="space-y-5">
+          {serverError && <AlertBanner tone="error">{serverError}</AlertBanner>}
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
@@ -328,19 +317,18 @@ export function CreateLibraryModal({
               onScheduleChange={(next) => form.setValue('whatsappSchedule', next)}
             />
           </div>
-          </div>
+        </ModalBody>
 
-          <div className="flex shrink-0 justify-end gap-2 border-t bg-slate-50 px-6 py-4">
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={form.formState.isSubmitting}>
-              {form.formState.isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Create Library & Send Invite
-            </Button>
-          </div>
-        </form>
-      </div>
-    </div>
+        <ModalFooter>
+          <Button type="button" variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="orange" disabled={form.formState.isSubmitting}>
+            {form.formState.isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            Create Library & Send Invite
+          </Button>
+        </ModalFooter>
+      </form>
+    </ModalShell>
   );
 }

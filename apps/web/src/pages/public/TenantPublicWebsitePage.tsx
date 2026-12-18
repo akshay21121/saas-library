@@ -81,7 +81,7 @@ export function TenantPublicWebsitePage() {
 
   if (siteQuery.isLoading) {
     return (
-      <div className="font-body flex min-h-screen items-center justify-center bg-slate-50 text-sm text-muted-foreground">
+      <div className="md-app-canvas flex min-h-screen items-center justify-center text-sm font-medium text-slate-500">
         Loading library website...
       </div>
     );
@@ -89,10 +89,13 @@ export function TenantPublicWebsitePage() {
 
   if (siteQuery.isError || !data) {
     return (
-      <div className="font-body mx-auto max-w-xl px-4 py-16 text-center">
-        <Card>
+      <div className="md-app-canvas flex min-h-screen items-center justify-center px-4 py-16">
+        <Card className="w-full max-w-xl overflow-hidden text-center shadow-lg">
+          <div className="h-1.5 w-full bg-gradient-to-r from-[#123B60] via-blue-600 to-[#F28C28]" />
           <CardHeader>
-            <CardTitle className="font-display">Library Website Not Available</CardTitle>
+            <CardTitle className="font-display text-[#123B60]">
+              Library Website Not Available
+            </CardTitle>
             <CardDescription>
               This study library website has not been published yet or the domain is not mapped.
             </CardDescription>

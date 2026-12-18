@@ -1,10 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BarChart3, Check, Crown } from 'lucide-react';
+import {
+  AlertTriangle,
+  BarChart3,
+  Check,
+  Crown,
+  IndianRupee,
+  Receipt,
+  TrendingDown,
+  Wallet,
+} from 'lucide-react';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { OwnerPageHeader } from '@/components/owner/OwnerPageHeader';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { AlertBanner, LoadingState, StatCard } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/input';
 import { ApiClientError } from '@/lib/api';
 import {
@@ -60,77 +70,78 @@ export function SubscriptionReportsPage() {
       />
 
       {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        <AlertBanner tone="error" onDismiss={() => setError(null)}>
           {error}
-        </div>
+        </AlertBanner>
       )}
       {feedback && (
-        <div className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700">
+        <AlertBanner tone="success" onDismiss={() => setFeedback(null)}>
           {feedback}
-        </div>
+        </AlertBanner>
       )}
+
+      {dataQuery.isLoading && !data && <LoadingState message="Loading financial reports & plan usage..." />}
 
       {data && (
         <>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Card>
-              <CardContent className="py-4">
-                <p className="text-xs text-muted-foreground">Monthly Collections</p>
-                <p className="text-2xl font-bold text-emerald-600">
-                  ₹{data.reports.totalCollections.toLocaleString('en-IN')}
-                </p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="py-4">
-                <p className="text-xs text-muted-foreground">Monthly Expenses</p>
-                <p className="text-2xl font-bold text-rose-600">
-                  ₹{data.reports.totalExpenses.toLocaleString('en-IN')}
-                </p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="py-4">
-                <p className="text-xs text-muted-foreground">Net Surplus</p>
-                <p className="text-2xl font-bold">
-                  ₹{data.reports.netSurplus.toLocaleString('en-IN')}
-                </p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="py-4">
-                <p className="text-xs text-muted-foreground">
-                  Pending Dues ({data.reports.pendingInvoicesCount} invoices)
-                </p>
-                <p className="text-2xl font-bold text-amber-600">
-                  ₹{data.reports.pendingDues.toLocaleString('en-IN')}
-                </p>
-              </CardContent>
-            </Card>
+            <StatCard
+              label="Monthly Collections"
+              value={`₹${data.reports.totalCollections.toLocaleString('en-IN')}`}
+              hint="Collected in selected month"
+              icon={<IndianRupee className="h-4 w-4" />}
+              accent="emerald"
+            />
+            <StatCard
+              label="Monthly Expenses"
+              value={`₹${data.reports.totalExpenses.toLocaleString('en-IN')}`}
+              hint="Operational library expenses"
+              icon={<TrendingDown className="h-4 w-4" />}
+              accent="rose"
+            />
+            <StatCard
+              label="Net Surplus"
+              value={`₹${data.reports.netSurplus.toLocaleString('en-IN')}`}
+              hint="Collections minus expenses"
+              icon={<Wallet className="h-4 w-4" />}
+              accent="navy"
+            />
+            <StatCard
+              label={`Pending Dues (${data.reports.pendingInvoicesCount} invoices)`}
+              value={`₹${data.reports.pendingDues.toLocaleString('en-IN')}`}
+              hint="Outstanding student balances"
+              icon={<AlertTriangle className="h-4 w-4" />}
+              accent="orange"
+            />
           </div>
 
           <div className="grid gap-6 lg:grid-cols-2">
             <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <BarChart3 className="h-4 w-4" />
-                  Shift Occupancy &amp; Attendance ({data.reports.attendanceRate}%)
-                </CardTitle>
+              <CardHeader className="border-b border-slate-100 pb-4">
+                <div className="flex items-center justify-between gap-2">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Receipt className="h-4 w-4 text-blue-600" />
+                    Shift Occupancy &amp; Attendance ({data.reports.attendanceRate}%)
+                  </CardTitle>
+                  <Badge variant="info" className="text-[11px]">
+                    {data.reports.attendanceRate}% Present
+                  </Badge>
+                </div>
               </CardHeader>
-              <CardContent className="space-y-3">
+              <CardContent className="space-y-3.5 pt-5">
                 {data.reports.occupancyByShift.map((s) => (
-                  <div key={s.shiftId} className="space-y-1 text-xs">
-                    <div className="flex justify-between">
-                      <span className="font-medium">
+                  <div key={s.shiftId} className="space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/70 p-3 text-xs">
+                    <div className="flex justify-between gap-2">
+                      <span className="font-semibold text-slate-800">
                         {s.shortLabel} — {s.name}
                       </span>
-                      <span>
+                      <span className="font-semibold text-[#123B60]">
                         {s.booked} / {s.capacity} ({s.occupancyPercent}%)
                       </span>
                     </div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-200">
                       <div
-                        className="h-full bg-primary"
+                        className="h-full rounded-full bg-gradient-to-r from-[#123B60] via-blue-600 to-[#F28C28] transition-all"
                         style={{ width: `${Math.min(100, s.occupancyPercent)}%` }}
                       />
                     </div>
@@ -140,14 +151,16 @@ export function SubscriptionReportsPage() {
             </Card>
 
             <Card>
-              <CardHeader>
-                <div className="flex items-center justify-between">
+              <CardHeader className="border-b border-slate-100 pb-4">
+                <div className="flex items-center justify-between gap-2">
                   <CardTitle className="flex items-center gap-2 text-base">
-                    <Crown className="h-4 w-4 text-amber-500" />
+                    <Crown className="h-4 w-4 text-[#F28C28]" />
                     Current Plan: {data.subscription?.planName ?? 'Trial'}
                   </CardTitle>
                   {data.subscription && (
-                    <Badge variant="outline">{data.subscription.status}</Badge>
+                    <Badge variant={data.subscription.status === 'ACTIVE' ? 'success' : 'warning'}>
+                      {data.subscription.status}
+                    </Badge>
                   )}
                 </div>
                 <CardDescription>
@@ -155,17 +168,24 @@ export function SubscriptionReportsPage() {
                   • {data.usage.floorsUsed} / {data.subscription?.maxFloors ?? '-'} floors
                 </CardDescription>
               </CardHeader>
-              <CardContent className="space-y-3">
+              <CardContent className="space-y-3 pt-5">
                 {data.availablePlans.map((plan) => {
                   const isCurrent = data.subscription?.planId === plan.id;
                   return (
                     <div
                       key={plan.id}
-                      className="flex items-center justify-between rounded-md border p-3 text-xs"
+                      className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3.5 text-xs transition ${
+                        isCurrent
+                          ? 'border-blue-300 bg-gradient-to-r from-blue-50/70 via-white to-orange-50/60 shadow-2xs'
+                          : 'border-slate-200/90 bg-white hover:border-slate-300'
+                      }`}
                     >
                       <div>
-                        <p className="text-sm font-semibold">{plan.name}</p>
-                        <p className="text-muted-foreground">
+                        <div className="flex items-center gap-2">
+                          <p className="font-display text-sm font-bold text-slate-900">{plan.name}</p>
+                          {isCurrent && <Badge variant="accent">Active Plan</Badge>}
+                        </div>
+                        <p className="mt-0.5 text-slate-500">
                           ₹{plan.monthlyPrice}/mo • Up to {plan.maxSeats} seats,{' '}
                           {plan.maxFloors} floors
                         </p>
@@ -184,7 +204,7 @@ export function SubscriptionReportsPage() {
                       >
                         {isCurrent ? (
                           <>
-                            <Check className="mr-1 h-3.5 w-3.5" /> Current
+                            <Check className="mr-1 h-3.5 w-3.5 text-emerald-600" /> Current
                           </>
                         ) : (
                           'Switch Plan'

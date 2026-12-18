@@ -108,11 +108,13 @@ export function OtpVerificationForm({
 
   return (
     <form onSubmit={onSubmit} className="space-y-4" noValidate>
-      <div className="rounded-lg border border-blue-200 bg-blue-50/70 p-3 text-sm text-slate-700">
+      <div className="rounded-xl border border-blue-200 bg-gradient-to-r from-blue-50/80 to-indigo-50/50 p-3.5 text-sm text-slate-700">
         <div className="flex items-start gap-2.5">
-          <MailCheck className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
-          <div className="space-y-1">
-            <p className="font-medium text-slate-900">Email Verification Required</p>
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white">
+            <MailCheck className="h-4 w-4" />
+          </div>
+          <div className="space-y-0.5">
+            <p className="font-semibold text-slate-900">Email Verification Required</p>
             <p className="text-xs text-slate-600">
               Enter the 6-digit verification code sent to{' '}
               <span className="font-semibold text-slate-900">{challenge.maskedEmail}</span>.

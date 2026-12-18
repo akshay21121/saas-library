@@ -1,11 +1,12 @@
 import type { RenewalListFilter } from '@librarypilot/shared';
 import { useQuery } from '@tanstack/react-query';
-import { Eye, RefreshCw, Search } from 'lucide-react';
+import { Bell, Clock, Eye, RefreshCw, Search, Users } from 'lucide-react';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
+import { EmptyState, LoadingState, StatCard } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import {
   fetchUpcomingRenewalsApi,
   type UpcomingRenewalItemDto,
@@ -76,34 +77,34 @@ export function UpcomingRenewalsSection({
     <div className="space-y-4">
       {counts && (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Card>
-            <CardContent className="py-3">
-              <p className="text-xs text-muted-foreground">Expiring Within 7 Days</p>
-              <p className="text-xl font-bold">{counts.expiring7Days}</p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="py-3">
-              <p className="text-xs text-muted-foreground">Expiring Today</p>
-              <p className="text-xl font-bold text-amber-600">{counts.expiringToday}</p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="py-3">
-              <p className="text-xs text-muted-foreground">Already Expired</p>
-              <p className="text-xl font-bold text-rose-600">{counts.expired}</p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="py-3">
-              <p className="text-xs text-muted-foreground">Renewed History</p>
-              <p className="text-xl font-bold text-emerald-600">{counts.renewed}</p>
-            </CardContent>
-          </Card>
+          <StatCard
+            label="Expiring Within 7 Days"
+            value={counts.expiring7Days}
+            accent="navy"
+            icon={<Clock className="h-4 w-4" />}
+          />
+          <StatCard
+            label="Expiring Today"
+            value={counts.expiringToday}
+            accent="orange"
+            icon={<Bell className="h-4 w-4" />}
+          />
+          <StatCard
+            label="Already Expired"
+            value={counts.expired}
+            accent="rose"
+            icon={<Users className="h-4 w-4" />}
+          />
+          <StatCard
+            label="Renewed History"
+            value={counts.renewed}
+            accent="emerald"
+            icon={<RefreshCw className="h-4 w-4" />}
+          />
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-2xs">
         <div className="flex flex-wrap gap-1.5">
           {FILTER_TABS.map((t) => (
             <Button
@@ -120,7 +121,7 @@ export function UpcomingRenewalsSection({
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative w-56">
-            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
             <Input
               aria-label="Search renewals"
               placeholder="Search student, mobile, seat..."
@@ -129,9 +130,9 @@ export function UpcomingRenewalsSection({
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
-          <select
+          <Select
             aria-label="Filter renewals by shift"
-            className="h-9 rounded-md border bg-background px-3 text-sm"
+            className="w-44"
             value={shiftId}
             onChange={(e) => setShiftId(e.target.value)}
           >
@@ -141,112 +142,103 @@ export function UpcomingRenewalsSection({
                 {sh.shortLabel} — {sh.name}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
       </div>
 
       {renewalsQuery.isLoading ? (
-        <Card>
-          <CardContent className="py-8 text-center text-sm text-muted-foreground">
-            Loading upcoming membership renewals...
-          </CardContent>
-        </Card>
+        <LoadingState message="Loading upcoming membership renewals..." />
       ) : items.length === 0 ? (
-        <Card>
-          <CardContent className="py-8 text-center text-sm text-muted-foreground">
-            No memberships match this renewal filter.
-          </CardContent>
-        </Card>
+        <EmptyState
+          icon={<RefreshCw className="h-5 w-5" />}
+          title="No memberships match this renewal filter"
+          description="Try switching filter tabs or clearing your shift/search filter."
+        />
       ) : (
-        <Card>
-          <CardContent className="p-0">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b bg-slate-50 text-[11px] uppercase text-muted-foreground">
-                  <tr>
-                    <th className="px-4 py-2.5">Student</th>
-                    <th className="px-4 py-2.5">Seat &amp; Shift</th>
-                    <th className="px-4 py-2.5">Current Period</th>
-                    <th className="px-4 py-2.5">Status</th>
-                    <th className="px-4 py-2.5">Monthly Fee</th>
-                    <th className="px-4 py-2.5">Pending Dues</th>
-                    <th className="px-4 py-2.5 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y bg-white">
-                  {items.map((item) => (
-                    <tr key={item.admissionId} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3">
-                        <p className="font-semibold text-slate-900">{item.studentName}</p>
-                        <p className="text-[11px] text-muted-foreground">
-                          {item.studentMobile} • {item.admissionNo}
-                        </p>
-                      </td>
-                      <td className="px-4 py-3">
-                        {item.seatNumber ? (
-                          <div>
-                            <span className="font-medium">Seat #{item.seatNumber}</span>
-                            {item.shiftName && (
-                              <p className="text-[11px] text-muted-foreground">
-                                {item.shiftShortLabel} — {item.shiftName}
-                              </p>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">Unassigned</span>
+        <div className="md-table-wrap shadow-xs">
+          <table className="md-table text-xs">
+            <thead>
+              <tr>
+                <th>Student</th>
+                <th>Seat &amp; Shift</th>
+                <th>Current Period</th>
+                <th>Status</th>
+                <th>Monthly Fee</th>
+                <th>Pending Dues</th>
+                <th className="text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => (
+                <tr key={item.admissionId}>
+                  <td className="px-4 py-3">
+                    <p className="font-semibold text-slate-900">{item.studentName}</p>
+                    <p className="text-[11px] text-slate-500">
+                      {item.studentMobile} • {item.admissionNo}
+                    </p>
+                  </td>
+                  <td className="px-4 py-3">
+                    {item.seatNumber ? (
+                      <div>
+                        <span className="font-semibold text-[#123B60]">Seat #{item.seatNumber}</span>
+                        {item.shiftName && (
+                          <p className="text-[11px] text-slate-500">
+                            {item.shiftShortLabel} — {item.shiftName}
+                          </p>
                         )}
-                      </td>
-                      <td className="px-4 py-3 text-slate-700">
-                        <p>{item.startDate || '—'}</p>
-                        <p className="text-[11px] text-muted-foreground">
-                          to {item.endDate || 'Open'}
-                        </p>
-                      </td>
-                      <td className="px-4 py-3">{renderDaysBadge(item)}</td>
-                      <td className="px-4 py-3 font-medium">
-                        {currency} {item.currentMonthlyFee.toLocaleString('en-IN')}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={
-                            item.pendingBalance > 0
-                              ? 'font-semibold text-rose-600'
-                              : 'text-muted-foreground'
-                          }
-                        >
-                          {currency} {item.pendingBalance.toLocaleString('en-IN')}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="inline-flex items-center gap-1.5">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            aria-label={`View profile for ${item.studentName}`}
-                            onClick={() => onViewProfile(item.studentId)}
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            disabled={isReadOnly}
-                            onClick={() => onRenewClick(item)}
-                            className="gap-1.5"
-                          >
-                            <RefreshCw className="h-3.5 w-3.5" />
-                            Renew Membership
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </CardContent>
-        </Card>
+                      </div>
+                    ) : (
+                      <span className="text-slate-400">Unassigned</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-slate-700">
+                    <p>{item.startDate || '—'}</p>
+                    <p className="text-[11px] text-slate-500">to {item.endDate || 'Open'}</p>
+                  </td>
+                  <td className="px-4 py-3">{renderDaysBadge(item)}</td>
+                  <td className="px-4 py-3 font-semibold text-slate-900">
+                    {currency} {item.currentMonthlyFee.toLocaleString('en-IN')}
+                  </td>
+                  <td className="px-4 py-3">
+                    <span
+                      className={
+                        item.pendingBalance > 0
+                          ? 'font-semibold text-rose-600'
+                          : 'text-slate-400'
+                      }
+                    >
+                      {currency} {item.pendingBalance.toLocaleString('en-IN')}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    <div className="inline-flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        aria-label={`View profile for ${item.studentName}`}
+                        onClick={() => onViewProfile(item.studentId)}
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="orange"
+                        disabled={isReadOnly}
+                        onClick={() => onRenewClick(item)}
+                        className="gap-1.5"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        Renew Membership
+                      </Button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   );

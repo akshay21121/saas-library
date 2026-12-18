@@ -11,6 +11,7 @@ import {
 } from '@librarypilot/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  AlertTriangle,
   CreditCard,
   ExternalLink,
   FileText,
@@ -29,8 +30,11 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { OwnerPageHeader } from '@/components/owner/OwnerPageHeader';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { AlertBanner, EmptyState, StatCard } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { ModalBody, ModalFooter, ModalHeader, ModalShell } from '@/components/ui/modal';
+import { Select } from '@/components/ui/select';
 import { ApiClientError } from '@/lib/api';
 import {
   createExpenseApi,
@@ -492,14 +496,14 @@ export function BillingWhatsappPage() {
       />
 
       {feedbackError && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        <AlertBanner tone="error" onDismiss={() => setFeedbackError(null)}>
           {feedbackError}
-        </div>
+        </AlertBanner>
       )}
       {feedbackSuccess && (
-        <div className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700">
+        <AlertBanner tone="success" onDismiss={() => setFeedbackSuccess(null)}>
           {feedbackSuccess}
-        </div>
+        </AlertBanner>
       )}
 
       {lastPaymentReceipt && (
@@ -605,35 +609,29 @@ export function BillingWhatsappPage() {
       {activeTab === 'invoices' && (
         <div className="space-y-4">
           {invoicesQuery.data && (
-            <div className="grid gap-3 sm:grid-cols-3">
-              <Card>
-                <CardContent className="py-3">
-                  <p className="text-xs text-muted-foreground">Total Billed</p>
-                  <p className="text-xl font-bold">
-                    {formatMoney(currency, invoicesQuery.data.summary.totalBilled)}
-                  </p>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardContent className="py-3">
-                  <p className="text-xs text-muted-foreground">Total Collected</p>
-                  <p className="text-xl font-bold text-emerald-600">
-                    {formatMoney(currency, invoicesQuery.data.summary.totalCollected)}
-                  </p>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardContent className="py-3">
-                  <p className="text-xs text-muted-foreground">Outstanding Dues</p>
-                  <p className="text-xl font-bold text-rose-600">
-                    {formatMoney(currency, invoicesQuery.data.summary.totalOutstanding)}
-                  </p>
-                </CardContent>
-              </Card>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <StatCard
+                label="Total Billed"
+                value={formatMoney(currency, invoicesQuery.data.summary.totalBilled)}
+                accent="navy"
+                icon={<Receipt className="h-4 w-4" />}
+              />
+              <StatCard
+                label="Total Collected"
+                value={formatMoney(currency, invoicesQuery.data.summary.totalCollected)}
+                accent="emerald"
+                icon={<IndianRupee className="h-4 w-4" />}
+              />
+              <StatCard
+                label="Outstanding Dues"
+                value={formatMoney(currency, invoicesQuery.data.summary.totalOutstanding)}
+                accent="rose"
+                icon={<AlertTriangle className="h-4 w-4" />}
+              />
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-2xs">
             <div className="flex flex-wrap gap-2">
               <Input
                 placeholder="Search invoice #, student..."
@@ -641,9 +639,9 @@ export function BillingWhatsappPage() {
                 value={invSearch}
                 onChange={(e) => setInvSearch(e.target.value)}
               />
-              <select
+              <Select
                 aria-label="Filter invoice status"
-                className="h-9 rounded-md border bg-background px-3 text-sm"
+                className="w-40"
                 value={invStatus}
                 onChange={(e) => setInvStatus(e.target.value as InvoiceStatusValue | '')}
               >
@@ -653,11 +651,12 @@ export function BillingWhatsappPage() {
                     {st}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
 
             <Button
               type="button"
+              variant="orange"
               onClick={() => {
                 setInvStudentId(students[0]?.id ?? '');
                 setInvoiceModalOpen(true);
@@ -670,11 +669,11 @@ export function BillingWhatsappPage() {
           </div>
 
           {invoices.length === 0 ? (
-            <Card>
-              <CardContent className="py-10 text-center text-sm text-muted-foreground">
-                No invoices match your filter.
-              </CardContent>
-            </Card>
+            <EmptyState
+              icon={<Receipt className="h-5 w-5" />}
+              title="No invoices match your filter"
+              description="Try clearing the invoice search or create a custom invoice."
+            />
           ) : (
             <div className="space-y-3">
               {invoices.map((inv) => (
@@ -1035,30 +1034,25 @@ export function BillingWhatsappPage() {
       )}
 
       {invoiceModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-xl">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-semibold">Create Invoice</h2>
-              <button
-                type="button"
-                onClick={() => setInvoiceModalOpen(false)}
-                className="text-muted-foreground"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <form
-              className="space-y-3"
-              onSubmit={(e) => {
-                e.preventDefault();
-                createInvoiceMutation.mutate();
-              }}
-            >
+        <ModalShell size="md" ariaLabel="Create Invoice" onClose={() => setInvoiceModalOpen(false)}>
+          <ModalHeader
+            title="Create Invoice"
+            description="Issue a custom fee or miscellaneous charge invoice to a student."
+            icon={<Receipt className="h-4 w-4" />}
+            onClose={() => setInvoiceModalOpen(false)}
+          />
+          <form
+            className="flex flex-1 flex-col overflow-hidden"
+            onSubmit={(e) => {
+              e.preventDefault();
+              createInvoiceMutation.mutate();
+            }}
+          >
+            <ModalBody>
               <div className="space-y-1">
                 <Label htmlFor="inv-student">Student</Label>
-                <select
+                <Select
                   id="inv-student"
-                  className="h-9 w-full rounded-md border bg-background px-3 text-sm"
                   value={invStudentId}
                   onChange={(e) => setInvStudentId(e.target.value)}
                   required
@@ -1068,7 +1062,7 @@ export function BillingWhatsappPage() {
                       {s.fullName} ({s.mobile})
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
               <div className="space-y-1">
                 <Label htmlFor="inv-desc">Description</Label>
@@ -1132,45 +1126,43 @@ export function BillingWhatsappPage() {
                   />
                 </div>
               </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setInvoiceModalOpen(false)}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit" disabled={createInvoiceMutation.isPending}>
-                  Generate Invoice
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
+            </ModalBody>
+            <ModalFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setInvoiceModalOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={createInvoiceMutation.isPending}>
+                Generate Invoice
+              </Button>
+            </ModalFooter>
+          </form>
+        </ModalShell>
       )}
 
       {paymentInvoice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-xl">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-semibold">
-                Collect Payment ({paymentInvoice.invoiceNumber})
-              </h2>
-              <button
-                type="button"
-                onClick={() => setPaymentInvoice(null)}
-                className="text-muted-foreground"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <form
-              className="space-y-3"
-              onSubmit={(e) => {
-                e.preventDefault();
-                paymentMutation.mutate();
-              }}
-            >
+        <ModalShell
+          size="md"
+          ariaLabel={`Collect Payment (${paymentInvoice.invoiceNumber})`}
+          onClose={() => setPaymentInvoice(null)}
+        >
+          <ModalHeader
+            title={`Collect Payment (${paymentInvoice.invoiceNumber})`}
+            description={`Student: ${paymentInvoice.student.fullName} • Remaining: ${formatMoney(currency, paymentInvoice.balanceDue)}`}
+            icon={<CreditCard className="h-4 w-4" />}
+            onClose={() => setPaymentInvoice(null)}
+          />
+          <form
+            className="flex flex-1 flex-col overflow-hidden"
+            onSubmit={(e) => {
+              e.preventDefault();
+              paymentMutation.mutate();
+            }}
+          >
+            <ModalBody>
               <div className="space-y-1">
                 <Label htmlFor="pay-amount">Amount</Label>
                 <Input
@@ -1185,9 +1177,8 @@ export function BillingWhatsappPage() {
               </div>
               <div className="space-y-1">
                 <Label htmlFor="pay-method">Payment Method</Label>
-                <select
+                <Select
                   id="pay-method"
-                  className="h-9 w-full rounded-md border bg-background px-3 text-sm"
                   value={payMethod}
                   onChange={(e) => setPayMethod(e.target.value as PaymentMethod)}
                 >
@@ -1196,7 +1187,7 @@ export function BillingWhatsappPage() {
                       {m}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
               <div className="space-y-1">
                 <Label htmlFor="pay-ref">Reference / Transaction ID</Label>
@@ -1206,48 +1197,43 @@ export function BillingWhatsappPage() {
                   onChange={(e) => setPayRef(e.target.value)}
                 />
               </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setPaymentInvoice(null)}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit" disabled={paymentMutation.isPending}>
-                  Confirm &amp; Issue Receipt
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
+            </ModalBody>
+            <ModalFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setPaymentInvoice(null)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" variant="orange" disabled={paymentMutation.isPending}>
+                Confirm &amp; Issue Receipt
+              </Button>
+            </ModalFooter>
+          </form>
+        </ModalShell>
       )}
 
       {expModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-xl">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-semibold">Add Expense</h2>
-              <button
-                type="button"
-                onClick={() => setExpModalOpen(false)}
-                className="text-muted-foreground"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <form
-              className="space-y-3"
-              onSubmit={(e) => {
-                e.preventDefault();
-                createExpenseMutation.mutate();
-              }}
-            >
+        <ModalShell size="md" ariaLabel="Add Expense" onClose={() => setExpModalOpen(false)}>
+          <ModalHeader
+            title="Add Expense"
+            description="Record operational spending for your monthly P&L report."
+            icon={<IndianRupee className="h-4 w-4" />}
+            onClose={() => setExpModalOpen(false)}
+          />
+          <form
+            className="flex flex-1 flex-col overflow-hidden"
+            onSubmit={(e) => {
+              e.preventDefault();
+              createExpenseMutation.mutate();
+            }}
+          >
+            <ModalBody>
               <div className="space-y-1">
                 <Label htmlFor="exp-cat">Category</Label>
-                <select
+                <Select
                   id="exp-cat"
-                  className="h-9 w-full rounded-md border bg-background px-3 text-sm"
                   value={expCategory}
                   onChange={(e) => setExpCategory(e.target.value)}
                 >
@@ -1256,7 +1242,7 @@ export function BillingWhatsappPage() {
                       {c}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
               <div className="space-y-1">
                 <Label htmlFor="exp-title">Title</Label>
@@ -1292,9 +1278,8 @@ export function BillingWhatsappPage() {
               </div>
               <div className="space-y-1">
                 <Label htmlFor="exp-method">Payment Method</Label>
-                <select
+                <Select
                   id="exp-method"
-                  className="h-9 w-full rounded-md border bg-background px-3 text-sm"
                   value={expMethod}
                   onChange={(e) => setExpMethod(e.target.value as PaymentMethod)}
                 >
@@ -1303,28 +1288,28 @@ export function BillingWhatsappPage() {
                       {m}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setExpModalOpen(false)}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit" disabled={createExpenseMutation.isPending}>
-                  Save Expense
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
+            </ModalBody>
+            <ModalFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setExpModalOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={createExpenseMutation.isPending}>
+                Save Expense
+              </Button>
+            </ModalFooter>
+          </form>
+        </ModalShell>
       )}
 
       {printInvoice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-xl rounded-lg border bg-white p-6 text-slate-900 shadow-xl">
+        <ModalShell size="xl" ariaLabel="Print Invoice Preview" onClose={() => setPrintInvoice(null)}>
+          <ModalBody className="p-6 text-slate-900">
             <div className="mb-4 flex items-start justify-between border-b pb-4">
               <div className="flex items-center gap-3">
                 {branding?.logoUrl && (
@@ -1427,18 +1412,17 @@ export function BillingWhatsappPage() {
                 {branding.receiptFooter}
               </p>
             )}
-            <div className="mt-4 flex justify-end gap-2 print:hidden">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => window.print()}
-              >
-                <Printer className="mr-1.5 h-4 w-4" />
-                Print
-              </Button>
-            </div>
-          </div>
-        </div>
+          </ModalBody>
+          <ModalFooter className="print:hidden">
+            <Button type="button" variant="outline" onClick={() => setPrintInvoice(null)}>
+              Close
+            </Button>
+            <Button type="button" onClick={() => window.print()}>
+              <Printer className="mr-1.5 h-4 w-4" />
+              Print
+            </Button>
+          </ModalFooter>
+        </ModalShell>
       )}
     </div>
   );

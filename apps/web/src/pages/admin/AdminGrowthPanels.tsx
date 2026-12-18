@@ -1,11 +1,23 @@
 import type { LeadStatus } from '@librarypilot/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Mail, MessageSquarePlus, TrendingUp } from 'lucide-react';
+import {
+  Building2,
+  FileText,
+  IndianRupee,
+  Mail,
+  MessageSquarePlus,
+  Search,
+  Sparkles,
+  TrendingUp,
+  Users,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { AlertBanner, EmptyState, LoadingState, StatCard } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/input';
+import { Select, Textarea } from '@/components/ui/select';
 import {
   addAdminEnquiryNoteApi,
   createAdminBlogPostApi,
@@ -72,16 +84,19 @@ export function AdminLeadsPanel() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-2">
-        <Input
-          placeholder="Search library, owner, city..."
-          className="w-64"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        <select
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-2xs">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
+          <Input
+            placeholder="Search library, owner, city..."
+            className="w-64 pl-8"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+        <Select
           aria-label="Filter lead status"
-          className="h-9 rounded-md border bg-background px-3 text-sm"
+          className="w-48"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as LeadStatus | '')}
         >
@@ -91,21 +106,17 @@ export function AdminLeadsPanel() {
               {s}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
 
-      {emailStatus && (
-        <div className="rounded border bg-card px-4 py-2 text-xs text-muted-foreground">
-          {emailStatus}
-        </div>
-      )}
+      {emailStatus && <AlertBanner tone="info">{emailStatus}</AlertBanner>}
 
       {(leadsQuery.data?.enquiries ?? []).length === 0 ? (
-        <Card>
-          <CardContent className="py-8 text-center text-sm text-muted-foreground">
-            No demo enquiries recorded yet.
-          </CardContent>
-        </Card>
+        <EmptyState
+          icon={<Users className="h-5 w-5" />}
+          title="No demo enquiries recorded yet"
+          description="Incoming demo enquiries from your marketing site will appear here for follow-up."
+        />
       ) : (
         <div className="space-y-3">
           {(leadsQuery.data?.enquiries ?? []).map((enq) => (
@@ -494,9 +505,9 @@ export function AdminCmsPanel() {
               onChange={(e) => setBlogTitle(e.target.value)}
             />
           </div>
-          <textarea
+          <Textarea
             rows={3}
-            className="w-full rounded border bg-background p-2 text-xs"
+            className="text-xs"
             placeholder="Article content..."
             value={blogBody}
             onChange={(e) => setBlogBody(e.target.value)}
@@ -543,67 +554,68 @@ export function AdminRevenuePanel() {
 
   const data = analyticsQuery.data;
   if (!data) {
-    return (
-      <Card>
-        <CardContent className="py-8 text-center text-sm text-muted-foreground">
-          Loading SaaS revenue analytics...
-        </CardContent>
-      </Card>
-    );
+    return <LoadingState message="Loading SaaS revenue analytics..." />;
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardContent className="py-4">
-            <p className="text-xs text-muted-foreground">Monthly Recurring Revenue</p>
-            <p className="text-2xl font-bold text-emerald-600">
-              ₹{data.kpis.mrr.toLocaleString('en-IN')}
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="py-4">
-            <p className="text-xs text-muted-foreground">Annualized Run Rate (ARR)</p>
-            <p className="text-2xl font-bold">
-              ₹{data.kpis.arr.toLocaleString('en-IN')}
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="py-4">
-            <p className="text-xs text-muted-foreground">Open Demo Leads</p>
-            <p className="text-2xl font-bold">{data.kpis.openLeads}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="py-4">
-            <p className="text-xs text-muted-foreground">Converted Libraries</p>
-            <p className="text-2xl font-bold">{data.kpis.convertedLeads}</p>
-          </CardContent>
-        </Card>
+        <StatCard
+          label="Monthly Recurring Revenue"
+          value={`₹${data.kpis.mrr.toLocaleString('en-IN')}`}
+          accent="emerald"
+          icon={<IndianRupee className="h-4 w-4" />}
+        />
+        <StatCard
+          label="Annualized Run Rate (ARR)"
+          value={`₹${data.kpis.arr.toLocaleString('en-IN')}`}
+          accent="navy"
+          icon={<TrendingUp className="h-4 w-4" />}
+        />
+        <StatCard
+          label="Open Demo Leads"
+          value={data.kpis.openLeads}
+          accent="orange"
+          icon={<Sparkles className="h-4 w-4" />}
+        />
+        <StatCard
+          label="Converted Libraries"
+          value={data.kpis.convertedLeads}
+          accent="blue"
+          icon={<Building2 className="h-4 w-4" />}
+        />
       </div>
 
       <Card>
-        <CardHeader>
+        <CardHeader className="border-b border-slate-100 pb-4">
           <CardTitle className="flex items-center gap-2 text-base">
-            <TrendingUp className="h-4 w-4" />
+            <FileText className="h-4 w-4 text-blue-600" />
             Revenue Breakdown by Plan
           </CardTitle>
         </CardHeader>
-        <CardContent className="space-y-2 text-sm">
-          {data.revenueByPlan.map((row) => (
-            <div
-              key={row.planName}
-              className="flex items-center justify-between rounded border px-3 py-2"
-            >
-              <span className="font-medium">{row.planName}</span>
-              <span className="text-xs text-muted-foreground">
-                {row.count} active subscriptions • ₹{row.mrr.toLocaleString('en-IN')}/mo
-              </span>
-            </div>
-          ))}
+        <CardContent className="space-y-3 pt-5 text-sm">
+          {data.revenueByPlan.map((row) => {
+            const pct = data.kpis.mrr > 0 ? Math.min(100, Math.round((row.mrr / data.kpis.mrr) * 100)) : 0;
+            return (
+              <div
+                key={row.planName}
+                className="space-y-2 rounded-xl border border-slate-200/80 bg-slate-50/60 px-4 py-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-900">{row.planName}</span>
+                  <span className="text-xs font-medium text-slate-600">
+                    {row.count} active subscriptions • ₹{row.mrr.toLocaleString('en-IN')}/mo ({pct}%)
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-[#123B60] via-blue-600 to-[#F28C28]"
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+              </div>
+            );
+          })}
         </CardContent>
       </Card>
     </div>

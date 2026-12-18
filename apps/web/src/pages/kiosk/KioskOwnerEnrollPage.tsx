@@ -23,6 +23,7 @@ import { useInRouterContext, useNavigate } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { AlertBanner } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { OtpChallengePayload } from '@/lib/api';
@@ -665,19 +666,20 @@ export function KioskOwnerEnrollPage() {
     : '12h';
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
+    <div className="md-app-canvas min-h-screen text-slate-900">
       {/* Dedicated Scoped Header — NO Owner Dashboard Sidebar / Navigation */}
-      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur">
-        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3">
+      <header className="sticky top-0 z-20 border-b border-slate-200/90 bg-white/95 shadow-xs backdrop-blur-md">
+        <div className="h-1 w-full bg-gradient-to-r from-[#123B60] via-blue-600 to-[#F28C28]" />
+        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-orange-600">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#F28C28]">
               <ScanFace className="h-4 w-4" />
               <span>Smart Gate Face Enrollment</span>
-              <Badge variant="outline" className="border-orange-300 bg-orange-50 text-[10px] text-orange-700">
+              <Badge variant="accent" className="text-[10px]">
                 Kiosk Scoped
               </Badge>
             </div>
-            <h1 className="truncate text-base font-bold text-slate-900">
+            <h1 className="font-display truncate text-base font-bold text-[#123B60]">
               {libraryName || 'Library Smart Gate'}
             </h1>
             <p className="truncate text-xs text-slate-500">
@@ -712,15 +714,12 @@ export function KioskOwnerEnrollPage() {
 
       <main className="mx-auto max-w-4xl space-y-4 p-4 sm:p-6">
         {enrollFeedback && (
-          <div
-            className={`rounded-xl border px-4 py-3 text-sm font-medium ${
-              enrollFeedback.type === 'ok'
-                ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                : 'border-rose-300 bg-rose-50 text-rose-900'
-            }`}
+          <AlertBanner
+            tone={enrollFeedback.type === 'ok' ? 'success' : 'error'}
+            onDismiss={() => setEnrollFeedback(null)}
           >
             {enrollFeedback.text}
-          </div>
+          </AlertBanner>
         )}
 
         <div className="grid gap-4 lg:grid-cols-2">

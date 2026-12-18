@@ -27,6 +27,7 @@ import { Link } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ModalBody, ModalFooter, ModalHeader, ModalShell } from '@/components/ui/modal';
 import { ApiClientError } from '@/lib/api';
 import {
   convertChairToSeatApi,
@@ -952,22 +953,20 @@ export function FloorPlanBuilderPage() {
       )}
 
       {showRestoreModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-lg rounded-xl border bg-white p-5 shadow-xl">
-            <div className="mb-3 flex items-center justify-between">
-              <div>
-                <h3 className="font-semibold">Restore Missing Seats</h3>
-                <p className="text-xs text-muted-foreground">
-                  These seats exist in Seat Management with their bookings intact, but have no placement on the visual layout.
-                </p>
-              </div>
-              <Button variant="ghost" size="sm" onClick={() => setShowRestoreModal(false)}>
-                Close
-              </Button>
-            </div>
-
+        <ModalShell
+          size="lg"
+          ariaLabel="Restore Missing Seats"
+          onClose={() => setShowRestoreModal(false)}
+        >
+          <ModalHeader
+            title="Restore Missing Seats"
+            description="These seats exist in Seat Management with their bookings intact, but have no placement on the visual layout."
+            icon={<RotateCcw className="h-4 w-4" />}
+            onClose={() => setShowRestoreModal(false)}
+          />
+          <ModalBody>
             {store.unplacedSeats.length === 0 ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">
+              <p className="py-6 text-center text-sm text-slate-500">
                 All seats for this floor are already placed on the Floor Plan.
               </p>
             ) : (
@@ -975,7 +974,7 @@ export function FloorPlanBuilderPage() {
                 {store.unplacedSeats.map((us) => (
                   <div
                     key={us.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-xs"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 text-xs"
                   >
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="flex items-center gap-2">
@@ -984,12 +983,12 @@ export function FloorPlanBuilderPage() {
                         {us.isUnassignedFloor && <Badge variant="secondary">Unassigned Floor</Badge>}
                       </div>
                       {us.lastPlacement && (
-                        <p className="text-[11px] text-muted-foreground">
+                        <p className="text-[11px] text-slate-500">
                           Saved position: ({Math.round(us.lastPlacement.x)}, {Math.round(us.lastPlacement.y)})
                         </p>
                       )}
                       {us.bookedShifts.length > 0 && (
-                        <p className="text-[11px] text-emerald-700">
+                        <p className="text-[11px] font-medium text-emerald-700">
                           Active bookings:{' '}
                           {us.bookedShifts
                             .map((b) => `${b.shiftName}${b.studentName ? ` (${b.studentName})` : ''}`)
@@ -1008,69 +1007,71 @@ export function FloorPlanBuilderPage() {
                 ))}
               </div>
             )}
-
-            <div className="mt-4 flex justify-end gap-2 border-t pt-3">
-              <Button variant="outline" onClick={() => setShowRestoreModal(false)}>
-                Cancel
+          </ModalBody>
+          <ModalFooter>
+            <Button variant="outline" onClick={() => setShowRestoreModal(false)}>
+              Cancel
+            </Button>
+            {store.unplacedSeats.length > 0 && (
+              <Button
+                variant="orange"
+                disabled={isReadOnly || restoreAllMutation.isPending}
+                onClick={() => restoreAllMutation.mutate(undefined)}
+              >
+                Restore All Missing ({store.unplacedSeats.length})
               </Button>
-              {store.unplacedSeats.length > 0 && (
-                <Button
-                  disabled={isReadOnly || restoreAllMutation.isPending}
-                  onClick={() => restoreAllMutation.mutate(undefined)}
-                >
-                  Restore All Missing ({store.unplacedSeats.length})
-                </Button>
-              )}
-            </div>
-          </div>
-        </div>
+            )}
+          </ModalFooter>
+        </ModalShell>
       )}
 
       {permDeleteTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-md rounded-xl border bg-white p-5 shadow-xl">
-            <h3 className="text-base font-semibold text-red-700">
-              Permanently Delete Seat #{permDeleteTarget.seatNumber}?
-            </h3>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Permanent deletion removes this seat record completely. To remove only its visual placement while keeping bookings and history, use &ldquo;Remove from Floor Plan&rdquo; instead.
-            </p>
-
+        <ModalShell
+          size="md"
+          ariaLabel={`Permanently Delete Seat #${permDeleteTarget.seatNumber}`}
+          onClose={() => setPermDeleteTarget(null)}
+        >
+          <ModalHeader
+            title={`Permanently Delete Seat #${permDeleteTarget.seatNumber}?`}
+            description='Permanent deletion removes this seat record completely. To remove only its visual placement while keeping bookings and history, use "Remove from Floor Plan" instead.'
+            icon={<Trash2 className="h-4 w-4" />}
+            onClose={() => setPermDeleteTarget(null)}
+          />
+          <ModalBody>
             {permDeleteDepsQuery.isLoading ? (
-              <p className="py-4 text-xs text-muted-foreground">Checking seat dependencies...</p>
+              <p className="py-2 text-xs text-slate-500">Checking seat dependencies...</p>
             ) : permDeleteDepsQuery.data ? (
-              <div className="mt-3 space-y-1.5 rounded-lg border bg-slate-50 p-3 text-xs">
+              <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
                 <p>Active / Reserved Bookings: <strong>{permDeleteDepsQuery.data.activeBookings}</strong></p>
                 <p>Historical Bookings: <strong>{permDeleteDepsQuery.data.historicalBookings}</strong></p>
                 <p>Linked Fee Structures: <strong>{permDeleteDepsQuery.data.feeStructureCount}</strong></p>
                 {!permDeleteDepsQuery.data.canDeletePermanently && (
-                  <p className="pt-1 font-medium text-red-700">
+                  <p className="pt-1 font-semibold text-rose-700">
                     Cannot permanently delete while active bookings, booking history, or fee links exist.
                   </p>
                 )}
               </div>
             ) : null}
-
-            <div className="mt-4 flex justify-end gap-2">
-              <Button variant="outline" size="sm" onClick={() => setPermDeleteTarget(null)}>
-                Cancel
-              </Button>
-              <Button
-                variant="destructive"
-                size="sm"
-                disabled={
-                  isReadOnly ||
-                  permanentDeleteMutation.isPending ||
-                  permDeleteDepsQuery.isLoading ||
-                  !permDeleteDepsQuery.data?.canDeletePermanently
-                }
-                onClick={() => permanentDeleteMutation.mutate(permDeleteTarget.seatId)}
-              >
-                {permanentDeleteMutation.isPending ? 'Deleting...' : 'Confirm Permanent Delete'}
-              </Button>
-            </div>
-          </div>
-        </div>
+          </ModalBody>
+          <ModalFooter>
+            <Button variant="outline" size="sm" onClick={() => setPermDeleteTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              disabled={
+                isReadOnly ||
+                permanentDeleteMutation.isPending ||
+                permDeleteDepsQuery.isLoading ||
+                !permDeleteDepsQuery.data?.canDeletePermanently
+              }
+              onClick={() => permanentDeleteMutation.mutate(permDeleteTarget.seatId)}
+            >
+              {permanentDeleteMutation.isPending ? 'Deleting...' : 'Confirm Permanent Delete'}
+            </Button>
+          </ModalFooter>
+        </ModalShell>
       )}
     </div>
   );

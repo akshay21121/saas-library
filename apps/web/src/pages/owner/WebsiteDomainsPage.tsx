@@ -18,8 +18,10 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { OwnerPageHeader } from '@/components/owner/OwnerPageHeader';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { AlertBanner } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select, Textarea } from '@/components/ui/select';
 import { ApiClientError } from '@/lib/api';
 import {
   addCustomDomainApi,
@@ -256,19 +258,20 @@ export function WebsiteDomainsPage() {
       />
 
       {feedbackError && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        <AlertBanner tone="error" onDismiss={() => setFeedbackError(null)}>
           {feedbackError}
-        </div>
+        </AlertBanner>
       )}
       {feedbackSuccess && (
-        <div className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700">
+        <AlertBanner tone="success" onDismiss={() => setFeedbackSuccess(null)}>
           {feedbackSuccess}
-        </div>
+        </AlertBanner>
       )}
 
       {tab === 'builder' && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-          <Card>
+          <Card className="overflow-hidden">
+            <div className="h-1 w-full bg-gradient-to-r from-[#123B60] via-blue-600 to-[#F28C28]" />
             <CardHeader>
               <div className="flex items-center justify-between">
                 <div>
@@ -286,9 +289,8 @@ export function WebsiteDomainsPage() {
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="space-y-1">
                   <Label htmlFor="wb-template">Template</Label>
-                  <select
+                  <Select
                     id="wb-template"
-                    className="h-9 w-full rounded-md border bg-background px-3 text-sm"
                     value={templateKey}
                     onChange={(e) => setTemplateKey(e.target.value as WebsiteTemplateKey)}
                     disabled={isReadOnly}
@@ -298,27 +300,35 @@ export function WebsiteDomainsPage() {
                         {t}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor="wb-primary">Primary Color</Label>
-                  <Input
-                    id="wb-primary"
-                    type="color"
-                    value={primaryColor}
-                    onChange={(e) => setPrimaryColor(e.target.value)}
-                    disabled={isReadOnly}
-                  />
+                  <div className="flex items-center gap-2">
+                    <Input
+                      id="wb-primary"
+                      type="color"
+                      className="h-9 w-14 cursor-pointer p-1"
+                      value={primaryColor}
+                      onChange={(e) => setPrimaryColor(e.target.value)}
+                      disabled={isReadOnly}
+                    />
+                    <span className="font-mono text-xs text-slate-600">{primaryColor}</span>
+                  </div>
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor="wb-accent">Accent Color</Label>
-                  <Input
-                    id="wb-accent"
-                    type="color"
-                    value={accentColor}
-                    onChange={(e) => setAccentColor(e.target.value)}
-                    disabled={isReadOnly}
-                  />
+                  <div className="flex items-center gap-2">
+                    <Input
+                      id="wb-accent"
+                      type="color"
+                      className="h-9 w-14 cursor-pointer p-1"
+                      value={accentColor}
+                      onChange={(e) => setAccentColor(e.target.value)}
+                      disabled={isReadOnly}
+                    />
+                    <span className="font-mono text-xs text-slate-600">{accentColor}</span>
+                  </div>
                 </div>
               </div>
 
@@ -335,10 +345,9 @@ export function WebsiteDomainsPage() {
 
               <div className="space-y-1">
                 <Label htmlFor="wb-about">About Your Library</Label>
-                <textarea
+                <Textarea
                   id="wb-about"
                   rows={3}
-                  className="w-full rounded-md border bg-background p-2.5 text-sm"
                   value={aboutText}
                   onChange={(e) => setAboutText(e.target.value)}
                   disabled={isReadOnly}
@@ -893,7 +902,7 @@ export function WebsiteDomainsPage() {
               </div>
 
               {(workspaceQuery.data?.customDomains ?? []).map((cd) => (
-                <div key={cd.id} className="space-y-2 rounded-lg border p-4 text-xs">
+                <div key={cd.id} className="space-y-2.5 rounded-xl border border-slate-200/80 bg-slate-50/40 p-4 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <span className="break-all font-mono text-sm font-semibold">{cd.hostname}</span>
@@ -945,7 +954,7 @@ export function WebsiteDomainsPage() {
                       </Button>
                     </div>
                   </div>
-                  <div className="break-all rounded bg-muted/50 p-2.5 font-mono">
+                  <div className="break-all rounded-lg border border-slate-200/80 bg-slate-100/70 p-2.5 font-mono text-[11px]">
                     <p>
                       TXT: <strong>{cd.dnsInstructions.txtRecordHost}</strong> →{' '}
                       {cd.dnsInstructions.txtRecordValue}

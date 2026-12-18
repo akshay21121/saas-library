@@ -36,8 +36,10 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { OwnerPageHeader } from '@/components/owner/OwnerPageHeader';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { AlertBanner, EmptyState } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { ModalBody, ModalFooter, ModalHeader, ModalShell } from '@/components/ui/modal';
 import { ApiClientError } from '@/lib/api';
 import {
   cancelBroadcastApi,
@@ -379,17 +381,17 @@ export function WhatsappBroadcastPage() {
           </div>
         </div>
 
-        <div className="max-h-80 overflow-x-auto overflow-y-auto rounded-lg border bg-white">
-          <table className="w-full text-left text-xs">
-            <thead className="sticky top-0 border-b bg-slate-50 text-[11px] uppercase text-muted-foreground">
+        <div className="md-table-wrap max-h-80 overflow-y-auto">
+          <table className="md-table text-xs">
+            <thead className="sticky top-0">
               <tr>
-                <th className="px-3 py-2">Student</th>
-                <th className="px-3 py-2">Shift(s)</th>
-                <th className="px-3 py-2">Status</th>
-                <th className="px-3 py-2 text-right">Action</th>
+                <th>Student</th>
+                <th>Shift(s)</th>
+                <th>Status</th>
+                <th className="text-right">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y">
+            <tbody>
               {recipients.map((rec) => {
                 const badge = formatStatusBadge(rec.status);
                 const waUrl = buildBroadcastWaUrl(rec.studentMobile, rec.renderedMessage);
@@ -524,20 +526,14 @@ export function WhatsappBroadcastPage() {
       </div>
 
       {feedbackError && (
-        <div
-          role="alert"
-          className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-        >
+        <AlertBanner tone="error" onDismiss={() => setFeedbackError(null)}>
           {feedbackError}
-        </div>
+        </AlertBanner>
       )}
       {feedbackSuccess && (
-        <div
-          role="status"
-          className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700"
-        >
+        <AlertBanner tone="success" onDismiss={() => setFeedbackSuccess(null)}>
           {feedbackSuccess}
-        </div>
+        </AlertBanner>
       )}
 
       {/* TAB 1: CREATE BROADCAST */}
@@ -990,11 +986,11 @@ export function WhatsappBroadcastPage() {
       {activeTab === 'drafts' && (
         <div className="space-y-3">
           {draftBroadcasts.length === 0 ? (
-            <Card>
-              <CardContent className="py-10 text-center text-sm text-muted-foreground">
-                No saved announcement drafts yet. Save a draft from Create Broadcast.
-              </CardContent>
-            </Card>
+            <EmptyState
+              icon={<FileEdit className="h-5 w-5" />}
+              title="No saved announcement drafts yet"
+              description="Save a draft from Create Broadcast to finish and send it later."
+            />
           ) : (
             draftBroadcasts.map((draft) => (
               <Card key={draft.id}>
@@ -1055,103 +1051,90 @@ export function WhatsappBroadcastPage() {
 
       {/* CONFIRMATION MODAL */}
       {confirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div
-            role="dialog"
-            aria-label="Confirm WhatsApp Broadcast"
-            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border bg-card p-6 shadow-xl"
-          >
-            <div className="mb-4 flex items-start justify-between border-b pb-3">
-              <div>
-                <h2 className="text-lg font-bold text-slate-900">
-                  Confirm WhatsApp Broadcast
-                </h2>
-                <p className="text-xs text-muted-foreground">
-                  Review audience counts and message before launching.
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label="Close confirmation modal"
-                onClick={() => setConfirmOpen(false)}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                <X className="h-4 w-4" />
-              </button>
+        <ModalShell
+          size="lg"
+          ariaLabel="Confirm WhatsApp Broadcast"
+          onClose={() => setConfirmOpen(false)}
+        >
+          <ModalHeader
+            title="Confirm WhatsApp Broadcast"
+            description="Review audience counts and message before launching."
+            icon={<Megaphone className="h-4 w-4" />}
+            onClose={() => setConfirmOpen(false)}
+            closeLabel="Close confirmation modal"
+          />
+          <ModalBody className="text-xs">
+            <div className="space-y-1.5 rounded-xl border border-blue-200 bg-blue-50/50 p-3.5">
+              <p>
+                <strong>Announcement:</strong> {title}
+              </p>
+              <p>
+                <strong>Selected Audience:</strong>{' '}
+                {preview?.targetAudienceLabel ?? 'All Active Students'}
+              </p>
+              <p>
+                <strong>WhatsApp Mode:</strong>{' '}
+                {whatsappMode === 'AUTOMATIC' ? 'Automatic Cloud API' : 'Manual WhatsApp Links'}
+              </p>
+              <p>
+                <strong>Website Notice Board:</strong>{' '}
+                {publishToWebsite ? 'Yes — Also Publish on Website' : 'No'}
+              </p>
             </div>
 
-            <div className="space-y-3 text-xs">
-              <div className="rounded-lg border border-blue-200 bg-blue-50/50 p-3.5 space-y-1.5">
-                <p>
-                  <strong>Announcement:</strong> {title}
-                </p>
-                <p>
-                  <strong>Selected Audience:</strong>{' '}
-                  {preview?.targetAudienceLabel ?? 'All Active Students'}
-                </p>
-                <p>
-                  <strong>WhatsApp Mode:</strong>{' '}
-                  {whatsappMode === 'AUTOMATIC' ? 'Automatic Cloud API' : 'Manual WhatsApp Links'}
-                </p>
-                <p>
-                  <strong>Website Notice Board:</strong>{' '}
-                  {publishToWebsite ? 'Yes — Also Publish on Website' : 'No'}
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="rounded-xl border bg-white p-2.5">
+                <p className="text-[11px] text-slate-500">Total Matching</p>
+                <p className="font-display text-lg font-bold text-slate-900">
+                  {preview?.totalMatched ?? 0}
                 </p>
               </div>
-
-              <div className="grid grid-cols-3 gap-2 text-center">
-                <div className="rounded-lg border bg-white p-2.5">
-                  <p className="text-[11px] text-muted-foreground">Total Matching</p>
-                  <p className="text-lg font-bold text-slate-900">{preview?.totalMatched ?? 0}</p>
-                </div>
-                <div className="rounded-lg border border-emerald-200 bg-emerald-50/40 p-2.5">
-                  <p className="text-[11px] text-emerald-700">Eligible Recipients</p>
-                  <p className="text-lg font-bold text-emerald-700">
-                    {preview?.eligibleCount ?? 0}
-                  </p>
-                </div>
-                <div className="rounded-lg border border-rose-200 bg-rose-50/40 p-2.5">
-                  <p className="text-[11px] text-rose-700">Excluded</p>
-                  <p className="text-lg font-bold text-rose-700">{preview?.excludedCount ?? 0}</p>
-                </div>
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-2.5">
+                <p className="text-[11px] text-emerald-700">Eligible Recipients</p>
+                <p className="font-display text-lg font-bold text-emerald-700">
+                  {preview?.eligibleCount ?? 0}
+                </p>
               </div>
-
-              {whatsappMode === 'AUTOMATIC' && !automaticAuthorized && (
-                <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-950">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-                  <span>
-                    Automatic Broadcast is not enabled or Meta-template approved by Super Admin yet.
-                  </span>
-                </div>
-              )}
-
-              <div className="space-y-1">
-                <p className="font-semibold text-slate-800">Message Preview</p>
-                <div className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-lg border bg-slate-50 p-3 text-slate-800">
-                  {samplePreview}
-                </div>
+              <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-2.5">
+                <p className="text-[11px] text-rose-700">Excluded</p>
+                <p className="font-display text-lg font-bold text-rose-700">
+                  {preview?.excludedCount ?? 0}
+                </p>
               </div>
             </div>
 
-            <div className="mt-5 flex justify-end gap-2 border-t pt-4">
-              <Button type="button" variant="outline" onClick={() => setConfirmOpen(false)}>
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                disabled={!canLaunch || sendBroadcastMutation.isPending}
-                onClick={() => sendBroadcastMutation.mutate()}
-              >
-                <Send className="mr-1.5 h-3.5 w-3.5" />
-                {sendBroadcastMutation.isPending
-                  ? 'Preparing...'
-                  : whatsappMode === 'MANUAL'
-                    ? 'Confirm & Prepare WhatsApp Links'
-                    : 'Confirm & Dispatch Broadcast'}
-              </Button>
+            {whatsappMode === 'AUTOMATIC' && !automaticAuthorized && (
+              <AlertBanner tone="warning">
+                Automatic Broadcast is not enabled or Meta-template approved by Super Admin yet.
+              </AlertBanner>
+            )}
+
+            <div className="space-y-1">
+              <p className="font-semibold text-slate-800">Message Preview</p>
+              <div className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-xl border bg-slate-50 p-3 text-slate-800">
+                {samplePreview}
+              </div>
             </div>
-          </div>
-        </div>
+          </ModalBody>
+          <ModalFooter>
+            <Button type="button" variant="outline" onClick={() => setConfirmOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="orange"
+              disabled={!canLaunch || sendBroadcastMutation.isPending}
+              onClick={() => sendBroadcastMutation.mutate()}
+            >
+              <Send className="mr-1.5 h-3.5 w-3.5" />
+              {sendBroadcastMutation.isPending
+                ? 'Preparing...'
+                : whatsappMode === 'MANUAL'
+                  ? 'Confirm & Prepare WhatsApp Links'
+                  : 'Confirm & Dispatch Broadcast'}
+            </Button>
+          </ModalFooter>
+        </ModalShell>
       )}
     </div>
   );

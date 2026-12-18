@@ -14,6 +14,8 @@ import {
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { AlertBanner, LoadingState } from '@/components/ui/feedback';
+import { ModalBody, ModalFooter, ModalHeader, ModalShell } from '@/components/ui/modal';
 import { ApiClientError } from '@/lib/api';
 import {
   fetchWhatsappOverviewApi,
@@ -156,33 +158,21 @@ export function StudentProfileModal({
   const profile = profileQuery.data;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-lg border bg-card p-6 shadow-xl">
-        <div className="mb-4 flex items-center justify-between border-b pb-3">
-          <div className="flex items-center gap-2">
-            <GraduationCap className="h-5 w-5 text-primary" />
-            <h2 className="text-lg font-semibold">Student Profile</h2>
-          </div>
-          <button
-            type="button"
-            aria-label="Close profile"
-            onClick={onClose}
-            className="text-muted-foreground hover:text-foreground"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
+    <ModalShell size="3xl" ariaLabel="Student Profile" onClose={onClose}>
+      <ModalHeader
+        title="Student Profile"
+        description={profile ? `${profile.student.fullName} • ${profile.student.mobile}` : 'Complete academic, seat, billing, and attendance record.'}
+        icon={<GraduationCap className="h-4 w-4" />}
+        onClose={onClose}
+        closeLabel="Close profile"
+      />
+      <ModalBody>
         {profileQuery.isLoading || !profile ? (
-          <div className="py-10 text-center text-sm text-muted-foreground">
-            Loading student profile...
-          </div>
+          <LoadingState message="Loading student profile..." />
         ) : (
           <div className="space-y-6">
             {waStatusMsg && (
-              <div className="rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
-                {waStatusMsg}
-              </div>
+              <AlertBanner tone="success">{waStatusMsg}</AlertBanner>
             )}
             <div className="flex flex-wrap items-start justify-between gap-4 rounded-lg border p-4">
               <div className="flex items-start gap-4">
@@ -606,7 +596,12 @@ export function StudentProfileModal({
             </div>
           </div>
         )}
-      </div>
-    </div>
+      </ModalBody>
+      <ModalFooter>
+        <Button type="button" variant="outline" size="sm" onClick={onClose}>
+          Close
+        </Button>
+      </ModalFooter>
+    </ModalShell>
   );
 }

@@ -21,8 +21,10 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { AlertBanner } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { ModalBody, ModalFooter, ModalHeader, ModalShell } from '@/components/ui/modal';
 import { ApiClientError } from '@/lib/api';
 import {
   fetchWhatsappOverviewApi,
@@ -343,12 +345,12 @@ export function AdmissionModal({
   const selectedShiftObj = shifts.find((s) => s.id === shiftId) ?? null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div
-        role="dialog"
-        aria-label={createdResult ? 'Admission Created Successfully' : 'New Student Admission'}
-        className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-xl border bg-card p-6 shadow-xl"
-      >
+    <ModalShell
+      size="xl"
+      ariaLabel={createdResult ? 'Admission Created Successfully' : 'New Student Admission'}
+      onClose={onClose}
+    >
+      <div className="max-h-[92vh] flex-1 overflow-y-auto p-5 sm:p-6">
         {createdResult ? (
           <div className="space-y-4">
             <div className="flex items-start justify-between border-b pb-3">
@@ -1007,7 +1009,7 @@ export function AdmissionModal({
                 <Button type="button" variant="outline" onClick={onClose}>
                   Cancel
                 </Button>
-                <Button type="submit" disabled={mutation.isPending}>
+                <Button type="submit" variant="orange" disabled={mutation.isPending}>
                   {mutation.isPending ? 'Saving...' : 'Confirm Admission'}
                 </Button>
               </div>
@@ -1015,6 +1017,6 @@ export function AdmissionModal({
           </>
         )}
       </div>
-    </div>
+    </ModalShell>
   );
 }

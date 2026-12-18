@@ -15,9 +15,12 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { OwnerPageHeader } from '@/components/owner/OwnerPageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { AlertBanner, EmptyState } from '@/components/ui/feedback';
+import { SegmentedTabs } from '@/components/ui/tabs';
 import {
   ChannelStatusBadge,
   formatCategoryBadge,
@@ -116,67 +119,55 @@ export function NotificationsCenterPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Notification Center &amp; Delivery History
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Track combined student fee &amp; membership alerts, Email/WhatsApp delivery statuses, and
-            MasterDesk subscription expiry notices.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant={activeTab === 'alerts' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setActiveTab('alerts')}
-          >
-            <Bell className="mr-1.5 h-4 w-4" />
-            Alerts ({unreadCount} unread)
-          </Button>
-          <Button
-            type="button"
-            variant={activeTab === 'history' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setActiveTab('history')}
-          >
-            <History className="mr-1.5 h-4 w-4" />
-            Delivery History
-          </Button>
-          <Button
-            type="button"
-            variant={activeTab === 'preferences' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setActiveTab('preferences')}
-          >
-            <Settings2 className="mr-1.5 h-4 w-4" />
-            Alert Preferences
-          </Button>
-          {unreadCount > 0 && !isReadOnly && activeTab !== 'preferences' && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={markAllReadMutation.isPending}
-              onClick={() => markAllReadMutation.mutate()}
-            >
-              <CheckCheck className="mr-1.5 h-4 w-4" />
-              Mark All Read
-            </Button>
-          )}
-        </div>
-      </div>
+      <OwnerPageHeader
+        title="Notification Center & Delivery History"
+        description="Track combined student fee & membership alerts, Email/WhatsApp delivery statuses, and MasterDesk subscription expiry notices."
+        icon={<Bell className="h-5 w-5" />}
+        badgeText={unreadCount > 0 ? `${unreadCount} unread` : 'Up to date'}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <SegmentedTabs
+              ariaLabel="Notification views"
+              activeTab={activeTab}
+              onChange={setActiveTab}
+              tabs={[
+                {
+                  id: 'alerts',
+                  label: `Alerts (${unreadCount} unread)`,
+                  icon: <Bell className="h-3.5 w-3.5" />,
+                },
+                {
+                  id: 'history',
+                  label: 'Delivery History',
+                  icon: <History className="h-3.5 w-3.5" />,
+                },
+                {
+                  id: 'preferences',
+                  label: 'Alert Preferences',
+                  icon: <Settings2 className="h-3.5 w-3.5" />,
+                },
+              ]}
+            />
+            {unreadCount > 0 && !isReadOnly && activeTab !== 'preferences' && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={markAllReadMutation.isPending}
+                onClick={() => markAllReadMutation.mutate()}
+              >
+                <CheckCheck className="mr-1.5 h-4 w-4" />
+                Mark All Read
+              </Button>
+            )}
+          </div>
+        }
+      />
 
       {statusMessage && (
-        <div
-          role="status"
-          className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-900"
-        >
+        <AlertBanner tone="success" onDismiss={() => setStatusMessage(null)}>
           {statusMessage}
-        </div>
+        </AlertBanner>
       )}
 
       {subAlert && (
@@ -323,23 +314,27 @@ export function NotificationsCenterPage() {
           </CardHeader>
           <CardContent className="p-0">
             {historyItems.length === 0 ? (
-              <p className="px-4 py-8 text-center text-sm text-muted-foreground">
-                No delivery history records match this filter.
-              </p>
+              <div className="p-6">
+                <EmptyState
+                  icon={<History className="h-5 w-5" />}
+                  title="No delivery history records"
+                  description="No delivery history records match this filter."
+                />
+              </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-y bg-slate-50 text-[11px] uppercase text-muted-foreground">
+              <div className="md-table-wrap rounded-none border-0 border-t">
+                <table className="md-table text-xs">
+                  <thead>
                     <tr>
-                      <th className="px-4 py-2.5">Type &amp; Subject</th>
-                      <th className="px-4 py-2.5">Student / Owner</th>
-                      <th className="px-4 py-2.5">Channel</th>
-                      <th className="px-4 py-2.5">Delivery Status</th>
-                      <th className="px-4 py-2.5">Failure Reason</th>
-                      <th className="px-4 py-2.5">Last Updated</th>
+                      <th>Type &amp; Subject</th>
+                      <th>Student / Owner</th>
+                      <th>Channel</th>
+                      <th>Delivery Status</th>
+                      <th>Failure Reason</th>
+                      <th>Last Updated</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y bg-white">
+                  <tbody>
                     {historyItems.map((item) => {
                       const statusLabel =
                         item.channel === 'EMAIL'
